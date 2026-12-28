@@ -38,6 +38,20 @@ class ClientTests(unittest.TestCase):
         environment.start()
         self.addCleanup(environment.stop)
 
+    def test_heading_uses_name_at_first_answer_chunk_and_falls_back_when_cleared(self):
+        from soul import Soul
+        soul = Soul(Path(os.environ['MARIONETTE_DATA_DIR']) / 'profile.json')
+        output = io.StringIO()
+        with patch('sys.stdout', output):
+            for name in ('', 'Luna', 'Étoile', '   ', ''):
+                display = terminal.ReplyDisplay(soul)
+                display('reasoning', 'hidden')
+                soul.save('', soul.read()['revisions'][-1], name=name)
+                display('answer', 'Hel')
+                display('answer', 'lo!\n')
+        self.assertEqual(output.getvalue(), ''.join(
+            f'{label}:\nHello!\n' for label in ('Answer', 'Luna', 'Étoile', 'Answer', 'Answer')))
+
     def test_reasoning_is_streamed_separately_and_answer_is_pink(self):
         events = [
             {'choices': [{'delta': {'reasoning_content': 'Check '}}]},

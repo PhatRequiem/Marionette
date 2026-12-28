@@ -109,7 +109,12 @@ class ConnectionTests(unittest.TestCase):
 
     def test_discord_display_has_sender_colors_and_only_returns_answer(self):
         api = API('http://127.0.0.1:1')
-        conversation = Conversation(api, 65536)
+        from soul import Soul
+        temp = tempfile.TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        soul = Soul(Path(temp.name) / 'profile.json')
+        soul.save('', soul.read()['revisions'][-1], name='Luna')
+        conversation = Conversation(api, 65536, soul=soul)
         events = [
             {'choices': [{'delta': {'reasoning_content': 'Private thinking.'}}]},
             {'choices': [{'delta': {'content': 'Final answer.'}, 'finish_reason': 'stop'}]},
@@ -140,7 +145,7 @@ class ConnectionTests(unittest.TestCase):
         self.assertIn(COLORS['input'] + 'Hello from Discord', rendered)
         self.assertNotIn('Private thinking.', rendered)
         self.assertNotIn('Reasoning:', rendered)
-        self.assertIn(COLORS['reply'] + 'Final answer.', rendered)
+        self.assertIn(COLORS['answer_heading'] + 'Luna:\n' + COLORS['reply'] + 'Final answer.', rendered)
         self.assertEqual(conversation.history[0]['content'], 'Hello from Discord')
 
     def test_discord_handoff_returns_immediately_and_propagates_failure(self):

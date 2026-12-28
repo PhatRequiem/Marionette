@@ -20,15 +20,21 @@ def color(kind):
 
 class ReplyDisplay:
     """One renderer per reply; inference supplies text without knowing its UI."""
-    def __init__(self):
+    def __init__(self, soul=None):
+        self.soul = soul
         self.answer = False
 
     def __call__(self, phase, text):
         if phase == 'reasoning':
             return
         if not self.answer:
+            # A tool call may have changed the name during this turn.
+            try:
+                name = self.soul.current_name.strip() if self.soul else ''
+            except (OSError, ValueError):
+                name = ''
             color('answer_heading')
-            print('Answer:', flush=True)
+            print((name or 'Answer') + ':', flush=True)
             self.answer = True
             color('reply')
         print(text, end='', flush=True)
@@ -87,7 +93,7 @@ def display_discord(conversation, inputs=None):
     color('data')
     try:
         with (inputs or CancelInput()).watch(conversation):
-            answer, finish = conversation.turn(message, on_delta=ReplyDisplay(), source='discord', sender_id=str(sender_id), message_id=message_id, display_name=getattr(future, 'discord_display_name', None))
+            answer, finish = conversation.turn(message, on_delta=ReplyDisplay(conversation.soul), source='discord', sender_id=str(sender_id), message_id=message_id, display_name=getattr(future, 'discord_display_name', None))
         if recognize(message, 'discord') in ('clear', 'resetmemory', 'resetskills', 'resetall', 'shutdown', 'help', 'ddm', 'status', 'connections', 'context', 'cancel'):
             color('meta')
             print(answer)
@@ -179,7 +185,7 @@ def run(conversation, *, external=False):
         try:
             try:
                 with inputs.watch(conversation):
-                    answer, finish = conversation.turn(message, on_delta=ReplyDisplay())
+                    answer, finish = conversation.turn(message, on_delta=ReplyDisplay(conversation.soul))
                 if finish == 'cancelled':
                     print(answer)
             finally:

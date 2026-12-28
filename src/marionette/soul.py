@@ -79,6 +79,10 @@ class Soul:
             state['revisions'].append(self.revision(content, source, name))
             self.write(state)
 
+    @property
+    def current_name(self):
+        return self.read()['revisions'][-1].get('name', '')
+
     def bind(self, api):
         current = self.read()['revisions'][-1]
         # No identity instruction or system message until the model saves text.
