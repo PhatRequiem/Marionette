@@ -39,6 +39,44 @@ class Conversation:
         self.generating = False
         self.generation_lock = threading.Lock()
 
+    def bind_soul(self, identity):
+        if self.soul is None:
+            return
+        from permissions import require_reset
+        # Every contact sees the shared identity. Only the resolved owner can change it.
+        tool = self.soul.bind(self.api)
+        self.api.tools = tuple(t for t in getattr(self.api, "tools", ()) if t.name != tool.name)
+        try:
+            require_reset(identity, self.profiles)
+        except PermissionError:
+            return
+        self.api.tools += (tool,)
+
+    def bind_turn(self, identity, identifier, *, count_only=False):
+        """Refresh the same sender-specific schemas for /context and generation."""
+        if self.contact_notes is not None:
+            if identity is None:
+                raise ValueError('Contact notes require a resolved sender identity.')
+            from contact_notes import LIMIT, UpdateContactNotes
+            content = None if count_only else self.contact_notes.current(identity)
+            # turn() joins the previous worker before rebinding the current-contact tool.
+            self.api.tools = tuple(t for t in getattr(self.api, "tools", ()) if t.name != "update_contact_notes") + (UpdateContactNotes(self.contact_notes, identity, content),)
+            if not count_only:
+                identity['contact_notes'] = {'content': content, 'characters': len(content),
+                                             'character_limit': LIMIT}
+                diagnostics.log(f"Contact notes supplied: contact_uuid={identity['contact_uuid']}; characters={len(content)}; limit={LIMIT}.")
+        self.bind_soul(identity)
+        # Keep working data in the current request only. Never replay stale copies.
+        request_identity = identity
+        # Lightweight transports without a model tool registry need no Qwen-Agent imports.
+        if identity is not None and hasattr(self.api, 'tools'):
+            pads = self.bind_scratchpads(identity['contact_uuid'])
+            if any(pads.contents.values()):
+                request_identity = dict(identity, scratchpads=pads.read())
+        self.bind_skills(identity, identifier)
+        self.bind_log_query(identifier)
+        return request_identity
+
     def bind_skills(self, identity, identifier=None):
         if self.skills is not None:
             from skill_tools import bind
@@ -131,8 +169,10 @@ class Conversation:
         identifier = diagnostics.message_id(message_id)
         with self.lock:
             self.finish_preparation()
-            with diagnostics.message_scope(identifier, 'processing'):
+            with diagnostics.message_scope(identifier, 'processing') as mark_cancelled:
                 result = self._turn(message, on_delta=on_delta, source=source, sender_id=sender_id, identifier=identifier, display_name=display_name)
+                if result[1] == 'cancelled':
+                    mark_cancelled()
             if result[1] not in ('blocked', 'cancelled') and recognize(message, source) not in ('clear', 'resetmemory', 'resetskills', 'resetall', 'shutdown', 'startdiscord', 'stopdiscord', 'refreshsetup', 'help', 'ddm', 'status', 'connections', 'context', 'cancel'):
                 self.pending_key = self.key
                 self.pending = Preparation(self.api, self.history, self.capacity, self.reserve,
@@ -154,6 +194,8 @@ class Conversation:
             return render_help(source), 'stop'
         identity = None
         if self.profiles is not None:
+            if source == 'terminal' and self.terminal_profile is None:
+                return 'The previous profile was reset. Select a terminal profile first.', 'stop'
             sender_id = sender_id if source != 'terminal' else self.terminal_profile['uuid']
             if source == 'discord':
                 sender_id = self.profiles.register_discord(sender_id, display_name)
@@ -171,6 +213,8 @@ class Conversation:
                 self.store.message(self.session_id, identifier, self.key, identity, source,
                                    sender_id, role, kind, content, status)
         if recognize(message, source) in ('status', 'connections', 'context', 'cancel'):
+            if recognize(message, source) == 'context':
+                self.bind_turn(identity, identifier, count_only=True)
             from commands import execute_operator
             return execute_operator(self, recognize(message, source), identity), 'stop'
         if recognize(message, source) == 'ddm':
@@ -239,7 +283,8 @@ class Conversation:
             if command == 'resetskills':
                 if self.skills is None:
                     raise ValueError('Skill library unavailable.')
-                self.skills.reset()
+                database = self.store.db.execute('PRAGMA database_list').fetchone()[2] if self.store else None
+                self.skills.reset(database=database or None)
                 return 'Skills reset. Original skills restored. Memory, chats and logs retained.', 'stop'
             # Both memory resets cross the existing recorder/Discord generation boundary.
             return reset_memory(self, include_skills=command == 'resetall'), 'resetmemory'
@@ -248,28 +293,7 @@ class Conversation:
             answer = execute_clear(self, identity)
             save('assistant', 'notice', answer, 'stop')
             return answer, 'stop'
-        if self.contact_notes is not None:
-            if identity is None:
-                raise ValueError('Contact notes require a resolved sender identity.')
-            from contact_notes import LIMIT, UpdateContactNotes
-            content = self.contact_notes.current(identity)
-            # turn() joins the previous worker before rebinding the current-contact tool.
-            self.api.tools = tuple(t for t in getattr(self.api, "tools", ()) if t.name != "update_contact_notes") + (UpdateContactNotes(self.contact_notes, identity, content),)
-            identity['contact_notes'] = {'content': content, 'characters': len(content),
-                                             'character_limit': LIMIT}
-            diagnostics.log(f"Contact notes supplied: contact_uuid={identity['contact_uuid']}; characters={len(content)}; limit={LIMIT}.")
-        if self.soul is not None:
-            tool = self.soul.bind(self.api)
-            self.api.tools = tuple(t for t in self.api.tools if t.name != tool.name) + (tool,)
-        # Keep working data in the current request only. Never replay stale copies.
-        request_identity = identity
-        # Lightweight transports without a model tool registry need no Qwen-Agent imports.
-        if identity is not None and hasattr(self.api, 'tools'):
-            pads = self.bind_scratchpads(identity['contact_uuid'])
-            if any(pads.contents.values()):
-                request_identity = dict(identity, scratchpads=pads.read())
-        self.bind_skills(identity, identifier)
-        self.bind_log_query(identifier)
+        request_identity = self.bind_turn(identity, identifier)
         candidate, removed, tokens = fit_history(
             self.history, message_with_identity(message, request_identity) if identity else message,
             self.api.count, self.capacity, self.reserve)

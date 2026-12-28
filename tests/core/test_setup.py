@@ -225,15 +225,35 @@ class LauncherTests(unittest.TestCase):
                     if broken.is_dir(): broken.rmdir()
                     else: broken.unlink()
 
+    def reset_chat(self, next_message):
+        # Input already waiting when reset runs must be discarded. Supply fresh
+        # text only after the application acknowledges the new generation.
+        output = self.root / 'reset-output'
+        with output.open('w') as stream:
+            proc = subprocess.Popen(['bash', str(self.launcher)], stdin=subprocess.PIPE,
+                stdout=stream, stderr=subprocess.STDOUT, env=self.env, text=True,
+                cwd='/tmp', start_new_session=True)
+            try:
+                proc.stdin.write('1\nOLD_RESET_SENTINEL\n/resetmemory\nSTALE_QUEUED_LINE\n')
+                proc.stdin.flush()
+                deadline = time.monotonic() + 20
+                while 'Memory reset. Soul, contact notes' not in output.read_text():
+                    self.assertIsNone(proc.poll(), output.read_text())
+                    self.assertLess(time.monotonic(), deadline, output.read_text())
+                    time.sleep(.02)
+                proc.communicate(next_message + '\n/exit\n', timeout=15)
+                self.assertEqual(proc.returncode, 0, output.read_text())
+                return output.read_text()
+            finally:
+                if proc.poll() is None:
+                    os.killpg(proc.pid, signal.SIGTERM)
+                    proc.communicate(timeout=10)
+
     def test_alternate_data_directory_reset(self):
         data = self.root/'alternate data'
         self.env['MARIONETTE_DATA_DIR'] = str(data)
         self.env.pop('MARIONETTE_LOG_DIR', None)
-        result = subprocess.run(['bash',str(self.launcher)],
-            input='1\nold sentinel\n/resetmemory\nnew sentinel\n/exit\n', text=True,
-            capture_output=True, env=self.env, cwd='/tmp', timeout=25)
-        self.assertEqual(result.returncode,0,result.stderr)
-        self.assertIn('Memory reset. Soul, contact notes',result.stdout)
+        self.reset_chat('new sentinel')
         self.assertTrue((data/'contacts/profiles.json').exists())
         self.assertFalse((self.root/'data/contacts').exists())
         self.assertFalse((data/'session/log-session.json').exists())
@@ -266,12 +286,8 @@ class LauncherTests(unittest.TestCase):
     def test_live_reset_through_launcher_keeps_server_and_clears_previous_turn(self):
         self.logs = self.root / 'data/conversations'
         self.env['MARIONETTE_LOG_DIR'] = str(self.logs)
-        result = subprocess.run(['bash', str(self.launcher)],
-            input='1\nOLD_RESET_SENTINEL\n/resetmemory\nnew turn\n/exit\n', text=True,
-            stdout=subprocess.PIPE, stderr=subprocess.PIPE, env=self.env, cwd='/tmp', timeout=25)
-        self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertIn('Memory reset. Soul, contact notes', result.stdout)
-        self.assertNotIn('MARIONETTE_RESET:', result.stdout)
+        output = self.reset_chat('new turn')
+        self.assertNotIn('MARIONETTE_RESET:', output)
         with closing(open_read(self.logs / 'marionette.sqlite3')) as db:
             self.assertEqual(db.execute('SELECT count(*) FROM sessions').fetchone()[0],1)
             self.assertEqual([r[0] for r in db.execute("SELECT content FROM messages WHERE kind='input'")], ['new turn'])

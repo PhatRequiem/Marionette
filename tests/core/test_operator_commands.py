@@ -110,6 +110,56 @@ class OperatorTests(unittest.TestCase):
         finally:
             os.close(writer)
 
+    def test_deferred_lines_cannot_cross_reset_or_profile_change(self):
+        from terminal import CancelInput
+        inputs = CancelInput()
+        with patch('sys.stdin.isatty', return_value=False):
+            inputs.sync(self.c)
+            inputs.deferred.put('stale private line')
+            inputs.sync(self.c)
+            self.assertEqual(inputs.deferred.qsize(), 1)
+            self.c.epoch = 'fresh'
+            inputs.sync(self.c)
+            self.assertTrue(inputs.deferred.empty())
+            inputs.deferred.put('/shutdown')
+            self.c.terminal_profile = None
+            inputs.sync(self.c)
+            self.assertTrue(inputs.deferred.empty())
+
+    def test_removed_profile_requires_explicit_reselection(self):
+        import terminal
+        self.c.terminal_profile = None
+        with patch('builtins.input', side_effect=['/shutdown', '', '1', '/exit']), \
+             patch('sys.stdout', io.StringIO()):
+            terminal.run(self.c)
+        self.assertEqual(self.c.terminal_profile, self.owner)
+        self.assertFalse(self.c.shutdown_requested)
+        self.api.reply.assert_not_called()
+
+    def test_context_rebinds_owner_tools_and_current_soul_without_creating_notes(self):
+        from contact_notes import ContactNotes
+        from soul import Soul
+        from skills import SkillLibrary
+        self.c.contact_notes = ContactNotes(self.root/'contact_notes')
+        self.c.skills = SkillLibrary(self.root)
+        self.c.soul = Soul(self.root/'soul/profile.json')
+        schemas = []
+        def count(history):
+            self.assertEqual(history, [{'role': 'user', 'content': ''}])
+            schemas.append({t.name for t in self.api.tools})
+            return len(schemas[-1]) * 10
+        self.api.count.side_effect = count
+        self.c.turn('/context')
+        self.c.soul.save('new name description', self.c.soul.read()['revisions'][-1], name='')
+        self.c.turn('/context', source='discord', sender_id='456')
+        self.assertEqual(self.api.system_prompt, 'new name description')
+        self.c.turn('/context', source='discord', sender_id='123')
+        self.assertEqual(schemas[0], schemas[2])
+        self.assertEqual(schemas[0] - schemas[1], {'update_soul', 'manage_skill'})
+        self.assertIn('update_contact_notes', schemas[1])
+        self.assertFalse((self.root/'contact_notes').exists())
+        self.api.reply.assert_not_called()
+
     def test_interactive_terminal_cancel_then_queued_exit(self):
         import os
         import select

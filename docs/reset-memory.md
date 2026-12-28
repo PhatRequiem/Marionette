@@ -6,7 +6,7 @@
 | `/resetskills` | Private learned skills, overrides and revisions | All memory, including active chats, scratchpads and logs that may mention those skills |
 | `/resetall` | Both sets of local state | Original skills, permanent IDs, owner mapping and configuration |
 
-All three commands take effect without confirmation. The [foundational skills](skills.md) always remain. Skill-only reset waits for the current turn, checks the private skills directory for symbolic links and removes that directory. It does not advance the memory generation. Combined reset checks both locations before beginning and uses the same recorder boundary as memory reset. External copies remain outside these commands.
+All three commands take effect without confirmation. The [foundational skills](skills.md) always remain. Skill-only reset waits for the current turn, checks for database overlap, links, mounts and unrecognized files, then removes only validated private skill files and their directories. See [skill storage](skills.md) for conflicts. It does not advance the memory generation. Combined reset checks both locations before beginning and uses the same recorder boundary as memory reset. External copies remain outside these commands.
 
 Send the chosen command in the main terminal or a one-to-one Discord DM. Only the saved owner contact may run it. Discord authorization resolves the sending account against the saved owner mapping; typing an owner name in a message does not grant access. The local terminal profile selector remains identification, not a secure login.
 
@@ -23,7 +23,9 @@ The soul UUID is preserved. Configuration, credentials, model weights, installed
 
 ## Live memory reset behavior and safety
 
-The main turn lock waits for pending preparation and serializes the reset with generation. New messages from the old reset generation are discarded rather than replayed into fresh memory. Discord remains connected and the model process remains loaded. Transport duplicate-message watermarks remain active so replayed Discord events do not restore old conversations. The application prepares an empty conversation prefix; no old messages are submitted to the next generation.
+Input queued at the terminal before a memory or combined reset is discarded. Wait for confirmation before sending new input. If a Discord reset removes the selected terminal contact, the terminal becomes unassigned. Press Enter and explicitly choose a profile to resume. Discord can still process requests while the terminal awaits Enter. A selected owner remains selected.
+
+The main turn lock waits for pending preparation and serializes the reset with generation. New messages from the old reset generation are discarded rather than replayed into fresh memory. Discord remains connected and the model process remains loaded. The adapter rechecks the generation before sending each reply chunk and notice. An in-flight send cannot be recalled. Transport duplicate-message watermarks remain active so replayed Discord events do not restore old conversations. The application prepares an empty conversation prefix; no old messages are submitted to the next generation.
 
 The live database and its WAL/SHM files stay open. A transaction deletes old payloads and advances a private reset generation. The current session ID and monotonically allocated event IDs remain valid so launchers and live viewers continue working; its start timestamp is refreshed. Reset completion and subsequent activity create new log records, so the running database is not expected to stay empty.
 

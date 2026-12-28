@@ -57,6 +57,9 @@ Defaults point to this checkout's normal paths. Run `--help` for all options.
   `offline`. Observations carry their own timestamps and need not be simultaneous.
 - `processing` returns recorded outcome, per-request tokens, tools, budgets and
   available timings. Receipt elapsed time is not pure model generation time.
+  An owner cancellation that stops a reply has outcome `cancelled` on the
+  original turn. A missing model finish reason remains unknown. Older messages
+  recorded before explicit cancellation boundaries cannot be reclassified reliably.
 - `delivery` reports recorded Discord delivery outcome and sent answer chunks.
   Missing ending records mean unknown. Reported timings overlap; do not add them.
 - `errors` returns recognized failures, with short excerpts. `no_matches` does

@@ -93,11 +93,13 @@ def execute_operator(conversation, command, identity):
     if command == 'cancel':
         return c.cancel(identity['source'], identity['sender_id'])
     if command == 'context':
-        tokens = c.api.count(c.history)
+        # Match the rollover probe. Qwen requires a user turn even on a fresh
+        # conversation and formats preceding answers differently before one.
+        tokens = c.api.count(c.history + [{'role': 'user', 'content': ''}])
         remaining = max(0, c.capacity - c.reserve - tokens - 1)
-        return (f'Retained context (including template/tools): {tokens} / {c.capacity} tokens.\n'
+        return (f'Retained context (including tools and empty next-turn template): {tokens} / {c.capacity} tokens.\n'
                 f'Reply allowance: {c.reserve}; remaining input budget: {remaining} tokens.\n'
-                'New message metadata and refreshed notes also use that input budget.')
+                'New message text, metadata, notes and scratchpads also use that input budget.')
     control = c.discord_control
     if control is None:
         return 'Operator connections are unavailable in this session.'

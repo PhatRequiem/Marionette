@@ -27,9 +27,15 @@ def message_id(value=None):
 def message_scope(identifier, phase):
     token = _MESSAGE.set(identifier)
     outcome = 'finished' if phase == 'cache preparation' else 'completed'
+
+    def mark_cancelled():
+        # A handled /cancel returns a notice normally instead of raising.
+        nonlocal outcome
+        outcome = 'cancelled'
+
     log(f'========== MESSAGE START | {phase} ==========')
     try:
-        yield
+        yield mark_cancelled
     except BaseException as error:
         outcome = 'interrupted' if isinstance(error, (KeyboardInterrupt, SystemExit)) else 'failed'
         log(f'Message {outcome}: {type(error).__name__}: {error}')

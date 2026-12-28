@@ -37,7 +37,7 @@ def reset_memory(conversation, *, include_skills=False):
     if include_skills:
         if conversation.skills is None or conversation.skills.root != root/'skills':
             raise ValueError('Combined reset requires the active private skills directory.')
-        conversation.skills.check_reset()
+        conversation.skills.check_reset(database=database)
     owner_id = conversation.profiles.data['owner_uuid']
     owner = copy.deepcopy(next(p for p in conversation.profiles.profiles if p['uuid'] == owner_id))
     owner.update(name='Phat', preferred_name=None, timezone=None, created_at=now(), updated_at=now())
@@ -53,12 +53,16 @@ def reset_memory(conversation, *, include_skills=False):
     try:
         conversation.profiles.data = {'schema_version':2, 'owner_uuid':owner_id, 'profiles':[owner]}
         conversation.profiles.save()
-        conversation.terminal_profile = owner
+        # A Discord reset can remove a guest who is still at the terminal.
+        if conversation.terminal_profile and conversation.terminal_profile['uuid'] == owner_id:
+            conversation.terminal_profile = owner
+        else:
+            conversation.terminal_profile = None
         conversation.soul.write({'schema_version':2, 'uuid':soul_id,
             'revisions':[conversation.soul.revision('', 'memory reset', '')]})
         conversation.store.reset_memory(conversation.session_id, generation)
         if include_skills:
-            conversation.skills.reset()
+            conversation.skills.reset(database=database)
         conversation.histories.clear()
         for pads in conversation.scratchpads.values():
             pads.clear()
@@ -83,9 +87,11 @@ def reset_memory(conversation, *, include_skills=False):
             if path.name not in ('chat.sock','log-session.json'):
                 if path.is_dir(): shutil.rmtree(path)
                 else: path.unlink()
-        conversation.api.tools = (conversation.soul.bind(conversation.api),)
-        conversation.bind_scratchpads(owner_id)
-        conversation.bind_skills(conversation.profiles.resolve('terminal', owner_id))
+        selected = conversation.profiles.resolve('terminal', owner_id) if conversation.terminal_profile else None
+        conversation.bind_soul(selected)
+        if selected:
+            conversation.bind_scratchpads(owner_id)
+        conversation.bind_skills(selected)
         conversation.bind_log_query()
         descriptor = root/'session/log-session.json'
         info = json.loads(descriptor.read_text())

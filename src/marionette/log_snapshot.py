@@ -12,7 +12,7 @@ from diagnostics import message_id as validate_id
 HEADER = re.compile(r'^\[event (\d+)\] \[([^\]]+)\](.*)\n$')
 TAG = re.compile(r'^Client: \[message ([^\]]+)\] (.*)$', re.S)
 BUDGET = re.compile(r'^(?:Prompt budget|Tool-loop prompt budget): (\d+) tokens \+ (\d+) reply allowance < (\d+)(?:; removed_exchanges=(\d+))?\.$')
-BOUNDARY = re.compile(r'^========== MESSAGE (START|END) \| (processing|cache preparation)(?: \| (completed|failed|interrupted|finished))? ==========$')
+BOUNDARY = re.compile(r'^========== MESSAGE (START|END) \| (processing|cache preparation)(?: \| (completed|cancelled|failed|interrupted|finished))? ==========$')
 CALL_TAGS = re.compile(r'^(?:\[request (\d+)\] )?(?:\[tool (\d+)\] )?')
 OPERATION = re.compile(r'^---------- (MODEL REQUEST|TOOL CALL) (START|END)(?: \| (completed|returned|failed|interrupted))? ----------$')
 MAX_SCAN = 512 * 1024 * 1024

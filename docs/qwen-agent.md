@@ -1,6 +1,6 @@
 # Qwen-Agent tool coordination
 
-Marionette uses pinned **Qwen-Agent 0.0.34** for model streaming and its `FnCallAgent` tool loop. The production tools are `update_contact_notes` for the current sender’s [notes](contact-notes.md), `update_soul` for [Marionette’s soul](soul.md), `read_scratchpads` and `update_scratchpad` for [temporary working notes](scratchpads.md), `query_logs` for [bounded diagnostics](log-queries.md), and `list_skills`, `read_skill` and owner-only `manage_skill` for [procedures](skills.md). There is no shell access or automatic tool discovery.
+Marionette uses pinned **Qwen-Agent 0.0.34** for model streaming and its `FnCallAgent` tool loop. The production tools are `update_contact_notes` for the current sender’s [notes](contact-notes.md), owner-only `update_soul` for [Marionette’s soul](soul.md), `read_scratchpads` and `update_scratchpad` for [temporary working notes](scratchpads.md), `query_logs` for [bounded diagnostics](log-queries.md), and `list_skills`, `read_skill` and owner-only `manage_skill` for [procedures](skills.md). There is no shell access or automatic tool discovery.
 
 ## Responsibilities
 
@@ -25,7 +25,7 @@ For an existing checkout run `./scripts/native-linux/setup-agent.sh`. Complete i
 
 The hash-locked `scripts/native-linux/agent-requirements.txt` pins the core framework and dependencies. No optional GUI, RAG, code-interpreter, or MCP extras are installed. Upstream's 0.0.34 minimal metadata omits NumPy, SoundFile, tqdm, and python-dateutil despite startup imports, so they are explicit requirements. Their installation does not enable those capabilities. See [licenses](licenses.md).
 
-To deliberately upgrade, edit `agent-requirements.in`, regenerate with `uv pip compile --python python --generate-hashes scripts/native-linux/agent-requirements.in -o scripts/native-linux/agent-requirements.txt`, rerun setup, and retest the adapter, tool-result schema, inherited loop, native budgets, and background preparation. Current verification uses Python 3.14.8 on x86_64 Linux.
+To deliberately upgrade, edit `agent-requirements.in`, regenerate with `uv pip compile --python python --generate-hashes scripts/native-linux/agent-requirements.in -o scripts/native-linux/agent-requirements.txt`, rerun setup, and retest the adapter, tool-result schema, inherited loop, native budgets, and background preparation. Current verification uses Python 3.14.10 on x86_64 Linux.
 
 ## Coordination verification — 2026-11-10 (before contact notes)
 

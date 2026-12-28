@@ -22,6 +22,8 @@ This setting takes effect on the next main-chat launch. The RAM cache is an opti
 
 ## Between-turn preparation
 
+The `/context` command rebinds the sender’s tools and refreshes the shared soul before counting retained history and an empty next-user template. This also works on a fresh conversation. New input, notes, scratchpads and metadata consume additional tokens. The count does not create contact notes or generate a reply.
+
 The total context is 65,536 tokens. The client reserves 2,048 tokens for the next input and 32,768 for reasoning and its answer, inside that total. With the full input allowance, retained history and formatting must fit below 30,720 tokens. Smaller contexts use one eighth of capacity for the input allowance and one half for replies, capped at 2,048 and 32,768 respectively.
 
 After each successful reply, one worker checks the formatted history plus the next-turn formatting. If the allowances would no longer fit, it removes oldest complete user/reply pairs until the history uses at most 75% of capacity and both allowances fit with one spare token. It then processes the retained prefix through `/completion` with `n_predict: 0` and prompt caching enabled. No preparation reply is added to history or printed.

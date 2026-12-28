@@ -43,7 +43,7 @@ class MemoryResetTests(unittest.TestCase):
                 owner=profiles.profiles[0]
                 owner['linked_accounts']=[{'service':'discord','account_id':'123'}]
                 profiles.save()
-                profiles.add('Other')
+                other = profiles.add('Other')
                 notes=ContactNotes(root/'contact_notes')
                 identity=profiles.resolve('terminal',owner['uuid'])
                 notes.current(identity)
@@ -59,7 +59,8 @@ class MemoryResetTests(unittest.TestCase):
                 old_writer=Store(dbpath)
                 store.message(session,'local:00000000-0000-0000-0000-000000000001','terminal:test',identity,'terminal','test','user','input','OLD_SECRET','received')
                 api=Mock(closing=threading.Event(), tools=())
-                conversation=Conversation(api,8192,profiles,owner,notes,store,session,soul)
+                selected = other if source == 'discord' else owner
+                conversation=Conversation(api,8192,profiles,selected,notes,store,session,soul)
                 conversation.skills = SkillLibrary(root)
                 conversation.skills.save('create', 'example', source='test', description='Demo', content='One')
                 conversation.skills.save('edit', 'example', source='test', revision=1, content='Two')
@@ -89,13 +90,24 @@ class MemoryResetTests(unittest.TestCase):
                     else:
                         self.assertEqual(conversation.skills.read('example', owner=True)['content'], 'Two')
                         self.assertTrue((root/'skills/revisions/example/1.md').exists())
-                    self.assertIn('manage_skill', {t.name for t in api.tools})
+                    if source == 'discord':
+                        self.assertIsNone(conversation.terminal_profile)
+                        self.assertFalse({'update_soul', 'manage_skill'} & {t.name for t in api.tools})
+                        with patch('diagnostics.log'):
+                            self.assertIn('Select a terminal profile', conversation.turn('/shutdown')[0])
+                        self.assertFalse(conversation.shutdown_requested)
+                    else:
+                        self.assertEqual(conversation.terminal_profile['uuid'], owner['uuid'])
+                        self.assertIn('manage_skill', {t.name for t in api.tools})
                     api.reply.assert_not_called()
                     self.assertFalse(api.closing.is_set())
                     self.assertEqual(conversation.histories,{})
                     self.assertFalse(any(old_pads.contents.values()))
-                    self.assertEqual(list(conversation.scratchpads), [owner['uuid']])
-                    self.assertFalse(any(conversation.scratchpads[owner['uuid']].contents.values()))
+                    if source == 'terminal':
+                        self.assertEqual(list(conversation.scratchpads), [owner['uuid']])
+                        self.assertFalse(any(conversation.scratchpads[owner['uuid']].contents.values()))
+                    else:
+                        self.assertEqual(conversation.scratchpads, {})
                     self.assertEqual(len(profiles.profiles),1)
                     self.assertEqual(profiles.profiles[0]['uuid'],owner['uuid'])
                     self.assertEqual(profiles.resolve('discord','123')['contact_uuid'],owner['uuid'])

@@ -57,7 +57,7 @@ def extract(stream, raw):
                 result['event_type'] = kind
                 break
         boundary = re.fullmatch(r'---------- (MODEL REQUEST|TOOL CALL) (START|END)(?: \| (?:completed|returned|failed|interrupted))? ----------', body)
-        phase = re.fullmatch(r'========== MESSAGE (START|END) \| (processing|cache preparation)(?: \| (?:completed|failed|interrupted|finished))? ==========', body)
+        phase = re.fullmatch(r'========== MESSAGE (START|END) \| (processing|cache preparation)(?: \| (?:completed|cancelled|failed|interrupted|finished))? ==========', body)
         if boundary:
             result['event_type'] = '_'.join(boundary.groups()).lower().replace(' ', '_')
         elif phase:

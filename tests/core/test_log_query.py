@@ -3,7 +3,9 @@ import json
 from pathlib import Path
 import sys
 import tempfile
+import threading
 import unittest
+from unittest.mock import Mock, patch
 
 ROOT=Path(__file__).resolve().parents[2]
 sys.path.insert(0,str(ROOT/'src/marionette'))
@@ -11,6 +13,8 @@ from storage import Store
 from log_query import handle,validate,records
 from ram_logs import RamLogs,LiveView
 from connection import LocalConnection
+from conversation import Conversation
+from log_snapshot import database_snapshot
 
 
 class QueryTests(unittest.TestCase):
@@ -27,6 +31,29 @@ class QueryTests(unittest.TestCase):
 
     def query(self,lookup,**kwargs):
         return handle({'lookup':lookup,'target':'message_id','message_id':self.identifier},**(self.args|kwargs))
+
+    def test_cancelled_turn_keeps_explicit_outcome_in_queries_and_snapshots(self):
+        api = Mock(closing=threading.Event(), cancelled=threading.Event())
+        api.count.return_value = 20
+        def cancel(*args, **kwargs):
+            api.cancelled.set()
+            raise RuntimeError('Generation cancelled.')
+        api.reply.side_effect = cancel
+        chat = Conversation(api, 8192)
+        def record(raw):
+            self.store.event(self.session, 'diagnostic', raw)
+        with patch('diagnostics.write', side_effect=record):
+            _, finish = chat.turn('test', source='discord', sender_id='42', message_id=self.identifier)
+        self.assertEqual(finish, 'cancelled')
+        self.assertEqual(chat.history, [])
+        self.assertEqual(self.store.db.execute(
+            "SELECT count(*) FROM events WHERE event_type='processing_end'").fetchone()[0], 1)
+        result = self.query('processing')
+        self.assertEqual(result['status'], 'ok')
+        self.assertEqual(result['data']['outcome'], 'cancelled')
+        self.assertIsNone(result['data']['finish_reason'])
+        snapshot = database_snapshot(self.path, self.session, self.identifier, self.conversation)
+        self.assertEqual(snapshot['processing']['status'], 'cancelled')
 
     def test_failed_tool_summary_alone_is_an_error(self):
         self.event('[request 01] [tool 01] Tool result summary: {"name":"update_soul","outcome":"Failed"}')

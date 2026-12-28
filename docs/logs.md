@@ -46,7 +46,7 @@ New messages handled by main chat carry a log-only correlation ID. Terminal turn
 use `local:<UUID>`; Discord uses `discord:<incoming-message-id>` through the
 adapter, local socket, queue, model/tool processing, and delivery. The Discord
 log keeps its original numeric `message_id` and adds `log_message_id` for matching
-main diagnostics. Older callers without an ID receive a local UUID.
+main diagnostics. The concurrent local bridge logs handoff status without copying chat text or exception messages across reset boundaries. The serialized turn and adapter retain their own records. Older callers without an ID receive a local UUID.
 
 Both main diagnostic views show prominent boundaries, for example:
 
@@ -61,8 +61,10 @@ Client: [message discord:123456] ========== MESSAGE END | processing | completed
 
 These lines still receive the usual event numbers and receipt timestamps. Client
 records inside processing, including tool events, usage, and failures, carry the
-same ID. An end marker says `completed`, `failed`, or `interrupted`; failed input
-does not enter conversation history. `/clear` also gets boundaries. Local `/help`,
+same ID. A processing end marker says `completed`, `cancelled`, `failed`, or `interrupted`.
+An accepted cancellation that stops the reply records `cancelled` on the original
+turn. No model finish reason is inferred. Failed and cancelled turns do not
+enter active conversation history. `/clear` also gets boundaries. Local `/help`,
 `/exit`, and blank input do not create model-processing sections.
 
 Between-turn cache preparation has its own start/end section with the triggering
@@ -70,7 +72,7 @@ message's ID. Its end says `finished`; any preparation failure or shutdown is
 recorded inside that section, and existing history-preservation behavior remains
 unchanged. Preparation finishes before the next processing section starts.
 Discord has separate delivery boundaries and an outcome, since successful model
-processing does not guarantee successful delivery. Search the full correlation
+processing does not guarantee successful delivery. A failed length notice after all answer chunks leaves the answer delivered. Receipt timing is captured on arrival and logged after the recorder generation check. Search the full correlation
 ID across the session views to follow a message.
 
 Raw llama.cpp lines retain their original bytes and runtime task identifiers;

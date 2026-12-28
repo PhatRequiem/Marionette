@@ -93,6 +93,8 @@ class SoulTests(unittest.TestCase):
             convo.turn('visitor', source='discord', sender_id='123')
             convo.finish_preparation()
             self.assertEqual(captured[-1]['messages'][0]['content'], 'Name: Test\n\nSynthetic evolving self.')
+            self.assertNotIn('update_soul', {t['function']['name'] for t in captured[-1]['tools']})
+            self.assertIn('update_soul', {t['function']['name'] for t in captured[0]['tools']})
             convo.turn('/clear', source='discord', sender_id='123')
             convo.history = [{'role': role, 'content': 'old'} for _ in range(10)
                              for role in ('user', 'assistant')]

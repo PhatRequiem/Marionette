@@ -122,6 +122,9 @@ def display_discord(conversation, inputs=None):
 
 def show_terminal_source(conversation):
     profile = conversation.terminal_profile
+    if profile is None and conversation.profiles is not None:
+        print('Terminal profile removed by reset. Press Enter to select a profile.', flush=True)
+        return
     sender = profile['uuid'] if profile else 'local'
     print(paint('[Terminal · ', 'meta', enabled()) + paint(sender, 'ids', enabled())
           + paint(']', 'meta', enabled()), flush=True)
@@ -130,6 +133,7 @@ def show_terminal_source(conversation):
 def run(conversation, *, external=False):
     inputs = CancelInput()
     while True:
+        inputs.sync(conversation)
         try:
             print()
             show_terminal_source(conversation)
@@ -141,6 +145,7 @@ def run(conversation, *, external=False):
                         if getattr(conversation, 'setup_refresh', None):
                             conversation.setup_refresh()
                         if display_discord(conversation, inputs):
+                            inputs.sync(conversation)
                             if conversation.shutdown_requested:
                                 return
                             show_terminal_source(conversation)
@@ -149,6 +154,13 @@ def run(conversation, *, external=False):
                         if not inputs.deferred.empty() or select.select([sys.stdin], [], [], .1)[0]:
                             break
                 message = inputs.deferred.get_nowait() if not inputs.deferred.empty() else input()
+                if conversation.profiles is not None and conversation.terminal_profile is None:
+                    if message.strip() == '/exit':
+                        return
+                    if not message.strip():
+                        conversation.terminal_profile = select_profile(conversation.profiles)
+                        show_profile(conversation.terminal_profile)
+                    continue
             finally:
                 color('data')
         except EOFError:
@@ -162,6 +174,7 @@ def run(conversation, *, external=False):
         if command in ('clear', 'resetmemory', 'resetskills', 'resetall', 'shutdown', 'startdiscord', 'stopdiscord', 'refreshsetup', 'ddm', 'status', 'connections', 'context', 'cancel'):
             try:
                 answer, finish = conversation.turn(message)
+                inputs.sync(conversation)
             except (ValueError, RuntimeError, OSError) as error:
                 answer = str(error)
             color('meta')
@@ -200,6 +213,22 @@ class CancelInput:
     """Read interactive /cancel during a turn; preserve other typed lines in order."""
     def __init__(self):
         self.deferred = queue.Queue()
+        self.boundary = None
+
+    def sync(self, conversation):
+        # The terminal thread alone changes profiles/epochs. Its reader has
+        # joined before this check, including after a Discord-triggered reset.
+        profile = conversation.terminal_profile
+        boundary = (conversation.epoch, profile['uuid'] if profile else None)
+        if self.boundary is not None and self.boundary != boundary:
+            self.deferred = queue.Queue()
+            if sys.stdin.isatty():
+                import termios
+                try:
+                    termios.tcflush(sys.stdin.fileno(), termios.TCIFLUSH)
+                except (OSError, termios.error):
+                    pass  # A disconnected terminal can no longer supply input.
+        self.boundary = boundary
 
     @contextmanager
     def watch(self, conversation):

@@ -47,13 +47,14 @@ def chat(api, capacity, store=None, session_id=None, *, on_startup=None):
         return
     terminal.show_profile(selected)
     soul = Soul(data / 'soul/profile.json')
-    api.tools = (soul.bind(api),)
-    api.prepare([])
     conversation = Conversation(api, capacity, profiles, selected, ContactNotes(data / 'contact_notes'),
                                 store, session_id, soul=soul)
+    selected_identity = profiles.resolve('terminal', selected['uuid'])
+    conversation.bind_soul(selected_identity)
+    api.prepare([])
     from skills import SkillLibrary
     conversation.skills = SkillLibrary(data)
-    conversation.bind_skills(profiles.resolve('terminal', selected['uuid']))
+    conversation.bind_skills(selected_identity)
     from discord_access import DiscordAccess
     conversation.discord_access = DiscordAccess(data)
     conversation.bind_scratchpads(selected['uuid'])

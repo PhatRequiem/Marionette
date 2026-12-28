@@ -127,7 +127,7 @@ def extract(lookup, rows, identifier, conversation):
         if tag:
             req,tool,text=tag.groups()
             if lookup == 'processing':
-                boundary=re.fullmatch(r'========== MESSAGE (START|END) \| processing(?: \| (completed|failed|interrupted))? ==========',text)
+                boundary=re.fullmatch(r'========== MESSAGE (START|END) \| processing(?: \| (completed|cancelled|failed|interrupted))? ==========',text)
                 if boundary:
                     used=True
                     if boundary[1]=='START':
