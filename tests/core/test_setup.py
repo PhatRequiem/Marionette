@@ -260,13 +260,15 @@ class LauncherTests(unittest.TestCase):
         with closing(open_read(data/'conversations/marionette.sqlite3')) as db:
             self.assertEqual([r[0] for r in db.execute("SELECT content FROM messages WHERE kind='input'")],['new sentinel'])
 
-    def test_reasoning_visible_locally_and_saved(self):
+    def test_reasoning_separate_from_chat_and_saved(self):
         self.runtime.write_text(self.runtime.read_text().replace(
             "{'content': 'Synthetic reply.'}",
             "{'reasoning_content': 'SEPARATE_THOUGHT', 'content': 'Synthetic reply.'}"))
         result = self.run_chat()
         self.assertEqual(result.returncode,0,result.stderr)
-        self.assertIn('SEPARATE_THOUGHT',result.stdout)
+        self.assertNotIn('SEPARATE_THOUGHT',result.stdout)
+        self.assertIn('SEPARATE_THOUGHT',self.saved('reasoning'))
+        self.assertIn('Marionette — Reasoning',(self.root/'viewer-calls.txt').read_text())
         self.assertIn('Synthetic reply.',result.stdout)
         with closing(open_read(self.logs/'marionette.sqlite3')) as db:
             self.assertEqual(db.execute("SELECT content FROM messages WHERE kind='reasoning'").fetchone()[0],'SEPARATE_THOUGHT')

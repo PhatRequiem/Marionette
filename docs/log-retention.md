@@ -19,8 +19,7 @@ this an explicit architectural policy. Changing it requires a deliberate decisio
 The existing diagnostic capture command feeds the RAM buffer instead of the
 on-disk event writer. A complete event starts a new batch if it would cross
 20 MB. Oldest closed batches roll out when the retained raw payload exceeds
-500 MB. Server and model windows are views of the same events; shared records
-count once.
+500 MB. The server, model and reasoning windows share one recorder. Shared records count once. Streaming reasoning fragments use the same rolling budget as other diagnostics.
 
 An individual event larger than 20 MB can occupy a larger batch without being
 split, provided it fits within 500 MB. An event larger than the entire RAM budget
@@ -36,7 +35,7 @@ writes; it does not promise zero SSD activity or a measured endurance gain.
 
 ## Live views and IDs
 
-The two diagnostic windows query a private local socket served by a thread in
+The three diagnostic windows query a private local socket served by a thread in
 the **existing recorder process**. No additional process is launched. Linux
 abstract Unix sockets avoid stale socket files; the server checks `SO_PEERCRED`
 and accepts only the same OS user. Queries are read-only operator views, not a

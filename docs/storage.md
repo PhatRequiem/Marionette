@@ -20,7 +20,7 @@ Indexes support session-order reads, explicit message IDs, person/time lookup, a
 
 ## Behavior and lifecycle
 
-The fourth terminal is optional with `/startdiscord`. Two diagnostic windows read the existing recorder’s RAM buffer through a private same-user socket, then fall back to saved rows after exit, using existing formatting/colors. The Discord connection attaches to the database/session identified by the running main chat. Closing a viewer does not stop recording. `script` still supplies the terminal recorder's PTY, but outputs to SQLite through a pipe rather than saving a text file. Main chat continues to display all interfaces while keeping model histories separate.
+Foreground Discord adds a fifth terminal. Three diagnostic windows read the existing recorder’s RAM buffer through a private same-user socket, then fall back to saved rows after exit, using existing formatting/colors. The Discord connection attaches to the database/session identified by the running main chat. Closing a viewer does not stop recording. `script` still supplies the terminal recorder's PTY, but outputs to SQLite through a pipe rather than saving a text file. Main chat continues to display all interfaces while keeping model histories separate.
 
 SQLite uses WAL mode, foreign keys, a 10-second lock timeout, and `synchronous=FULL`. Conversation/terminal/Discord writes use short transactions. Routine diagnostics use RAM; the surviving buffer and error windows are saved in one shutdown transaction. The database is created with mode 600; launchers use a private umask. Keep it on a local filesystem. WAL and SHM sidecars may exist while open; never delete them or copy only the live main file as a backup. Read viewers do not hold a long transaction. Storage failures are reported rather than silently falling back to unrecorded text output. Records not yet received/committed can be lost on forced termination. A failed write or interrupted session is not a successful saved conversation.
 
@@ -37,6 +37,7 @@ From the checkout, list sessions and substitute the desired UUID below:
 ```bash
 ./scripts/native-linux/storage.sh sessions
 ./scripts/native-linux/storage.sh view SESSION_UUID model | python src/marionette/log_view.py diagnostic
+./scripts/native-linux/storage.sh view SESSION_UUID reasoning | python src/marionette/log_view.py reasoning
 ./scripts/native-linux/storage.sh view SESSION_UUID server | python src/marionette/log_view.py diagnostic
 ./scripts/native-linux/storage.sh view SESSION_UUID discord | python src/marionette/log_view.py discord
 ```

@@ -17,7 +17,7 @@ spec.loader.exec_module(fixtures)
 
 
 class DiscordLauncherTests(unittest.TestCase):
-    def test_attach_detach_reuses_session_and_fourth_terminal(self):
+    def test_attach_detach_reuses_session_and_foreground_terminal(self):
         self.check_attach(False)
 
     def test_attach_with_alternate_data_directory(self):
@@ -94,15 +94,16 @@ raise SystemExit(adapter.main())
         env = fixture.env | {'MARIONETTE_SESSION_SOCKET': str(address),
                              'MARIONETTE_LOG_DB': str(database), 'MARIONETTE_LOG_SESSION': session_id}
         output_path = root / 'terminal.txt'
-        with output_path.open('w') as output:
+        diagnostic_path = root / 'diagnostics.txt'
+        with output_path.open('w') as output, diagnostic_path.open('w') as diagnostics:
             main = subprocess.Popen([str(ROOT / 'runtime/agent/bin/python'), str(source / 'session.py'), str(runtime)],
-                stdin=subprocess.PIPE, stdout=output, stderr=subprocess.STDOUT, env=env, text=True)
+                stdin=subprocess.PIPE, stdout=output, stderr=diagnostics, env=env, text=True)
             try:
                 main.stdin.write('1\n')
                 main.stdin.flush()
                 deadline = time.monotonic() + 10
                 while not address.exists():
-                    self.assertIsNone(main.poll(), output_path.read_text())
+                    self.assertIsNone(main.poll(), diagnostic_path.read_text())
                     self.assertLess(time.monotonic(), deadline)
                     time.sleep(.02)
                 self.assertEqual(address.stat().st_mode & 0o777, 0o600)
@@ -133,10 +134,11 @@ raise SystemExit(adapter.main())
                     self.assertTrue(any(r['source'] == 'discord' and r['kind'] == 'reasoning' and r['content'] == 'PRIVATE_THOUGHT' for r in rows))
                     self.assertTrue(any(r['source'] == 'terminal' and r['kind'] == 'answer' for r in rows))
                 self.assertIn('[Discord · 123]\nSynthetic Discord hello', output_path.read_text())
-                self.assertIn('Reasoning:\nPRIVATE_THOUGHT', output_path.read_text())
+                self.assertNotIn('PRIVATE_THOUGHT', output_path.read_text())
                 self.assertIn('Answer:\nSynthetic reply.', output_path.read_text())
-                self.assertIn('Verified identity at inference: terminal', output_path.read_text())
-                self.assertEqual(output_path.read_text().count('Verified identity at inference: discord'), 2)
+                self.assertIn('Reasoning delta: "PRIVATE_THOUGHT"', diagnostic_path.read_text())
+                self.assertIn('Verified identity at inference: terminal', diagnostic_path.read_text())
+                self.assertEqual(diagnostic_path.read_text().count('Verified identity at inference: discord'), 2)
                 self.assertFalse(address.exists())
                 result = subprocess.run(['bash', str(root / 'scripts/native-linux/discord.sh')],
                                         env=env, capture_output=True, text=True, timeout=10)

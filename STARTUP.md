@@ -13,7 +13,7 @@ cd /home/phatkitty/Projects/Marionette
 ./scripts/native-linux/chat.sh
 ```
 
-This starts her and opens two log windows: **Connections and requests** and **Model processing**. Choose the owner (initially **Phat**) or **Add new terminal profile** when prompted, then wait for **Ready** and the `>` prompt. Contact profiles persist between launches; see [identities](docs/contacts.md). You can now chat in this terminal.
+This starts her and opens three windows named **Connections and requests**, **Model processing**, and **Reasoning**. Main chat shows messages and answers. The [Reasoning window](docs/logs.md) streams local reasoning and tool summaries for both terminal and Discord turns. Choose the owner (initially **Phat**) or **Add new terminal profile** when prompted, then wait for **Ready** and the `>` prompt. Contact profiles persist between launches; see [identities](docs/contacts.md). You can now chat in this terminal.
 
 ## 2. Connect Discord — optional
 

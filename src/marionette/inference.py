@@ -197,9 +197,12 @@ class API:
                     last_tool = max((i for i, m in enumerate(response) if m.role == 'function'), default=-1)
                     text = ''.join(m.content or '' for m in response[last_tool + 1:]
                                    if m.role == 'assistant' and not m.function_call)
+                    delta = thought[len(reasoning):]
+                    if delta:
+                        diagnostics.log('Reasoning delta: ' + json.dumps(delta, ensure_ascii=False))
                     if on_delta is not None:
-                        if thought[len(reasoning):]:
-                            on_delta('reasoning', thought[len(reasoning):])
+                        if delta:
+                            on_delta('reasoning', delta)
                         if not self.tools and text[len(answer):]:
                             on_delta('answer', text[len(answer):])
                     answer, reasoning = text, thought
