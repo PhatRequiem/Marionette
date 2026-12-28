@@ -1,12 +1,12 @@
 # Discord DMs
 
-An optional Discord bot runs on this computer and accepts one-to-one DMs from human users permitted by the DM rules. Server channels, group DMs, and bots are ignored before their content reaches the model or transcript. Only final model answers are sent to Discord; reasoning stays in local diagnostic logs. Short status/error notices may also be sent.
+An optional Discord bot runs on this computer and accepts one-to-one DMs from human users permitted by the DM rules. Server channels, group DMs, and bots are ignored before their content reaches the model or transcript. A memory reset stops pending answer chunks before the next send. Discord may still deliver a chunk already submitted. Failure of a separate length warning leaves a completed answer recorded as delivered. Only final model answers are sent to Discord; reasoning stays in local diagnostic logs. Short status/error notices may also be sent.
 
 The model stays local. Discord is an external, proprietary service requiring an account, a bot application, and internet access. Your messages and final answers pass through Discord. Terminal chat remains available offline without Discord dependencies.
 
 ## One-time setup
 
-The runtime/model must already be installed with `python scripts/native-linux/setup.py`. Install the optional Python dependencies:
+The runtime/model must already be installed with `python scripts/native-linux/setup.py`. Use Python 3.13 or later for the pinned Discord dependencies. With an alternate data directory, export the same absolute `MARIONETTE_DATA_DIR` for setup, main chat and Discord. Substitute that directory for `data/` in the credential instructions. Install the optional Python dependencies:
 
 ```bash
 cd /home/phatkitty/Projects/Marionette

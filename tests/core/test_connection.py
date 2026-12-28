@@ -33,6 +33,18 @@ class ConnectionTests(unittest.TestCase):
                     self.assertEqual(response['finish'], 'blocked')
             self.assertFalse(logs)
 
+    def test_bridge_never_logs_raw_payloads_during_reset(self):
+        with tempfile.TemporaryDirectory() as directory:
+            address = Path(directory) / 'chat.sock'
+            log = []
+            def turn(*args, **kwargs):
+                return 'synthetic private response', 'stop'
+            with connection.LocalConnection(address, turn, log.append):
+                answer = asyncio.run(connection.request(address, 'synthetic private input', '123'))
+                self.assertEqual(answer['answer'], 'synthetic private response')
+            self.assertTrue(log)
+            self.assertNotIn('synthetic private', str(log))
+
     def test_separate_histories_clear_and_detach(self):
         class API:
             closing = threading.Event()

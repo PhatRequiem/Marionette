@@ -128,7 +128,7 @@ class DMTests(unittest.IsolatedAsyncioTestCase):
         token='00000000-0000-0000-0000-000000000001'
         incoming=message(number=777,content='/resetmemory')
         self.client.last_message_ids[456]=99
-        with patch.object(bot,'current_generation',side_effect=['','',''+token]), \
+        with patch.object(bot,'current_generation',side_effect=['', '', token, token]), \
              patch.object(bot,'request',new=AsyncMock(return_value={'answer':'Memory reset.','finish':'resetmemory'})), \
              patch.object(bot.sys,'stdout',Mock()) as output:
             await self.client.on_message(incoming)
@@ -223,6 +223,40 @@ class DMTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(''.join(parts), answer)
         self.assertTrue(all(len(part.encode('utf-16-le')) // 2 <= 1900 for part in parts))
         self.assertEqual(self.conversation.history[-1]['content'], answer)
+
+    async def test_reset_stops_later_chunks_and_notices(self):
+        epoch = ['']
+        item = message()
+        async def reset_during_send(*args, **kwargs):
+            epoch[0] = 'new-generation'
+            return SimpleNamespace(id=987)
+        item.channel.send.side_effect = reset_during_send
+        with patch.object(bot, 'current_generation', side_effect=lambda _: epoch[0]), \
+             patch.object(self.api, 'reply', return_value=('x'*4100, 'length')):
+            await self.client.on_message(item)
+        item.channel.send.assert_awaited_once()
+        self.assertEqual(self.events.call_args.kwargs['outcome'], 'interrupted')
+
+    async def test_length_notice_failure_preserves_delivery(self):
+        item = message()
+        item.channel.send.side_effect = [SimpleNamespace(id=987), OSError('notice failed')]
+        with patch.object(self.api, 'reply', return_value=('answer', 'length')):
+            await self.client.on_message(item)
+        self.assertEqual(item.channel.send.await_count, 2)
+        self.assertEqual(self.events.call_args.kwargs['outcome'], 'delivered')
+        self.assertTrue(any(c.args[0] == 'Discord length notice failed.' for c in self.events.call_args_list))
+
+    async def test_fresh_receipt_follows_reset_marker(self):
+        token = '00000000-0000-0000-0000-000000000002'
+        events = []
+        with patch.object(bot, 'current_generation', return_value=token), \
+             patch.object(bot.sys, 'stdout', Mock()) as output:
+            output.buffer.write.side_effect = events.append
+            self.events.side_effect = lambda text, **kw: events.append(text)
+            self.request.side_effect = None
+            self.request.return_value = {'answer':'done', 'finish':'stop'}
+            await self.client.on_message(message())
+        self.assertEqual(events[:2], [bot.marker(token)+b'\n', 'Discord message received.'])
 
     async def test_received_metadata_and_timing_breakdown(self):
         item = message()

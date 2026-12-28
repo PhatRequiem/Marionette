@@ -121,11 +121,14 @@ class DMChat(discord.Client):
     async def on_error(self, event, *args, **kwargs):
         log('Discord event failed.', event=event, **error_fields(sys.exception()))
 
-    async def send_parts(self, channel, text, context, *, kind='answer'):
+    async def send_parts(self, channel, text, context, *, generation, kind='answer'):
         parts = list(chunks(text))
         started = time.monotonic()
         log('Discord send started.', **context, kind=kind, chunk_count=len(parts))
         for index, part in enumerate(parts, 1):
+            # A terminal reset can occur while awaiting the previous chunk.
+            if generation is not None and generation != current_generation(self.address):
+                return False
             part_start = time.monotonic()
             try:
                 sent = await channel.send(part, suppress_embeds=True,
@@ -139,6 +142,7 @@ class DMChat(discord.Client):
                 outgoing_message_id=str(sent.id), send_ms=elapsed(part_start))
         log('Discord send completed.', **context, kind=kind, chunk_count=len(parts),
             send_ms=elapsed(started))
+        return True
 
     async def on_message(self, message):
         # Filter before reading/logging content or touching conversation history.
@@ -146,21 +150,18 @@ class DMChat(discord.Client):
             return
         if message.author.id != self.owner and not self.access.admits(message.author.id):
             return
+        memory_epoch = current_generation(self.address)
         if message.content.strip() == '/cancel':
-            result = await request(self.address, '/cancel', message.author.id)
+            result = await request(self.address, '/cancel', message.author.id, generation=memory_epoch)
             if result.get('finish') == 'blocked':
                 return
-            await self.send_parts(message.channel, result['answer'], {'message_id': str(message.id)}, kind='notice')
+            await self.send_parts(message.channel, result['answer'], {'message_id': str(message.id)}, generation=memory_epoch, kind='notice')
             return
-        memory_epoch = current_generation(self.address)
         received = datetime.datetime.now(datetime.timezone.utc)
         started = time.monotonic()
         context = {'message_id': str(message.id), 'log_message_id': f'discord:{message.id}', 'sender_id': str(message.author.id),
                    'channel_id': str(message.channel.id)}
-        log('Discord message received.', **context, created_at=message.created_at.isoformat(),
-            received_at=received.isoformat(),
-            receipt_delay_ms=round((received - message.created_at).total_seconds() * 1000, 2),
-            heartbeat_ms=self.heartbeat_ms())
+        heartbeat = self.heartbeat_ms()
         async with self.turn_lock:
             if message.author.id != self.owner and not self.access.admits(message.author.id):
                 return
@@ -169,6 +170,10 @@ class DMChat(discord.Client):
             if memory_epoch:
                 sys.stdout.buffer.write(marker(memory_epoch)+b'\n')
                 sys.stdout.buffer.flush()
+            log('Discord message received.', **context, created_at=message.created_at.isoformat(),
+                received_at=received.isoformat(),
+                receipt_delay_ms=round((received - message.created_at).total_seconds() * 1000, 2),
+                heartbeat_ms=heartbeat)
             if message.id <= self.last_message_ids.get(message.channel.id, 0):
                 log('Discord duplicate/older message ignored.', **context)
                 return
@@ -182,7 +187,7 @@ class DMChat(discord.Client):
                 if message.attachments or message.stickers:
                     outcome = 'unsupported'
                     await self.send_parts(message.channel,
-                        'Text only for now; please send your message without attachments.', context, kind='notice')
+                        'Text only for now; please send your message without attachments.', context, generation=memory_epoch, kind='notice')
                     return
                 text = message.content.strip()
                 if not text:
@@ -211,13 +216,20 @@ class DMChat(discord.Client):
                         processing_ms=timings.get('processing_ms'), finish_reason=finish)
                     transcript('assistant', answer, **context)
                     phase = 'delivery'
-                    await self.send_parts(message.channel, answer, context)
+                    if not await self.send_parts(message.channel, answer, context,
+                                                 generation=None if finish == 'shutdown' else memory_epoch):
+                        return
                 log('Discord answer delivered.', **context, total_ms=elapsed(started))
                 outcome = 'delivered'
                 if finish == 'length':
                     phase = 'notice'
-                    await self.send_parts(message.channel,
-                        '[Reasoning and answer reached their shared token allowance.]', context, kind='notice')
+                    try:
+                        await self.send_parts(message.channel,
+                            '[Reasoning and answer reached their shared token allowance.]',
+                            context, generation=memory_epoch, kind='notice')
+                    except (OSError, ValueError, RuntimeError, discord.HTTPException) as error:
+                        # The answer is already delivered. Do not tell the user to retry.
+                        log('Discord length notice failed.', **context, **error_fields(error))
             except (OSError, ValueError, RuntimeError, discord.HTTPException) as error:
                 outcome = 'failed'
                 log('Discord turn failed; delivery may be partial; no automatic resend.',
@@ -227,7 +239,7 @@ class DMChat(discord.Client):
                 try:
                     await self.send_parts(message.channel,
                         'This turn could not finish. Please try again; details are in the local logs.',
-                        context, kind='error_notice')
+                        context, generation=memory_epoch, kind='error_notice')
                 except (OSError, discord.HTTPException):
                     pass  # send_parts has already recorded the failure and codes.
             finally:
