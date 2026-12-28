@@ -18,23 +18,15 @@ spec.loader.exec_module(fixtures)
 
 class DiscordLauncherTests(unittest.TestCase):
     def test_attach_detach_reuses_session_and_fourth_terminal(self):
-        self.check_attach(False)
-
-    def test_attach_with_alternate_data_directory(self):
-        self.check_attach(True)
-
-    def check_attach(self, alternate):
         fixture = fixtures.LauncherTests()
         fixture.setUp()
         self.addCleanup(fixture.doCleanups)
         root = fixture.root
-        data = root / ('alternate data' if alternate else 'data')
-        fixture.env['MARIONETTE_DATA_DIR'] = str(data)
-        fixture.env['SYNTHETIC_PROFILE_FILE'] = str(data / 'contacts/profiles.json')
+        fixture.env['SYNTHETIC_PROFILE_FILE'] = str(root / 'data/contacts/profiles.json')
         (root / 'runtime').mkdir(exist_ok=True)
         (root / 'runtime/discord').symlink_to(sys.prefix, target_is_directory=True)
-        config = data / 'discord/.env'
-        config.parent.mkdir(parents=True)
+        config = root / 'data/discord/.env'
+        config.parent.mkdir()
         config.write_text('DISCORD_ALLOWED_USER_ID=123\nDISCORD_BOT_TOKEN=synthetic-token\n')
         config.chmod(0o600)
         source = root / 'src/marionette'
@@ -56,7 +48,7 @@ async def synthetic_start(self, token):
     channel.id = 789
     channel.send = AsyncMock(return_value=SimpleNamespace(id=987))
     channel.typing = typing
-    await self.on_message(SimpleNamespace(id=1, author=SimpleNamespace(id=123, bot=False, display_name="Synthetic owner"),
+    await self.on_message(SimpleNamespace(id=1, author=SimpleNamespace(id=123, bot=False),
         guild=None, channel=channel, content='Synthetic Discord hello', attachments=[], stickers=[],
         created_at=datetime.datetime.now(datetime.timezone.utc)))
     assert channel.send.call_args.args == ('Synthetic reply.',)
@@ -84,7 +76,7 @@ raise SystemExit(adapter.main())
             assert identity['sender_id'] == ('123' if expected_source == 'discord' else profiles['owner_uuid'])
             print('Verified identity at inference: ' + expected_source, file=sys.stderr, flush=True)
 """))
-        address = data / 'session/chat.sock'
+        address = root / 'data/session/chat.sock'
         address.parent.mkdir(mode=0o700)
         from storage import Store, view_log
         database = fixture.logs / 'marionette.sqlite3'
@@ -133,7 +125,7 @@ raise SystemExit(adapter.main())
                     self.assertTrue(any(r['source'] == 'discord' and r['kind'] == 'reasoning' and r['content'] == 'PRIVATE_THOUGHT' for r in rows))
                     self.assertTrue(any(r['source'] == 'terminal' and r['kind'] == 'answer' for r in rows))
                 self.assertIn('[Discord · 123]\nSynthetic Discord hello', output_path.read_text())
-                self.assertNotIn('Reasoning:\nPRIVATE_THOUGHT', output_path.read_text())
+                self.assertIn('Reasoning:\nPRIVATE_THOUGHT', output_path.read_text())
                 self.assertIn('Answer:\nSynthetic reply.', output_path.read_text())
                 self.assertIn('Verified identity at inference: terminal', output_path.read_text())
                 self.assertEqual(output_path.read_text().count('Verified identity at inference: discord'), 2)

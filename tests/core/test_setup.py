@@ -95,12 +95,11 @@ class LauncherTests(unittest.TestCase):
         self.root = Path(self.temp.name)
         scripts = self.root / 'scripts/native-linux'
         scripts.mkdir(parents=True)
-        for name in ['chat.sh', 'view-log.sh', 'sync-conversation-vault.sh']:
+        for name in ['chat.sh', 'view-log.sh']:
             shutil.copy2(ROOT / 'scripts/native-linux' / name, scripts / name)
-        shutil.copytree(ROOT / 'prompts', self.root / 'prompts')
         source = self.root / 'src/marionette'
         source.mkdir(parents=True)
-        for name in ['clock_tool.py', 'discord_access.py', 'discord_control.py', 'puppet_control.py', 'vault_diagnostics.py', 'vault_tool.py', 'conversation_vault.py', 'conversation_refs.py', 'memory_reset.py', 'reset_boundary.py', 'data_migration.py', 'storage.py', 'operator_status.py', 'log_tool.py', 'log_query.py', 'setup_datasheet.py', 'log_metadata.py', 'retention.py', 'ram_logs.py', 'soul.py', 'contact_profile.py', 'contact_notes.py', 'coordination.py', 'commands.py', 'inference.py', 'context.py', 'conversation.py', 'terminal.py', 'diagnostics.py', 'permissions.py', 'contacts.py', 'session.py', 'log_router.py', 'connection.py', 'style.py', 'log_view.py']:
+        for name in ['memory_reset.py', 'reset_boundary.py', 'data_migration.py', 'storage.py', 'retention.py', 'ram_logs.py', 'soul.py', 'contact_notes.py', 'coordination.py', 'commands.py', 'inference.py', 'context.py', 'conversation.py', 'terminal.py', 'diagnostics.py', 'permissions.py', 'contacts.py', 'session.py', 'log_router.py', 'connection.py', 'style.py', 'log_view.py']:
             shutil.copy2(ROOT / 'src/marionette' / name, source / name)
         manifest = {'runtime': {'directory': 'Inference Engines/Language Models/llama.cpp', 'version': 'test', 'executable': 'bin/completion'}, 'model': {'directory': 'Language/test', 'filename': 'test.gguf'}}
         (scripts / 'downloads.json').write_text(json.dumps(manifest))
@@ -116,8 +115,6 @@ class LauncherTests(unittest.TestCase):
         model = self.model
         model.parent.mkdir(parents=True)
         model.write_bytes(b'synthetic')
-        (self.root / 'docs/active/setup-and-maintenance').mkdir(parents=True)
-        shutil.copy2(ROOT / 'docs/active/setup-and-maintenance/setup-datasheet.md', self.root / 'docs/active/setup-and-maintenance/setup-datasheet.md')
         (self.root / 'data').mkdir()
         tools = self.root / 'tools'
         tools.mkdir()
@@ -131,95 +128,12 @@ class LauncherTests(unittest.TestCase):
     def run_chat(self, *args):
         return subprocess.run(['bash', str(self.launcher), *args], input='1\nhello\n/exit\n', text=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE, env=self.env, cwd='/tmp', timeout=20)
 
-    def test_application_startup_failures_never_report_ready(self):
-        sheet = self.root/'docs/active/setup-and-maintenance/setup-datasheet.md'
-        for component in ('profiles', 'soul', 'connection'):
-            with self.subTest(component=component):
-                if component == 'profiles':
-                    broken = self.root/'data/contacts/profiles.json'
-                elif component == 'soul':
-                    broken = self.root/'data/soul/profile.json'
-                else:
-                    broken = self.root/'data/session/chat.sock'
-                broken.parent.mkdir(parents=True,exist_ok=True)
-                if component == 'connection':
-                    broken.mkdir()
-                else:
-                    broken.write_text('{}')
-                try:
-                    result = self.run_chat()
-                    self.assertNotEqual(result.returncode,0)
-                    self.assertIn('Startup status: **failed**',sheet.read_text())
-                    self.assertNotIn('Ready. Context limit:',result.stdout)
-                finally:
-                    if broken.is_dir(): broken.rmdir()
-                    else: broken.unlink()
-
-    def test_alternate_data_directory_reset_and_manual_mirror(self):
-        data = self.root/'alternate data'
-        self.env['MARIONETTE_DATA_DIR'] = str(data)
-        self.env.pop('MARIONETTE_LOG_DIR', None)
-        result = self.run_reset_chat('old sentinel','new sentinel')
-        self.assertEqual(result.returncode,0,result.stderr)
-        self.assertIn('Memory reset. Soul, contact notes',result.stdout)
-        self.assertTrue((data/'contacts/profiles.json').exists())
-        self.assertFalse((self.root/'data/contacts').exists())
-        self.assertFalse((data/'session/log-session.json').exists())
-        with closing(open_read(data/'conversations/marionette.sqlite3')) as db:
-            self.assertEqual([r[0] for r in db.execute("SELECT content FROM messages WHERE kind='input'")],['new sentinel'])
-        result = subprocess.run(['bash',str(self.launcher.with_name('sync-conversation-vault.sh'))],
-            capture_output=True,text=True,env=self.env,cwd='/tmp',timeout=10)
-        self.assertEqual(result.returncode,0,result.stderr)
-        pages = list((data/'conversations/obsidian-vault/Generated/Contacts').rglob('*.md'))
-        self.assertTrue(any('new sentinel' in p.read_text() for p in pages))
-        self.assertTrue(any('Owner' in p.read_text() for p in pages))
-        self.assertFalse(any('Phat' in p.read_text() for p in pages))
-
-    def test_reasoning_separate_from_chat_and_saved_for_its_view(self):
-        self.runtime.write_text(self.runtime.read_text().replace(
-            "{'content': 'Synthetic reply.'}",
-            "{'reasoning_content': 'SEPARATE_THOUGHT', 'content': 'Synthetic reply.'}"))
-        result = self.run_chat()
-        self.assertEqual(result.returncode,0,result.stderr)
-        self.assertNotIn('SEPARATE_THOUGHT',result.stdout)
-        self.assertIn('Synthetic reply.',result.stdout)
-        self.assertIn('SEPARATE_THOUGHT',self.saved('reasoning'))
-        self.assertIn('Marionette — Reasoning',(self.root/'viewer-calls.txt').read_text())
-        with closing(open_read(self.logs/'marionette.sqlite3')) as db:
-            self.assertEqual(db.execute("SELECT content FROM messages WHERE kind='reasoning'").fetchone()[0],'SEPARATE_THOUGHT')
-
-    def test_owner_shutdown_uses_orderly_launcher_cleanup(self):
-        result = subprocess.run(['bash', str(self.launcher)],
-            input='1\nhello before shutdown\n/shutdown\n', text=True,
-            stdout=subprocess.PIPE, stderr=subprocess.PIPE, env=self.env, cwd='/tmp', timeout=25)
-        self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertIn('Shutting down Marionette', result.stdout)
-        self.assertIn('Conversation vault refreshed.', result.stdout)
-        vault = self.logs / 'obsidian-vault'
-        pages = list((vault / 'Generated/Contacts').rglob('*conversation-*.md'))
-        self.assertTrue(pages)
-        self.assertTrue(any('hello before shutdown' in p.read_text() for p in pages))
-        self.assertTrue((vault / 'Generated/Self documentation/active/setup-and-maintenance/setup-datasheet.md').exists())
-        with closing(open_read(self.logs / 'marionette.sqlite3')) as db:
-            self.assertIsNotNone(db.execute('SELECT ended_at FROM sessions').fetchone()[0])
-            self.assertIn('hello before shutdown', [r[0] for r in db.execute("SELECT content FROM messages WHERE kind='input'")])
-            self.assertGreater(db.execute("SELECT count(*) FROM events WHERE stream='diagnostic'").fetchone()[0], 0)
-            self.assertEqual(db.execute('PRAGMA integrity_check').fetchone()[0], 'ok')
-
-    def test_shutdown_export_failure_reports_error_and_preserves_saved_data(self):
-        (self.root / 'src/marionette/conversation_vault.py').write_text("raise RuntimeError('synthetic export failure')\n")
-        result = self.run_chat()
-        self.assertNotEqual(result.returncode, 0)
-        self.assertIn('Conversation vault refresh failed', result.stderr)
-        with closing(open_read(self.logs / 'marionette.sqlite3')) as db:
-            self.assertIsNotNone(db.execute('SELECT ended_at FROM sessions').fetchone()[0])
-            self.assertIn('hello', [r[0] for r in db.execute("SELECT content FROM messages WHERE kind='input'")])
-            self.assertEqual(db.execute('PRAGMA integrity_check').fetchone()[0], 'ok')
-
     def test_live_reset_through_launcher_keeps_server_and_clears_previous_turn(self):
         self.logs = self.root / 'data/conversations'
         self.env['MARIONETTE_LOG_DIR'] = str(self.logs)
-        result = self.run_reset_chat('OLD_RESET_SENTINEL','new turn')
+        result = subprocess.run(['bash', str(self.launcher)],
+            input='1\nOLD_RESET_SENTINEL\n/resetmemory\nnew turn\n/exit\n', text=True,
+            stdout=subprocess.PIPE, stderr=subprocess.PIPE, env=self.env, cwd='/tmp', timeout=25)
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertIn('Memory reset. Soul, contact notes', result.stdout)
         self.assertNotIn('MARIONETTE_RESET:', result.stdout)
@@ -228,45 +142,6 @@ class LauncherTests(unittest.TestCase):
             self.assertEqual([r[0] for r in db.execute("SELECT content FROM messages WHERE kind='input'")], ['new turn'])
             self.assertFalse(any(b'OLD_RESET_SENTINEL' in bytes(r[0]) for r in db.execute('SELECT raw FROM events')))
             self.assertEqual(db.execute('PRAGMA integrity_check').fetchone()[0],'ok')
-
-    def run_reset_chat(self,old,fresh):
-        """Only submit the new turn after reset acknowledges its input boundary."""
-        import select
-        command=['bash',str(self.launcher)]
-        with subprocess.Popen(command,stdin=subprocess.PIPE,stdout=subprocess.PIPE,stderr=subprocess.PIPE,
-                              env=self.env,cwd='/tmp',start_new_session=True) as process:
-            try:
-                process.stdin.write(('1\n'+old+'\n/resetmemory\n').encode())
-                process.stdin.flush()
-                output=b''
-                deadline=time.monotonic()+20
-                while b'Memory reset. Soul, contact notes' not in output:
-                    if time.monotonic()>deadline:
-                        self.fail('Synthetic launcher did not finish reset: '+output.decode(errors='replace'))
-                    if select.select([process.stdout],[],[],.1)[0]:
-                        chunk=os.read(process.stdout.fileno(),65536)
-                        if not chunk:
-                            self.fail('Synthetic launcher stopped before reset: '+output.decode(errors='replace'))
-                        output+=chunk
-                rest,errors=process.communicate((fresh+'\n/exit\n').encode(),timeout=15)
-                return subprocess.CompletedProcess(command,process.returncode,(output+rest).decode(),errors.decode())
-            finally:
-                if process.poll() is None:
-                    os.killpg(process.pid,signal.SIGKILL)
-                    process.wait()
-
-    def test_incomplete_reset_blocks_launcher_before_opening_database(self):
-        data=self.root/'alternate data'
-        data.mkdir()
-        (data/'memory-reset-incomplete.json').write_text('{"state":"incomplete"}')
-        self.env['MARIONETTE_DATA_DIR']=str(data)
-        self.env.pop('MARIONETTE_LOG_DIR',None)
-        result=subprocess.run(['bash',str(self.launcher)],input='',text=True,capture_output=True,
-                              env=self.env,cwd='/tmp',timeout=10)
-        self.assertNotEqual(result.returncode,0)
-        self.assertIn('Memory reset is incomplete',result.stderr)
-        self.assertFalse((data/'conversations').exists())
-        self.assertFalse((data/'session').exists())
 
     def test_private_pairs_separation_quoting_and_viewer_failure(self):
         marker = self.root / 'must-not-exist'
@@ -278,7 +153,6 @@ class LauncherTests(unittest.TestCase):
         calls = (self.root / 'viewer-calls.txt').read_text()
         self.assertEqual(calls.count('Connections and requests'), 2)
         self.assertEqual(calls.count('Model processing'), 2)
-        self.assertEqual(calls.count('Marionette — Reasoning'), 2)
         database = self.logs / 'marionette.sqlite3'
         with closing(open_read(database)) as db:
             sessions = db.execute('SELECT * FROM sessions').fetchall()

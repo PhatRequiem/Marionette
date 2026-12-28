@@ -32,80 +32,6 @@ class RamLogTests(unittest.TestCase):
         self.addCleanup(buffer.close)
         return buffer
 
-    def test_vault_events_use_existing_ram_and_shutdown_save(self):
-        from log_router import category
-        buffer = self.buffer()
-        raw = b'Client: Connection event: {"source":"Scarecrow","event":"request_failed","http_status":503}\n'
-        identifier = buffer.append(raw, category(raw))
-        self.assertEqual(self.disk.db.execute('SELECT count(*) FROM events').fetchone()[0], 0)
-        self.assertEqual(buffer.memory.db.execute('SELECT count(*) FROM failures').fetchone()[0], 1)
-        with closing(LiveView(buffer, self.path)):
-            self.assertIn(b'Scarecrow', read_live(self.path, self.session, 'server', 0)[1])
-            self.assertNotIn(b'Scarecrow', read_live(self.path, self.session, 'model', 0)[1])
-            self.assertNotIn(b'Scarecrow', read_live(self.path, self.session, 'reasoning', 0)[1])
-        buffer.save()
-        row = self.disk.db.execute('SELECT id,raw FROM events WHERE id=?', (identifier,)).fetchone()
-        self.assertEqual(tuple(row), (identifier, raw))
-        self.assertEqual(self.disk.db.execute('SELECT count(*) FROM failures').fetchone()[0], 1)
-
-    def test_reasoning_stream_is_live_and_saved_without_chat_or_query_pollution(self):
-        from log_router import category
-        from log_view import render
-        from log_query import records as query_records
-        buffer = self.buffer()
-        prefix = b'Client: [message discord:123] '
-        def emit(text):
-            raw = prefix + text.encode() + b'\n'
-            buffer.append(raw,category(raw))
-        with closing(LiveView(buffer,self.path)):
-            emit('========== MESSAGE START | processing ==========')
-            emit('Sender identity: {"source":"discord","display_name":"Synthetic","sender_id":"7"}')
-            emit('Reasoning delta: "first "')
-            first = read_live(self.path,self.session,'reasoning',0)
-            self.assertIn(b'first ',first[1])  # Visible before the turn finishes.
-            emit('Reasoning delta: "second\\n"')
-            for _ in range(300): emit('Reasoning delta: "x"')
-            emit('Tool summary: {"name":"read_vault","action":"search","request":1,"tool":1,"protocol_tool_call_id":"call_test"}')
-            emit('Tool result summary: {"name":"read_vault","outcome":"Unavailable","request":1,"tool":1,"protocol_tool_call_id":"call_test"}')
-            emit('========== MESSAGE END | processing | completed ==========')
-            self.assertEqual(len(query_records(buffer.memory.db,self.session,'discord:123')),5)
-            server = read_live(self.path,self.session,'server',0)[1]
-            self.assertNotIn(b'Reasoning delta:',server)
-            self.assertEqual(self.disk.db.execute('SELECT count(*) FROM events').fetchone()[0],0)
-            live = io.BytesIO()
-            view_log(self.path,self.session,'reasoning',live)
-        buffer.save()
-        saved = io.BytesIO()
-        view_log(self.path,self.session,'reasoning',saved)
-        self.assertEqual(live.getvalue(),saved.getvalue())
-        rendered = io.StringIO()
-        render(io.StringIO(saved.getvalue().decode()),rendered,'reasoning',False)
-        self.assertIn('discord · Synthetic · 7',rendered.getvalue())
-        self.assertIn('first second\n'+'x'*300,rendered.getvalue())
-        self.assertIn('[Tool] read_vault · search',rendered.getvalue())
-        self.assertIn('[Result] read_vault · Unavailable',rendered.getvalue())
-        self.assertIn('call_test',rendered.getvalue())
-        self.assertIn('completed',rendered.getvalue())
-
-    def test_connections_view_merges_discord_without_skipping_reserved_ram_ids(self):
-        buffer=self.buffer()
-        with closing(LiveView(buffer,self.path)):
-            first=buffer.append(b'first diagnostic\n','server')
-            discord=self.disk.event(self.session,'discord',b'2026-11-13T00:00:00 Discord ready. {}\n')
-            second=buffer.append(b'second diagnostic\n','server')
-            self.assertLess(second,discord)
-            self.disk.event(self.session,'discord',b'{"role":"user","content":"transcript only"}\n')
-            output=io.BytesIO()
-            view_log(self.path,self.session,'server',output)
-            live=output.getvalue()
-            for text in (b'first diagnostic',b'second diagnostic',b'Discord ready.'):
-                self.assertEqual(live.count(text),1)
-            self.assertNotIn(b'transcript only',live)
-        buffer.save()
-        output=io.BytesIO()
-        view_log(self.path,self.session,'server',output)
-        self.assertEqual(live,output.getvalue())
-
     def test_default_policy_is_500mb_ram_in_20mb_batches(self):
         buffer=self.buffer()
         policy=buffer.memory.db.execute('SELECT * FROM retention_state').fetchone()
@@ -147,30 +73,6 @@ class RamLogTests(unittest.TestCase):
         with closing(open_read(target)) as restored:
             self.assertEqual(restored.execute('SELECT count(*) FROM failures').fetchone()[0],20)
             self.assertEqual(restored.execute('PRAGMA integrity_check').fetchone()[0],'ok')
-
-    def test_grouped_error_renews_context_in_ram_and_shutdown_save(self):
-        for following in (0, 19, 20):
-            with self.subTest(following=following):
-                self.session = self.disk.start()
-                buffer = self.buffer(part_bytes=100,budget_bytes=300)
-                before = [buffer.append(b'before error\n','both') for _ in range(20)]
-                prefix = b'Client: [message discord:1234] '
-                first = buffer.append(prefix+b'[request 01] [tool 01] Tool Call failed: RuntimeError: synthetic\n','both')
-                for _ in range(19): buffer.append(b'between errors\n','both')
-                last = buffer.append(prefix+b'Message failed: RuntimeError: synthetic\n','both')
-                failure = buffer.memory.db.execute('SELECT * FROM failures').fetchone()
-                self.assertEqual((failure['state'],failure['remaining']),('collecting',20))
-                self.assertEqual(buffer.memory.db.execute('SELECT count(*) FROM failures').fetchone()[0],1)
-                after = [buffer.append(b'after final error\n','both') for _ in range(following)]
-                for table in ('events','error_evidence','failures'):
-                    self.assertEqual(self.disk.db.execute(f'SELECT count(*) FROM {table} WHERE session_id=?',(self.session,)).fetchone()[0],0)
-                expected = [tuple(r) for r in buffer.memory.db.execute('SELECT event_id,raw FROM error_evidence ORDER BY event_id')]
-                self.assertTrue(set(before+[first,last]+after).issubset({r[0] for r in expected}))
-                buffer.save()
-                saved = self.disk.db.execute('SELECT * FROM failures WHERE session_id=?',(self.session,)).fetchone()
-                self.assertEqual(saved['remaining'],20-following)
-                self.assertEqual(saved['state'],'complete' if following==20 else 'incomplete')
-                self.assertEqual([tuple(r) for r in self.disk.db.execute('SELECT event_id,raw FROM error_evidence WHERE session_id=? ORDER BY event_id',(self.session,))],expected)
 
     def test_shutdown_merges_latest_twenty_with_previously_saved_errors(self):
         first=self.buffer()

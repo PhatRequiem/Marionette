@@ -15,6 +15,7 @@ ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / 'src/marionette'))
 import retention
 from storage import Store, SCHEMA, backup, open_read, view_log
+from log_snapshot import database_snapshot
 
 
 class RetentionTests(unittest.TestCase):
@@ -108,16 +109,11 @@ class RetentionTests(unittest.TestCase):
         discord('Discord chunk failed.',error_type='HTTPException')
         discord('Discord turn failed; delivery may be partial; no automatic resend.',phase='delivery',error_type='HTTPException')
         self.assertEqual(len(self.errors()),1)
-        for i in range(19): self.event()
+        for i in range(18): self.event()
         discord('Discord turn failed; delivery may be partial; no automatic resend.',phase='delivery',error_type='HTTPException')
         self.assertEqual(len(self.errors()),1)
-        self.assertEqual((self.errors()[0]['state'],self.errors()[0]['remaining']),('collecting',20))
-        self.assertEqual(self.scalar('SELECT count(*) FROM failure_events'),22)
-        for i in range(19): self.event()
-        self.assertEqual((self.errors()[0]['state'],self.errors()[0]['remaining']),('collecting',1))
-        self.event()
         self.assertEqual(self.errors()[0]['state'],'complete')
-        self.assertEqual(self.scalar('SELECT count(*) FROM failure_events'),42)
+        self.assertEqual(self.scalar('SELECT count(*) FROM failure_events'),21)
         self.event(b'{"role":"user","content":"Discord turn failed"}\n','discord')
         self.assertEqual(len(self.errors()),1)
 
@@ -133,7 +129,7 @@ class RetentionTests(unittest.TestCase):
         self.assertEqual(self.scalar('SELECT next_event FROM retention_state'),before)
         self.assertEqual(len(self.errors()),1)
 
-    def test_search_metadata_after_original_message_events_roll_out(self):
+    def test_snapshot_after_original_message_events_roll_out(self):
         identifier='discord:1234'
         self.store.message(self.session,identifier,'discord:5678',None,'discord','5678','user','input','synthetic','received')
         prefix=b'Client: [message discord:1234] '
@@ -145,12 +141,12 @@ class RetentionTests(unittest.TestCase):
         self.event(prefix+b'========== MESSAGE END | processing | failed ==========\n')
         for i in range(100): self.event(b'padding'*30)
         self.assertEqual(self.scalar("SELECT count(*) FROM events WHERE message_id='discord:1234'"),0)
-        rows = self.store.db.execute(
-            'SELECT event_type,raw FROM error_evidence WHERE session_id=? AND message_id=?',
-            (self.session,identifier)).fetchall()
-        self.assertTrue(any(row['event_type']=='prompt_budget' for row in rows))
-        self.assertTrue(any(row['event_type']=='message_failed' and b'retained synthetic failure' in row['raw'] for row in rows))
-        self.assertFalse(any(row['event_type']=='processing_start' for row in rows))
+        result=database_snapshot(self.path,self.session,identifier,'discord:5678')
+        self.assertEqual(result['context']['prompt_tokens'],100)
+        self.assertEqual(result['processing']['status'],'incomplete')
+        self.assertIn('retained synthetic failure',result['errors'][0]['message'])
+        with self.assertRaises(ValueError):
+            database_snapshot(self.path,self.session,identifier,'discord:9999')
 
     def test_backup_and_sql_restore_include_error_windows(self):
         self.event(b'0.1 E runtime: saved failure\n')
@@ -178,7 +174,7 @@ class RetentionTests(unittest.TestCase):
             self.assertEqual(migrated.db.execute('SELECT raw FROM events WHERE id=42').fetchone()[0],b'0.1 E runtime: legacy error\n')
             self.assertEqual(migrated.db.execute('SELECT first_event FROM failures').fetchone()[0],42)
             self.assertEqual(migrated.event('old','diagnostic',b'next\n'),43)
-            self.assertEqual(migrated.db.execute('PRAGMA user_version').fetchone()[0],5)
+            self.assertEqual(migrated.db.execute('PRAGMA user_version').fetchone()[0],4)
 
     def test_crash_commits_partial_window_and_recovery_can_finish_it(self):
         code = """import os,sys
@@ -209,7 +205,7 @@ os._exit(0)
             self.assertEqual(db.execute('SELECT raw FROM events').fetchone()[0],b'legacy')
             self.assertIsNone(db.execute("SELECT name FROM sqlite_master WHERE name='failures'").fetchone())
         with closing(Store(legacy)) as recovered:
-            self.assertEqual(recovered.db.execute('PRAGMA user_version').fetchone()[0],5)
+            self.assertEqual(recovered.db.execute('PRAGMA user_version').fetchone()[0],4)
 
     def test_concurrent_writers_rotate_without_reusing_event_ids(self):
         errors=[]
@@ -229,7 +225,7 @@ os._exit(0)
         self.assertLessEqual(self.scalar('SELECT sum(bytes) FROM diagnostic_batches'),900)
         self.assertEqual(self.scalar('PRAGMA integrity_check'),'ok')
 
-    def test_operator_commands(self):
+    def test_operator_commands_and_database_snapshot_cli(self):
         prefix=b'Client: [message discord:1234] '
         self.event(prefix+b'Conversation selected: discord:5678.\n')
         self.event(prefix+b'Message failed: RuntimeError: operator fixture\n')
@@ -240,6 +236,12 @@ os._exit(0)
         evidence=subprocess.check_output(command+['error',str(failures[0]['id'])],text=True)
         self.assertIn('operator fixture',evidence)
         self.assertIn('truncated=False',evidence)
+        result=subprocess.run(['bash',str(ROOT/'scripts/native-linux/log-snapshot.sh'),
+            '--database',str(self.path),'--session',self.session,
+            '--message-id','discord:1234','--conversation-id','discord:5678'],capture_output=True,text=True)
+        self.assertEqual(result.returncode,0,result.stderr)
+        report=json.loads(result.stdout)
+        self.assertIn('operator fixture',report['errors'][0]['message'])
         self.assertEqual(self.scalar('SELECT count(*) FROM events'),2)
 
     def test_live_view_continues_across_pruning(self):

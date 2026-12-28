@@ -21,9 +21,3 @@ Thumbs.db
 *.log
 __pycache__/
 *.pyc
-
-# Obsidian local settings, plugin binaries and API credentials
-.obsidian/
-
-# Local visual-reference archives, including user recordings and authoring files
-/visual design/archive/

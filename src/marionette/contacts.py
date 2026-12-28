@@ -57,25 +57,15 @@ class ContactProfiles:
             self.save()
 
     @staticmethod
-    def new_profile(name, *, terminal_enabled=True):
+    def new_profile(name):
         now = datetime.now(timezone.utc).isoformat()
         return {'uuid': str(uuid.uuid4()), 'name': name, 'preferred_name': None,
                 'timezone': None, 'created_at': now, 'updated_at': now,
-                'linked_accounts': [], 'terminal_enabled': terminal_enabled}
+                'linked_accounts': []}
 
     @property
     def profiles(self):
         return self.data['profiles']
-
-    def has_terminal(self, profile):
-        # Older records did not record creation source. Keep owner/unlinked
-        # profiles available; linked non-owners require explicit enrollment.
-        return profile['uuid'] == self.data['owner_uuid'] or profile.get(
-            'terminal_enabled', not any(a['service'] == 'discord' for a in profile['linked_accounts']))
-
-    @property
-    def terminal_profiles(self):
-        return [profile for profile in self.profiles if self.has_terminal(profile)]
 
     def validate(self):
         def require(condition):
@@ -90,7 +80,6 @@ class ContactProfiles:
                 uid, name = profile['uuid'], profile['name']
                 require(str(uuid.UUID(uid)) == uid and uid not in ids)
                 require(valid_name(name) and name.casefold() not in names)
-                require('terminal_enabled' not in profile or type(profile['terminal_enabled']) is bool)
                 require(profile['preferred_name'] is None or valid_name(profile['preferred_name']))
                 if profile['timezone'] is not None:
                     require(isinstance(profile['timezone'], str))
@@ -137,39 +126,6 @@ class ContactProfiles:
         finally:
             Path(temporary).unlink(missing_ok=True)
 
-    def update_fields(self, contact_uuid, fields):
-        """Edit only public profile fields; preserve references used by the terminal."""
-        if not isinstance(fields, dict) or not fields or set(fields) - {'name', 'preferred_name', 'timezone'}:
-            raise ValueError('Supply only name, preferred_name, and/or timezone.')
-        for key, value in fields.items():
-            if key in ('name', 'preferred_name'):
-                if value is None and key == 'preferred_name':
-                    continue
-                if not valid_name(value) or value != value.strip():
-                    raise ValueError('Names must be printable, trimmed, and 1–80 characters; preferred_name may be null.')
-            elif value is not None:
-                if not isinstance(value, str):
-                    raise ValueError('Timezone must be an IANA timezone or null.')
-                try:
-                    ZoneInfo(value)
-                except (ValueError, ZoneInfoNotFoundError):
-                    raise ValueError('Use a valid IANA timezone, such as America/New_York, or null.') from None
-        profile = next((p for p in self.profiles if p['uuid'] == contact_uuid), None)
-        if profile is None:
-            raise ValueError('Current contact is unavailable.')
-        if 'name' in fields and any(p is not profile and p['name'].casefold() == fields['name'].casefold()
-                                    for p in self.profiles):
-            raise ValueError('That display name is already used; preferred names need not be unique.')
-        previous = copy.deepcopy(profile)
-        profile.update(fields)
-        try:
-            self.save()
-        except (OSError, ValueError):
-            profile.clear()
-            profile.update(previous)
-            raise
-        return {key: profile[key] for key in ('name', 'preferred_name', 'timezone')}
-
     def link_owner(self, config):
         """Read only the configured account ID; never retain or log the bot token."""
         if not config.exists():
@@ -214,38 +170,23 @@ class ContactProfiles:
             raise
         return profile
 
-    def register_discord(self, sender_id, display_name=None):
+    def register_discord(self, sender_id):
         """Create a distinct identity on first DM; never infer links from names."""
         if (not isinstance(sender_id, str) or not sender_id.isascii()
                 or not sender_id.isdecimal() or not 0 < int(sender_id) < 2**64):
             raise ValueError('A numeric Discord sender ID is required.')
         sender_id = str(int(sender_id))
-        def saved_name(exclude=None):
-            base = display_name.strip() if valid_name(display_name) else f'Discord {sender_id}'
-            existing = {p['name'].casefold() for p in self.profiles if p is not exclude}
-            name, suffix = base, 2
-            while name.casefold() in existing:
-                ending = f' ({suffix})'
-                name = base[:80-len(ending)] + ending
-                suffix += 1
-            return name
-
         for profile in self.profiles:
             if any(link['service'] == 'discord' and str(int(link['account_id'])) == sender_id
                    for link in profile['linked_accounts']):
-                # Upgrade legacy generated labels once; retain explicit/saved names.
-                placeholder = re.fullmatch(r'Discord ' + re.escape(sender_id) + r'(?: \(\d+\))?', profile['name'])
-                if placeholder and valid_name(display_name) and profile['uuid'] != self.data['owner_uuid']:
-                    previous = profile['name']
-                    profile['name'] = saved_name(profile)
-                    try:
-                        self.save()
-                    except (OSError, ValueError):
-                        profile['name'] = previous
-                        raise
                 return sender_id
-        name = saved_name()
-        profile = self.new_profile(name, terminal_enabled=False)
+        name = f'Discord {sender_id}'
+        existing = {p['name'].casefold() for p in self.profiles}
+        suffix = 2
+        while name.casefold() in existing:
+            name = f'Discord {sender_id} ({suffix})'
+            suffix += 1
+        profile = self.new_profile(name)
         profile['linked_accounts'] = [{'service': 'discord', 'account_id': sender_id}]
         self.profiles.append(profile)
         try:
@@ -262,16 +203,14 @@ class ContactProfiles:
             (p['uuid'] == sender_id if source == 'terminal' else
              any(link['service'] == source and str(int(link['account_id'])) == sender_id
                  for link in p['linked_accounts'] if link['service'] == 'discord'))), None)
-        if profile is None or (source == 'terminal' and not self.has_terminal(profile)):
-            raise ValueError('Sender has no enabled profile for this interface.')
+        if profile is None:
+            raise ValueError('Sender has no linked profile.')
         return {'source': source, 'sender_id': sender_id,
                 'display_name': profile['name'], 'contact_uuid': profile['uuid'],
-                'preferred_name': profile['preferred_name'],
+                'preferred_name': profile['preferred_name'] or profile['name'],
                 'timezone': profile['timezone']}
 
 
 def message_with_identity(message, identity):
-    metadata = dict(identity or {})
-    metadata['current_time_utc'] = datetime.now(timezone.utc).isoformat()
-    return ('Sender metadata (provided by Marionette):\n' + json.dumps(metadata, ensure_ascii=False)
+    return ('Sender metadata (provided by Marionette):\n' + json.dumps(identity, ensure_ascii=False)
             + '\n\nMessage:\n' + message)

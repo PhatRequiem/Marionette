@@ -2,8 +2,6 @@
 import json
 import re
 
-import log_metadata
-
 PART_BYTES = 20_000_000
 BUDGET_BYTES = 500_000_000
 ERROR_LIMIT = 20
@@ -73,21 +71,6 @@ def failure_identity(stream, raw):
         match = re.match(rb'Client: (?:\[message ([^\]\r\n]+)\] )?(?:\[request (\d+)\] )?(?:\[tool (\d+)\] )?(.*)', raw)
         if match:
             msg, request, tool, text = match.groups()
-            if text.startswith(b'Tool result summary: '):
-                try:
-                    summary = json.loads(text.removeprefix(b'Tool result summary: '))
-                except ValueError:
-                    summary = {}
-                if isinstance(summary, dict) and summary.get('outcome') == 'Failed':
-                    return tuple(x.decode() if x else None for x in (msg, request, tool)) + ('tool',)
-            if text.startswith(b'Connection event: '):
-                try:
-                    event = json.loads(text.removeprefix(b'Connection event: '))
-                except ValueError:
-                    event = {}
-                if isinstance(event, dict) and event.get('source') in ('Scarecrow', 'Obsidian') and event.get('event') in (
-                        'listener_failed', 'request_failed', 'request_aborted', 'unavailable', 'mirror_unavailable'):
-                    return tuple(x.decode() if x else None for x in (msg, request, tool)) + ('vault',)
             for prefix, component in ((b'Model Request failed:', 'model'), (b'Tool Call failed:', 'tool'),
                                       (b'Message failed:', 'message'), (b'Discord local request failed:', 'bridge'),
                                       (b'Rollover preparation failed;', 'preparation'), (b'Client error:', 'client')):
@@ -111,9 +94,7 @@ def eligible(stream, raw):
 
 
 def copy_event(db, row):
-    db.execute('INSERT OR IGNORE INTO error_evidence(event_id,session_id,recorded_at,stream,category,message_id,raw,original_bytes,truncated) VALUES (?,?,?,?,?,?,?,?,?)', tuple(row))
-    if db.execute('PRAGMA user_version').fetchone()[0] >= 5:
-        log_metadata.populate(db, 'error_evidence', row[0], row[3], row[6], truncated=bool(row[8]))
+    db.execute('INSERT OR IGNORE INTO error_evidence VALUES (?,?,?,?,?,?,?,?,?)', tuple(row))
 
 
 def retain(db, row, policy):
@@ -142,7 +123,6 @@ def retain(db, row, policy):
                     continue
                 # Propagated parent/bridge errors join the latest child failure.
                 related = (component in ('message', 'bridge') and candidate['component'] not in ('delivery', 'preparation'))
-                related |= component == 'tool' and candidate['component'] == 'tool' and candidate['request_id'] == request and candidate['tool_id'] == tool
                 related |= component == 'delivery' and candidate['component'] == 'delivery'
                 related |= (component == 'model' and candidate['request_id'] == request and candidate['component'] == 'tool')
                 if related:
@@ -159,10 +139,7 @@ def retain(db, row, policy):
                 db.execute('INSERT INTO failure_events VALUES (?,?,?)', (prior,previous_row['event_id'],'before'))
         copy_event(db, evidence)
         db.execute('INSERT OR REPLACE INTO failure_events VALUES (?,?,?)', (prior,event_id,'error'))
-        # A propagated error renews the following window, even if it arrived
-        # on the old window's final event. Keep all earlier shared evidence.
-        db.execute("UPDATE failures SET last_error=?,remaining=?,state='collecting' WHERE id=?",
-                   (event_id,window,prior))
+        db.execute('UPDATE failures SET last_error=? WHERE id=?', (event_id,prior))
         db.execute('DELETE FROM failures WHERE id NOT IN (SELECT id FROM failures ORDER BY recorded_at DESC,last_error DESC LIMIT ?)', (limit,))
         db.execute('DELETE FROM error_evidence WHERE event_id NOT IN (SELECT event_id FROM failure_events)')
     db.execute('INSERT INTO recent_diagnostics VALUES (?,?,?,?,?,?,?,?,?)', evidence)

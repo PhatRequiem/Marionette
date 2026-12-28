@@ -98,33 +98,19 @@ class DiagnosticView:
     def __init__(self):
         self.kind = 'data'
         self.role = None
-        self.connection_event = False
 
     def row(self, line):
         if line.startswith('[event '):
             self.kind, self.role = 'data', None
-            self.connection_event = False
             if re.search(r'\[(?:MESSAGE|MODEL REQUEST|TOOL CALL) (?:START|END)\]', line):
                 return 'meta'
             return 'muted'
         text = line.removeprefix('    | ').lstrip()
         text = re.sub(r'^Client: (?:\[(?:message|request|tool) [^\]]+\] )+', 'Client: ', text)
-        if text.startswith('Client: Connection event:'):
-            self.connection_event = True
-            self.kind = 'meta'
-            return self.kind
-        if self.connection_event and re.match(r'"event"\s*:', text):
-            value = text.split(':',1)[1].strip().strip(',').strip('"')
-            self.kind = ('error' if value in ('request_failed','request_aborted','listener_failed') else
-                         'warning' if value in ('unavailable','mirror_unavailable','indexing') else
-                         'success' if value in ('ready','connected','reconnected','request_completed') else 'meta')
-            return self.kind
         if text.startswith(('Client: ========== MESSAGE', 'Client: ---------- MODEL REQUEST', 'Client: ---------- TOOL CALL')):
             self.kind = 'meta'
             return self.kind
-        if text.startswith('Discord: '):
-            self.kind = severity(text)
-        elif re.match(r'\d[\d.]*\s+E\s', text) or text.startswith(('Client: Request failed:',
+        if re.match(r'\d[\d.]*\s+E\s', text) or text.startswith(('Client: Request failed:',
                 'Client: Discord local request failed:', 'Client: Client error:', 'Client: Message failed:', 'Client: Model Request failed:', 'Client: Tool Call failed:')):
             self.kind = 'error'
         elif re.match(r'\d[\d.]*\s+W\s', text):
@@ -179,13 +165,9 @@ def numeric_fields(text, colored):
     return ''.join(pieces)
 
 
-def diagnostic_row(line, kind, colored, *, connection=False):
-    # View labels do not alter stored evidence.
+def diagnostic_row(line, kind, colored):
+    # Split headings from content without changing any saved character.
     text = line.rstrip('\n')
-    if connection and re.match(r'    \|\s*"request_id"\s*:', text):
-        text = text.replace('"request_id"', '"HTTP request ID"', 1)
-    if connection and re.match(r'    \|\s*"event"\s*:', text):
-        text = re.sub(r'(:\s*")([a-z_]+)(")', lambda m: m[1]+m[2].replace('_',' ').capitalize()+m[3], text)
     match = re.match(r'(    \| Client: (?:\[(?:message|request|tool) [^\]]+\] )*Discord input \[)([0-9]+)(\]: )(.*)', text)
     if match:
         return (paint(match[1], 'meta', colored) + paint(match[2], 'ids', colored)
@@ -208,41 +190,10 @@ def diagnostic_row(line, kind, colored, *, connection=False):
     return paint(text, kind, colored)
 
 
-def reasoning_record(line, colored):
-    record = json.loads(line)
-    body = re.sub(r'^Client: (?:\[(?:message|request|tool) [^\]]+\] )*', '', record['raw']).rstrip('\n')
-    kind = record['kind']
-    if kind == 'reasoning_delta':
-        return paint(safe(json.loads(body.removeprefix('Reasoning delta: '))), 'data', colored)
-    if kind in ('tool_summary', 'tool_result_summary'):
-        prefix = 'Tool summary: ' if kind == 'tool_summary' else 'Tool result summary: '
-        item = json.loads(body.removeprefix(prefix))
-        label = 'Tool' if kind == 'tool_summary' else 'Result'
-        details = item['name']
-        if kind == 'tool_summary' and item.get('action'):
-            details += ' · ' + item['action']
-        outcome = item.get('outcome')
-        if outcome:
-            details += ' · ' + outcome
-        ids = f"Model request {item['request']} · Tool call {item['tool']} · Protocol call ID {item['protocol_tool_call_id']}"
-        color = {'Success': 'success', 'Failed': 'error'}.get(outcome, 'warning' if outcome else 'meta')
-        return paint(safe(f"\n[{label}] {details} · {ids}\n"), color, colored)
-    if kind == 'sender_identity':
-        identity = json.loads(body.removeprefix('Sender identity: '))
-        return paint(safe(f"{identity['source']} · {identity['display_name']} · {identity['sender_id']}\n"), 'ids', colored)
-    if kind == 'processing_start':
-        return paint(safe(f"\n\nReasoning · {record['message_id']} · {record['time']}\n"), 'reasoning_heading', colored)
-    if kind == 'processing_end':
-        return paint(safe('\n' + body + '\n'), 'meta', colored)
-    return ''
-
-
 def render(source, output, mode, colored):
     view = DiagnosticView()
     for line in source:
-        if mode == 'reasoning':
-            output.write(reasoning_record(line, colored))
-        elif mode == 'discord':
+        if mode == 'discord':
             for kind, text in discord_rows(line):
                 rendered = field_text(text, kind[6:], colored) if kind.startswith('field/') else paint(text, kind, colored)
                 output.write(rendered + '\n')
@@ -253,13 +204,13 @@ def render(source, output, mode, colored):
             if line.startswith(('    | Session started:', '    | Session ended:',
                                 '    | Client: Chat history cleared.', '    | Client: Rollover preparation')):
                 output.write('\n')
-            output.write(diagnostic_row(line, kind, colored, connection=view.connection_event) + '\n')
+            output.write(diagnostic_row(line, kind, colored) + '\n')
         output.flush()
 
 
 if __name__ == '__main__':
-    if len(sys.argv) != 2 or sys.argv[1] not in ('discord', 'diagnostic', 'reasoning'):
-        raise SystemExit('Usage: log_view.py discord|diagnostic|reasoning < SAVED_LOG')
+    if len(sys.argv) != 2 or sys.argv[1] not in ('discord', 'diagnostic'):
+        raise SystemExit('Usage: log_view.py discord|diagnostic < SAVED_LOG')
     if sys.argv[1] == 'discord':
         import signal
         signal.signal(signal.SIGINT, signal.SIG_IGN)  # Bot exits; drain final delivery/disconnect records.

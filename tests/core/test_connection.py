@@ -23,18 +23,6 @@ from style import COLORS
 
 
 class ConnectionTests(unittest.TestCase):
-    def test_setup_notification_signals_without_a_conversation_turn(self):
-        from operator_status import notify_setup
-        changed = threading.Event()
-        turns = []
-        with tempfile.TemporaryDirectory() as directory:
-            address = Path(directory) / 'chat.sock'
-            with connection.LocalConnection(address, lambda *a, **k: turns.append(a),
-                                            lambda _: None, setup_changed=changed.set):
-                notify_setup(address)
-                self.assertTrue(changed.wait(1))
-                self.assertEqual(turns, [])
-
     def test_separate_histories_clear_and_detach(self):
         class API:
             closing = threading.Event()
@@ -120,7 +108,7 @@ class ConnectionTests(unittest.TestCase):
             # Wait for the queued request without arbitrary timing assumptions.
             item = conversation.incoming.get(timeout=2)
             conversation.incoming.put(item)
-            self.assertTrue(terminal.display_external(conversation))
+            self.assertTrue(terminal.display_discord(conversation))
             worker.join(2)
             self.assertFalse(worker.is_alive())
             conversation.pending.result()
@@ -128,8 +116,7 @@ class ConnectionTests(unittest.TestCase):
         rendered = output.getvalue()
         self.assertIn(COLORS['meta'] + '[Discord · ' + COLORS['ids'] + '123' + COLORS['meta'] + ']\n', rendered)
         self.assertIn(COLORS['input'] + 'Hello from Discord', rendered)
-        self.assertNotIn('Private thinking.', rendered)
-        self.assertNotIn('Reasoning:', rendered)
+        self.assertIn(COLORS['reasoning_heading'] + 'Reasoning:\n' + COLORS['data'] + 'Private thinking.', rendered)
         self.assertIn(COLORS['reply'] + 'Final answer.', rendered)
         self.assertEqual(conversation.history[0]['content'], 'Hello from Discord')
 

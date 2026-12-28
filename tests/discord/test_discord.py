@@ -32,7 +32,7 @@ def message(number=1, owner=123, guild=None, channel=None, content='hello', atta
         channel.id = 789
         channel.send = AsyncMock(return_value=SimpleNamespace(id=987))
         channel.typing = typing
-    return SimpleNamespace(id=number, author=SimpleNamespace(id=owner, bot=False, display_name="Synthetic Discord Name"),
+    return SimpleNamespace(id=number, author=SimpleNamespace(id=owner, bot=False),
                            guild=guild, channel=channel, content=content,
                            created_at=datetime.datetime.now(datetime.timezone.utc),
                            attachments=attachments or [], stickers=[])
@@ -51,51 +51,15 @@ class FakeAPI:
 
 
 class DMTests(unittest.IsolatedAsyncioTestCase):
-    async def test_dm_access_blocks_before_content_and_rechecks_queued_messages(self):
-        from discord_access import DiscordAccess
-        with tempfile.TemporaryDirectory() as directory:
-            self.client.access = DiscordAccess(directory)
-            self.client.access.set_enabled(False)
-            blocked = message(owner=456)
-            await self.client.on_message(blocked)
-            self.request.assert_not_called()
-            blocked.channel.send.assert_not_called()
-            self.events.assert_not_called()
-            self.transcript.assert_not_called()
-            self.client.access.set_enabled(True)
-            await self.client.turn_lock.acquire()
-            queued = asyncio.create_task(self.client.on_message(message(number=2, owner=456)))
-            await asyncio.sleep(0)
-            self.client.access.set_enabled(False)
-            self.client.turn_lock.release()
-            await queued
-            self.request.assert_not_called()
-            await self.client.on_message(message(number=3, owner=123))
-            self.request.assert_called_once()
-
-    async def test_cancel_reaches_main_chat_while_adapter_turn_lock_is_held(self):
-        self.request.side_effect = None
-        self.request.return_value = {'answer':'Cancellation requested', 'finish':'stop'}
-        incoming = message(owner=123, content='/cancel')
-        async with self.client.turn_lock:
-            await asyncio.wait_for(self.client.on_message(incoming), 1)
-        self.request.assert_awaited_once()
-        self.assertEqual(incoming.channel.send.await_args.args[0], 'Cancellation requested')
-
     async def asyncSetUp(self):
-        # Transport tests run in the Discord-only environment. Native tool
-        # execution and profile permissions are covered by the core suite.
-        profile_module = SimpleNamespace(UpdateContactProfile=lambda profiles, identity:
-            SimpleNamespace(name='update_contact_profile'))
-        patch.dict(sys.modules, {'contact_profile': profile_module}).start()
         self.api = FakeAPI()
         temporary = tempfile.TemporaryDirectory()
         self.addCleanup(temporary.cleanup)
         profiles = ContactProfiles(Path(temporary.name) / 'profiles.json')
         profiles.profiles[0]['linked_accounts'] = [{'service': 'discord', 'account_id': '123'}]
         self.conversation = Conversation(self.api, 65536, profiles, profiles.profiles[0])
-        async def request(address, text, sender_id, *, message_id=None, generation=None, display_name=None):
-            answer, finish = self.conversation.turn(text, source='discord', sender_id=str(sender_id), message_id=message_id, display_name=display_name)
+        async def request(address, text, sender_id, *, message_id=None, generation=None):
+            answer, finish = self.conversation.turn(text, source='discord', sender_id=str(sender_id), message_id=message_id)
             return {'answer': answer, 'finish': finish, 'timings': {'main_queue_ms': 2, 'processing_ms': 3}}
         self.request = patch.object(bot, 'request', side_effect=request).start()
         self.client = bot.DMChat('/synthetic/socket', 123)
@@ -103,30 +67,6 @@ class DMTests(unittest.IsolatedAsyncioTestCase):
         self.events = patch.object(bot, 'log').start()
         self.transcript = patch.object(bot, 'transcript').start()
         self.addCleanup(patch.stopall)
-
-    async def test_shutdown_owner_only_and_acknowledged_without_model(self):
-        denied = message(owner=456, content='/shutdown')
-        await self.client.on_message(denied)
-        denied.channel.send.assert_awaited_once()
-        self.assertEqual(denied.channel.send.await_args.args, ('Access Denied',))
-        self.assertFalse(self.conversation.shutdown_requested)
-        allowed = message(number=2, owner=123, content='/shutdown')
-        await self.client.on_message(allowed)
-        allowed.channel.send.assert_awaited_once()
-        self.assertEqual(allowed.channel.send.await_args.args, ('Shutting down Marionette. Saved memory will be kept.',))
-        self.assertTrue(self.conversation.shutdown_requested)
-        self.assertEqual(self.api.requests, [])
-
-    async def test_new_sender_display_name_is_saved_without_changing_identity(self):
-        incoming = message(owner=456)
-        await self.client.on_message(incoming)
-        identity = self.conversation.profiles.resolve('discord', '456')
-        self.assertEqual(identity['display_name'], 'Synthetic Discord Name')
-        self.assertEqual(identity['sender_id'], '456')
-        incoming = message(number=2, owner=456)
-        incoming.author.display_name = 'Later Discord Name'
-        await self.client.on_message(incoming)
-        self.assertEqual(self.conversation.profiles.resolve('discord', '456'), identity)
 
     async def test_reset_completion_keeps_transport_watermarks_and_delivers_notice(self):
         token='00000000-0000-0000-0000-000000000001'
@@ -284,7 +224,6 @@ class ConfigAndStreamingTests(unittest.TestCase):
         class Client:
             def __init__(self, *args):
                 self.done = asyncio.Event()
-                self.turn_lock = asyncio.Lock()
             async def __aenter__(self):
                 return self
             async def __aexit__(self, *args):
@@ -294,18 +233,14 @@ class ConfigAndStreamingTests(unittest.TestCase):
             async def close(self):
                 closed.append(True)
                 self.done.set()
-        status_server = Mock(wait_closed=AsyncMock())
         address = Mock()
         address.stat.side_effect = [SimpleNamespace(st_ino=123), FileNotFoundError()]
         with patch.object(bot, 'read_config', return_value=(123, 'synthetic')), \
              patch.object(bot, 'ADDRESS', address), patch.object(bot, 'DMChat', Client), \
              patch.object(bot, 'log'), patch.object(bot.sys, 'argv', ['discord_bot.py']), \
-             patch.object(bot.asyncio, 'sleep', new_callable=AsyncMock), \
-             patch('operator_status.start', new_callable=AsyncMock, return_value=status_server):
+             patch.object(bot.asyncio, 'sleep', new_callable=AsyncMock):
             self.assertEqual(bot.main(), 0)
         self.assertEqual(closed, [True])
-        status_server.close.assert_called_once()
-        status_server.wait_closed.assert_awaited_once()
 
     def test_config_fails_closed_and_does_not_echo_token(self):
         with tempfile.TemporaryDirectory() as directory:

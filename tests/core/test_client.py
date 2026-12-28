@@ -30,10 +30,7 @@ class ClientTests(unittest.TestCase):
     def setUp(self):
         directory = tempfile.TemporaryDirectory()
         self.addCleanup(directory.cleanup)
-        datasheet = Path(directory.name) / 'observations.md'
-        datasheet.write_text('<!-- startup-observations:start -->\n<!-- startup-observations:end -->\n')
-        environment = patch.dict(os.environ, {'MARIONETTE_DATA_DIR': directory.name,
-            'MARIONETTE_SETUP_DATASHEET_PATH': str(datasheet)})
+        environment = patch.dict(os.environ, {'MARIONETTE_DATA_DIR': directory.name})
         environment.start()
         self.addCleanup(environment.stop)
 
@@ -56,9 +53,9 @@ class ClientTests(unittest.TestCase):
             answer, finish = api.reply([{'role': 'user', 'content': 'Two plus two?'}], 1024, on_delta=terminal.ReplyDisplay())
         self.assertEqual((answer, finish), ('Four.', 'stop'))
         self.assertTrue(sent[0]['chat_template_kwargs']['enable_thinking'])
-        self.assertEqual(output.getvalue(), COLORS['answer_heading'] + 'Answer:\n' + COLORS['reply'] + 'Four.')
-        self.assertEqual([call.args[0] for call in logged.call_args_list if call.args[0].startswith('Reasoning delta:')],
-                         ['Reasoning delta: "Check "', 'Reasoning delta: "the sum."'])
+        self.assertEqual(output.getvalue(), COLORS['reasoning_heading'] + 'Reasoning:\n' + COLORS['data'] + 'Check '
+                         + 'the sum.' + COLORS['answer_heading']
+                         + '\n\nAnswer:\n' + COLORS['reply'] + 'Four.')
         self.assertEqual(sent[0]['messages'], [{'role': 'user', 'content': 'Two plus two?'}])
         self.assertEqual(sent[0]['max_tokens'], 1024)
         self.assertNotIn('tools', sent[0])
@@ -192,14 +189,6 @@ class ClientTests(unittest.TestCase):
                         process.communicate('', timeout=10)
                         self.assertEqual(process.returncode, 0, output_path.read_text())
                         self.assertFalse(list(Path(directory).glob('*setup*')))
-                        report = Path(os.environ['MARIONETTE_SETUP_DATASHEET_PATH']).read_text()
-                        self.assertIn('Startup status: **ready**', report)
-                        self.assertIn('8192 tokens', report)
-                        self.assertIn('| Model name | Unverified |', report)
-                        self.assertIn('| Discord | Not observed running |', report)
-                        self.assertIn('| Registered tools | get_current_time, update_soul |', report)
-                        self.assertIn('| Tool: update_contact_notes | Available |', report)
-                        self.assertIn('| Tool: get_current_time | Available |', report)
                         with self.assertRaises(ProcessLookupError):
                             os.kill(pid, 0)
                     finally:

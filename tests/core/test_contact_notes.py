@@ -99,12 +99,12 @@ class CharacterTests(unittest.TestCase):
             convo.turn('hello')
             convo.pending.result()
             self.assertEqual(metadata()['contact_notes']['content'], self.initial)
-            result = json.loads(next(t for t in api.tools if t.name == 'update_contact_notes').call(json.dumps({'action': 'add', 'content': 'Prefers brief answers.'})))
+            result = json.loads(api.tools[0].call(json.dumps({'action': 'add', 'content': 'Prefers brief answers.'})))
             self.assertTrue(result['success'])
             convo.turn('hello again', source='discord', sender_id='123')
             convo.pending.result()
             self.assertIn('brief answers', metadata()['contact_notes']['content'])
-            self.assertEqual(next(t for t in api.tools if t.name == 'update_contact_notes').contact_uuid, self.owner['uuid'])
+            self.assertEqual(api.tools[0].contact_uuid, self.owner['uuid'])
             convo.turn('/clear', source='discord', sender_id='123')
             self.assertEqual(convo.history, [])
             other = self.profiles.add('Other')
@@ -112,11 +112,11 @@ class CharacterTests(unittest.TestCase):
             convo.turn('different person')
             convo.pending.result()
             self.assertNotIn('brief answers', metadata()['contact_notes']['content'])
-            self.assertEqual(next(t for t in api.tools if t.name == 'update_contact_notes').contact_uuid, other['uuid'])
+            self.assertEqual(api.tools[0].contact_uuid, other['uuid'])
             self.assertIn('brief answers', self.store.current(self.identity))
             convo.turn('visitor', source='discord', sender_id='456')
             convo.pending.result()
-            self.assertNotEqual(next(t for t in api.tools if t.name == 'update_contact_notes').contact_uuid, self.owner['uuid'])
+            self.assertNotEqual(api.tools[0].contact_uuid, self.owner['uuid'])
             self.assertNotIn('brief answers', metadata()['contact_notes']['content'])
 
     def test_profile_is_resupplied_after_history_rollover_and_counted(self):
@@ -163,9 +163,7 @@ class CharacterTests(unittest.TestCase):
         self.assertFalse(json.loads(sent[1]['messages'][-1]['content'])['success'])
         self.assertTrue(json.loads(sent[2]['messages'][-1]['content'])['success'])
         self.assertEqual(self.store.current(self.identity), notes)
-        results = [json.loads(m['content']) for m in convo.history if m['role'] == 'function']
-        self.assertEqual([r['success'] for r in results], [False, True])
-        self.assertEqual(convo.history[-1]['content'], 'Saved.')
+        self.assertEqual([m['role'] for m in convo.history], ['user', 'assistant'])
 
     def test_discord_registration_persists_and_failed_save_rolls_back(self):
         self.profiles.add('Discord 456')

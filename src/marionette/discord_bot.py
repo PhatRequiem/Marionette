@@ -1,6 +1,5 @@
 #!/usr/bin/env python3
 """Optional, one-to-one Discord DM transport for the local chat engine."""
-import os
 import asyncio
 import datetime
 import json
@@ -13,12 +12,10 @@ import sys
 import discord
 
 from connection import request
-from discord_access import DiscordAccess
 from reset_boundary import current_generation, marker
 
 ROOT = Path(__file__).resolve().parents[2]
-DATA = Path(os.environ.get('MARIONETTE_DATA_DIR', ROOT / 'data')).resolve()
-ADDRESS = DATA / 'session/chat.sock'
+ADDRESS = ROOT / 'data/session/chat.sock'
 
 
 def log(message, **fields):
@@ -90,7 +87,6 @@ class DMChat(discord.Client):
         super().__init__(intents=intents, allowed_mentions=discord.AllowedMentions.none(),
                          max_messages=None)
         self.address, self.owner = address, owner
-        self.access = DiscordAccess(Path(address).parent.parent)
         self.turn_lock = asyncio.Lock()
         self.last_message_ids = {}
         self.disconnected_at = None
@@ -144,12 +140,6 @@ class DMChat(discord.Client):
         # Filter before reading/logging content or touching conversation history.
         if (message.author.bot or message.guild is not None or not isinstance(message.channel, discord.DMChannel)):
             return
-        if message.author.id != self.owner and not self.access.admits(message.author.id):
-            return
-        if message.content.strip() == '/cancel':
-            result = await request(self.address, '/cancel', message.author.id)
-            await self.send_parts(message.channel, result['answer'], {'message_id': str(message.id)}, kind='notice')
-            return
         memory_epoch = current_generation(self.address)
         received = datetime.datetime.now(datetime.timezone.utc)
         started = time.monotonic()
@@ -160,8 +150,6 @@ class DMChat(discord.Client):
             receipt_delay_ms=round((received - message.created_at).total_seconds() * 1000, 2),
             heartbeat_ms=self.heartbeat_ms())
         async with self.turn_lock:
-            if message.author.id != self.owner and not self.access.admits(message.author.id):
-                return
             if memory_epoch != current_generation(self.address):
                 return  # A queued pre-reset DM must not repopulate cleared memory.
             if memory_epoch:
@@ -191,17 +179,14 @@ class DMChat(discord.Client):
                 async with message.channel.typing():
                     phase = 'local_response'
                     local_start = time.monotonic()
-                    result = await request(self.address, text, message.author.id, message_id=context['log_message_id'], generation=memory_epoch, display_name=message.author.display_name)
+                    result = await request(self.address, text, message.author.id, message_id=context['log_message_id'], generation=memory_epoch)
                     answer, finish = result['answer'], result['finish']
-                    if finish == 'blocked':
-                        outcome = 'blocked'
-                        return
                     if finish == 'resetmemory':
                         memory_epoch = current_generation(self.address)
                         sys.stdout.buffer.write(marker(memory_epoch)+b'\n')
                         sys.stdout.buffer.flush()
                         # Keep transport watermarks so Gateway replay cannot restore erased DMs.
-                    elif finish != 'shutdown' and memory_epoch != current_generation(self.address):
+                    elif memory_epoch != current_generation(self.address):
                         return  # Terminal reset superseded this in-flight response.
                     timings = result.get('timings', {})
                     log('Local response completed.', **context, local_response_ms=elapsed(local_start),
@@ -233,7 +218,7 @@ class DMChat(discord.Client):
 
 
 def main():
-    owner, token = read_config(DATA / 'discord/.env')
+    owner, token = read_config(ROOT / 'data/discord/.env')
     if sys.argv[1:] == ['--check-config']:
         return 0
 
@@ -250,24 +235,15 @@ def main():
                         alive = False
                     if not alive:
                         log('Main chat ended. Disconnecting Discord.')
-                        # Let the active reply (including shutdown acknowledgement) finish.
-                        async with bot.turn_lock:
-                            await bot.close()
+                        await bot.close()
                         return
-            from operator_status import start as start_status, notify_setup
-            status_server = await start_status(bot, ADDRESS)
-            await asyncio.to_thread(notify_setup, ADDRESS)
             watcher = asyncio.create_task(watch_session())
             try:
                 await bot.start(token)
             finally:
-                status_server.close()
-                await status_server.wait_closed()
-                await asyncio.to_thread(notify_setup, ADDRESS)
                 watcher.cancel()
                 await asyncio.gather(watcher, return_exceptions=True)
     asyncio.run(serve())
-    log('Discord session stopped.')
     return 0
 
 

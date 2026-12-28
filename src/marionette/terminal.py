@@ -4,13 +4,8 @@ import queue
 import select
 import sys
 import time
-import threading
-import os
-import codecs
-import termios
-from contextlib import contextmanager
 
-from commands import render_help, recognize
+from commands import HELP_TEXT, recognize
 from style import COLORS, enabled, paint
 
 
@@ -22,17 +17,23 @@ def color(kind):
 class ReplyDisplay:
     """One renderer per reply; inference supplies text without knowing its UI."""
     def __init__(self):
+        self.reasoning = False
         self.answer = False
         self.stream_color = None
 
     def __call__(self, phase, text):
         if phase == 'reasoning':
-            return
-        if not self.answer:
-            color('answer_heading')
-            print('Answer:', flush=True)
-        self.answer = True
-        kind = 'reply'
+            if not self.reasoning:
+                color('reasoning_heading')
+                print('Reasoning:', flush=True)
+            self.reasoning = True
+            kind = 'data'
+        else:
+            if not self.answer and self.reasoning:
+                color('answer_heading')
+                print('\n\nAnswer:', flush=True)
+            self.answer = True
+            kind = 'reply'
         if self.stream_color != kind:
             color(kind)
             self.stream_color = kind
@@ -42,16 +43,15 @@ class ReplyDisplay:
 def select_profile(profiles):
     while True:
         print('\nWho is chatting?', flush=True)
-        choices = profiles.terminal_profiles
-        for number, profile in enumerate(choices, 1):
+        for number, profile in enumerate(profiles.profiles, 1):
             print(f'{number}. {profile["name"]}')
-        print(f'{len(choices) + 1}. Add new terminal profile', flush=True)
+        print(f'{len(profiles.profiles) + 1}. Add new profile', flush=True)
         choice = input('Profile: ').strip()
         if choice.isascii() and choice.isdecimal():
             number = int(choice)
-            if 1 <= number <= len(choices):
-                return choices[number - 1]
-            if number == len(choices) + 1:
+            if 1 <= number <= len(profiles.profiles):
+                return profiles.profiles[number - 1]
+            if number == len(profiles.profiles) + 1:
                 try:
                     return profiles.add(input('Name: '))
                 except ValueError as error:
@@ -63,10 +63,10 @@ def select_profile(profiles):
 def show_ready(capacity, reserve):
     print(paint('Ready.', 'meta', enabled()) + paint(' Context limit: ', 'data', enabled()) + paint(str(capacity), 'tokens', enabled())
           + paint('; reasoning + answer allowance: ', 'data', enabled()) + paint(str(reserve), 'tokens', enabled())
-          + ' tokens. /clear starts fresh; /resetmemory wipes memory (owner); /shutdown stops her (owner); /exit quits.')
+          + ' tokens. /clear starts fresh; /resetmemory wipes memory (owner); /exit quits.')
 
 
-def display_external(conversation, inputs=None):
+def display_discord(conversation):
     try:
         message, sender_id, future, queued_at, timings, message_id = conversation.incoming.get_nowait()
     except queue.Empty:
@@ -75,13 +75,11 @@ def display_external(conversation, inputs=None):
         future.set_result(('Message discarded because memory was reset. Please send it again.', 'stop'))
         return True
     processing_start = time.monotonic()
-    source = getattr(future, 'source', 'discord')
-    label = 'Discord' if source == 'discord' else 'Desktop'
     if timings is not None:
         timings['main_queue_ms'] = round((processing_start - queued_at) * 1000, 2)
     print('\n')
     color('meta')
-    print(f'[{label} · ', end='', flush=True)
+    print('[Discord · ', end='', flush=True)
     color('ids')
     print(sender_id, end='', flush=True)
     color('meta')
@@ -90,12 +88,9 @@ def display_external(conversation, inputs=None):
     print(f'{message}\n', flush=True)
     color('data')
     try:
-        with (inputs or CancelInput()).watch(conversation):
-            answer, finish = conversation.turn(message, on_delta=ReplyDisplay(), source=source, sender_id=str(sender_id), message_id=message_id, display_name=getattr(future, 'discord_display_name', None), generation=getattr(future, 'memory_epoch', conversation.epoch))
-        if recognize(message, source) in ('clear', 'resetmemory', 'shutdown', 'help', 'ddm', 'status', 'connections', 'context', 'sync', 'cancel', 'startdiscord', 'stopdiscord', 'startpuppet', 'stoppuppet', 'refreshsetup'):
+        answer, finish = conversation.turn(message, on_delta=ReplyDisplay(), source='discord', sender_id=str(sender_id), message_id=message_id)
+        if recognize(message, 'discord') in ('clear', 'resetmemory'):
             color('meta')
-            print(answer)
-        if finish == 'cancelled':
             print(answer)
         if finish == 'length':
             color('warning')
@@ -106,7 +101,7 @@ def display_external(conversation, inputs=None):
     except (ValueError, RuntimeError, OSError, http.client.HTTPException) as error:
         color('data')
         color('error')
-        print(f'\n{label} request failed: {error}')
+        print(f'\nDiscord request failed: {error}')
         future.set_exception(error)
     finally:
         color('data')
@@ -122,8 +117,6 @@ def show_terminal_source(conversation):
 
 
 def run(conversation, *, external=False):
-    inputs = CancelInput()
-    conversation.reset_input = inputs.discard
     while True:
         try:
             print()
@@ -133,23 +126,13 @@ def run(conversation, *, external=False):
             try:
                 if external:
                     while True:
-                        if getattr(conversation, 'setup_refresh', None):
-                            conversation.setup_refresh()
-                        if display_external(conversation, inputs):
-                            if conversation.shutdown_requested:
-                                return
+                        if display_discord(conversation):
                             show_terminal_source(conversation)
                             color('input')
                             print('> ', end='', flush=True)
-                        if not inputs.deferred.empty() or select.select([sys.stdin], [], [], .1)[0]:
+                        if select.select([sys.stdin], [], [], .1)[0]:
                             break
-                if not inputs.deferred.empty():
-                    generation, message = inputs.deferred.get_nowait()
-                    if generation != conversation.epoch:
-                        print('\nQueued input discarded because memory was reset. Please send it again.')
-                        continue
-                else:
-                    message = input()
+                message = input()
             finally:
                 color('data')
         except EOFError:
@@ -160,26 +143,21 @@ def run(conversation, *, external=False):
         if command == 'exit':
             return
         print()
-        if command in ('clear', 'resetmemory', 'shutdown', 'startdiscord', 'stopdiscord', 'startpuppet', 'stoppuppet', 'refreshsetup', 'ddm', 'status', 'connections', 'context', 'sync', 'cancel'):
+        if command in ('clear', 'resetmemory'):
             try:
-                answer, finish = conversation.turn(message)
+                answer, _ = conversation.turn(message)
             except (ValueError, RuntimeError, OSError) as error:
                 answer = str(error)
             color('meta')
             print(answer)
             color('data')
-            if conversation.shutdown_requested:
-                return
             continue
         if command == 'help':
-            print(render_help('terminal', colored=enabled()))
+            print(HELP_TEXT)
             continue
         try:
             try:
-                with inputs.watch(conversation):
-                    answer, finish = conversation.turn(message, on_delta=ReplyDisplay())
-                if finish == 'cancelled':
-                    print(answer)
+                answer, finish = conversation.turn(message, on_delta=ReplyDisplay())
             finally:
                 color('data')
             print()
@@ -195,66 +173,3 @@ def run(conversation, *, external=False):
 
 def show_profile(profile):
     print(paint('Terminal profile: ', 'meta', enabled()) + paint(profile['name'], 'ids', enabled()))
-
-
-class CancelInput:
-    """Read interactive /cancel during a turn; preserve other typed lines in order."""
-    def __init__(self):
-        self.deferred = queue.Queue()
-        self.lock = threading.Lock()
-        self.revision = 0
-
-    def discard(self):
-        """Discard queued lines, decoder fragments and unread interactive keystrokes."""
-        with self.lock:
-            self.revision += 1
-            while not self.deferred.empty():
-                self.deferred.get_nowait()
-            if sys.stdin.isatty():
-                termios.tcflush(sys.stdin.fileno(), termios.TCIFLUSH)
-
-    @contextmanager
-    def watch(self, conversation):
-        stop = threading.Event()
-        thread = None
-        if sys.stdin.isatty():
-            def read():
-                decoder = codecs.getincrementaldecoder('utf-8')(errors='replace')
-                buffered = ''
-                revision = self.revision
-                while not stop.is_set():
-                    if select.select([sys.stdin], [], [], .05)[0]:
-                        with self.lock:
-                            if revision != self.revision:
-                                decoder.reset()
-                                buffered = ''
-                                revision = self.revision
-                            # Reset may have flushed the TTY since select() woke us.
-                            if not select.select([sys.stdin], [], [], 0)[0]:
-                                continue
-                            raw = os.read(sys.stdin.fileno(), 65536)
-                            if not raw:
-                                break
-                            generation = conversation.epoch
-                            if conversation.resetting:
-                                decoder.reset()
-                                buffered = ''
-                                continue
-                            buffered += decoder.decode(raw)
-                            while '\n' in buffered:
-                                line, buffered = buffered.split('\n', 1)
-                                if line.strip() == '/cancel':
-                                    print('\n' + conversation.cancel(), flush=True)
-                                else:
-                                    self.deferred.put((generation, line))
-                with self.lock:
-                    if buffered and revision == self.revision and not conversation.resetting:
-                        self.deferred.put((generation, buffered))
-            thread = threading.Thread(target=read, name='terminal-cancel', daemon=True)
-            thread.start()
-        try:
-            yield
-        finally:
-            stop.set()
-            if thread:
-                thread.join()
