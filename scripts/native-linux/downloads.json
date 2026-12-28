@@ -7,6 +7,12 @@
     "executable": "llama-b12211/llama-server"
   },
   "model": {
+    "provider": "Qwen",
+    "family": "Qwen3.5",
+    "size": "9B",
+    "variant": "Uncensored/HauhauCS-Aggressive",
+    "precision": "Q4_K_M",
+    "upstream": "https://huggingface.co/Qwen/Qwen3.5-9B",
     "repository": "HauhauCS/Qwen3.5-9B-Uncensored-HauhauCS-Aggressive",
     "revision": "0a41c68809d375475f954be12ba7c40efa56c2a9",
     "directory": "Qwen/Qwen3.5/9B/Uncensored/HauhauCS-Aggressive/0a41c68809d375475f954be12ba7c40efa56c2a9",

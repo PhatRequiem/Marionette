@@ -313,10 +313,13 @@ def handle(form, *, database=None, session=None, conversation=None, before_messa
 def main():
     parser=argparse.ArgumentParser(description=__doc__)
     root=Path(__file__).resolve().parents[2]
-    parser.add_argument('--database',type=Path,default=root/'data/conversations/marionette.sqlite3')
+    import os
+    data = Path(os.environ.get('MARIONETTE_DATA_DIR') or root/'data')
+    logs = Path(os.environ.get('MARIONETTE_LOG_DIR') or data/'conversations')
+    parser.add_argument('--database',type=Path,default=logs/'marionette.sqlite3')
     parser.add_argument('--session');parser.add_argument('--conversation');parser.add_argument('--before-message-id')
-    parser.add_argument('--datasheet',type=Path,default=root/'docs/setup-datasheet.md')
-    parser.add_argument('--socket',type=Path,default=root/'data/session/chat.sock')
+    parser.add_argument('--datasheet',type=Path,default=Path(os.environ.get('MARIONETTE_SETUP_DATASHEET_PATH') or root/'docs/setup-datasheet.md'))
+    parser.add_argument('--socket',type=Path,default=data/'session/chat.sock')
     parser.add_argument('--saved-only',action='store_true')
     args=parser.parse_args()
     import sys,sqlite3

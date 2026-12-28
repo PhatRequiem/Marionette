@@ -2,7 +2,7 @@
 set -euo pipefail
 ROOT="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/../.." && pwd)"
 DATA="${MARIONETTE_DATA_DIR:-$ROOT/data}"
-command -v python >/dev/null || { echo 'Python 3.11+ is required; see the setup guide.' >&2; exit 1; }
+command -v python >/dev/null || { echo 'Python 3.12+ is required; see the setup guide.' >&2; exit 1; }
 mapfile -t PATHS < <(python - "$ROOT" <<'PY'
 import json, os, sys
 from pathlib import Path
@@ -34,9 +34,9 @@ for source in discord_access.py discord_control.py log_tool.py log_query.py oper
         exit 1
     fi
 done
-for prompt in log-queries.md log-results.md; do
+for prompt in log-queries.md log-results.md skills.md; do
     if [[ ! -s "$ROOT/prompts/$prompt" ]]; then
-        echo "Missing diagnostic prompt: $prompt" >&2
+        echo "Missing application prompt: $prompt" >&2
         exit 1
     fi
 done

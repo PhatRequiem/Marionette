@@ -52,6 +52,71 @@ class SetupTests(unittest.TestCase):
             self.assertEqual(fetch.call_count, 1)
         self.assertEqual(target.read_bytes(), b'valid')
 
+    def test_shared_catalog_preserves_unrelated_entries_and_conflicts(self):
+        spec = dict(setup.MANIFEST['model'], sha256=hashlib.sha256(b'valid').hexdigest())
+        path = self.root / spec['directory'] / spec['filename']
+        catalog = self.root / 'catalog.json'
+        catalog.write_text(json.dumps({'models': [{'path':'other'}], 'extra':True}))
+        with patch.object(setup.urllib.request, 'urlopen', return_value=io.BytesIO(b'valid')) as fetch:
+            setup.install_model(spec, self.root)
+            first = catalog.stat().st_ino
+            setup.install_model(spec, self.root)
+            self.assertEqual(first, catalog.stat().st_ino)
+            self.assertEqual(fetch.call_count, 1)
+            data = json.loads(catalog.read_text())
+            self.assertTrue(data['extra'])
+            other, entry = data['models']
+            self.assertEqual(other, {'path':'other'})
+            self.assertEqual(entry['sha256'], spec['sha256'])
+            self.assertEqual(entry['bytes'], 5)
+            self.assertEqual(entry['download_url'], spec['url'])
+            self.assertEqual(entry['publisher'], spec['repository'].split('/')[0])
+            with self.assertRaisesRegex(RuntimeError, 'Conflicting'):
+                setup.install_model(dict(spec, revision='different'), self.root)
+            path.write_bytes(b'preserve')
+            with self.assertRaisesRegex(RuntimeError, 'checksum differs'):
+                setup.install_model(spec, self.root)
+            self.assertEqual(path.read_bytes(), b'preserve')
+            self.assertEqual(fetch.call_count, 1)
+            self.assertEqual(json.loads(catalog.read_text()), data)
+
+    def test_launcher_does_not_inherit_private_session_overrides(self):
+        overrides = {f'MARIONETTE_{key}': str(self.root/'unrelated') for key in
+                     ('DATA_DIR', 'LOG_DB', 'SESSION_SOCKET', 'SETUP_DATASHEET_PATH', 'LOG_SESSION')}
+        with patch.dict(os.environ, overrides):
+            fixture = LauncherTests()
+            fixture.setUp()
+            self.addCleanup(fixture.doCleanups)
+            self.assertFalse(overrides.keys() & fixture.env.keys())
+
+    def test_python_requirement_before_download(self):
+        with patch.object(setup.sys, 'version_info', (3, 11)), patch.object(setup, 'install') as install:
+            with self.assertRaisesRegex(SystemExit, '3.12'):
+                setup.main()
+            install.assert_not_called()
+
+    def test_storage_and_queries_follow_alternate_paths(self):
+        import log_query
+        data = self.root / 'alternate data'
+        sheet = self.root / 'sheet'
+        scripts = self.root / 'scripts/native-linux'
+        scripts.mkdir(parents=True)
+        shutil.copy2(ROOT / 'scripts/native-linux/storage.sh', scripts)
+        (self.root / 'src').symlink_to(ROOT / 'src', target_is_directory=True)
+        for override in ('', str(self.root / 'alternate logs')):
+            env = dict(MARIONETTE_DATA_DIR=str(data), MARIONETTE_LOG_DIR=override,
+                       MARIONETTE_SETUP_DATASHEET_PATH=str(sheet), PATH=os.environ['PATH'])
+            db = Path(override or data/'conversations') / 'marionette.sqlite3'
+            subprocess.run([scripts / 'storage.sh', 'init'], env=env, check=True)
+            self.assertTrue(db.is_file())
+            with patch.dict(os.environ, env, clear=True), patch.object(sys, 'argv', ['log-query']), \
+                    patch.object(sys, 'stdin', io.TextIOWrapper(io.BytesIO(b'{}'))), \
+                    patch.object(log_query, 'handle', return_value={}) as handle, patch('builtins.print'):
+                self.assertEqual(log_query.main(), 0)
+                self.assertEqual(handle.call_args.kwargs['database'], db)
+                self.assertEqual(handle.call_args.kwargs['datasheet'], sheet)
+                self.assertEqual(handle.call_args.kwargs['socket_path'], data/'session/chat.sock')
+
     def test_runtime_install_repeat_and_corruption_detection(self):
         archive = self.root / 'runtime.tar.gz'
         with tarfile.open(archive, 'w:gz') as bundle:
@@ -76,9 +141,12 @@ class SetupTests(unittest.TestCase):
             with self.subTest(override=override), patch.dict(os.environ, MARIONETTE_MODELS_DIR=override, MARIONETTE_APPS_DIR=override), \
                     patch.object(Path, 'home', return_value=home), patch.object(setup, 'ROOT', self.root), \
                     patch.object(setup.subprocess, 'run'), patch.object(setup, 'download') as download, patch.object(setup, 'install_runtime') as install_runtime:
-                setup.install()
                 model = setup.MANIFEST['model']
                 expected_root = Path(override) if override else home / 'AI Infrastructure' / 'AI Local Models'
+                target = expected_root / model['directory'] / model['filename']
+                target.parent.mkdir(parents=True)
+                target.write_bytes(b'test')
+                setup.install()
                 self.assertEqual(download.call_args.args, (model, expected_root / model['directory'] / model['filename']))
                 self.assertFalse((self.root / 'data/models').exists())
                 runtime = setup.MANIFEST['runtime']
@@ -126,7 +194,8 @@ class LauncherTests(unittest.TestCase):
         viewer.write_text('#!/bin/sh\nprintf \'%s\\n\' "$*" >> "$VIEWER_CALLS"\nexit 2\n')
         viewer.chmod(0o755)
         self.logs = self.root / 'private logs'
-        self.env = dict(os.environ, HOME=str(self.home), MARIONETTE_MODELS_DIR='', MARIONETTE_APPS_DIR='', PATH=str(tools) + os.pathsep + os.environ['PATH'], MARIONETTE_LOG_DIR=str(self.logs), TERM='dumb', VIEWER_CALLS=str(self.root / 'viewer-calls.txt'))
+        clean = {k: v for k, v in os.environ.items() if not k.startswith('MARIONETTE_')}
+        self.env = dict(clean, HOME=str(self.home), MARIONETTE_MODELS_DIR='', MARIONETTE_APPS_DIR='', PATH=str(tools) + os.pathsep + os.environ['PATH'], MARIONETTE_LOG_DIR=str(self.logs), TERM='dumb', VIEWER_CALLS=str(self.root / 'viewer-calls.txt'))
         self.launcher = scripts / 'chat.sh'
 
     def run_chat(self, *args):

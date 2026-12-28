@@ -2,6 +2,9 @@
 set -euo pipefail
 ROOT="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/../.." && pwd)"
 command -v uv >/dev/null || { echo 'Install uv first; see docs/setup.md.' >&2; exit 1; }
+PYTHON="$ROOT/runtime/agent/bin/python"
+if [[ ! -x "$PYTHON" ]]; then PYTHON=python; fi
+"$PYTHON" -c 'import sys; sys.version_info >= (3, 12) or sys.exit("The pinned agent environment requires Python 3.12 or newer.")'
 umask 077
 mkdir -p "$ROOT/runtime/agent" "$ROOT/data"
 exec 9>"$ROOT/data/.agent-setup.lock"
