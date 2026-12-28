@@ -58,6 +58,9 @@ class MemoryResetTests(unittest.TestCase):
                 store.message(session,'local:00000000-0000-0000-0000-000000000001','terminal:test',identity,'terminal','test','user','input','OLD_SECRET','received')
                 api=Mock(closing=threading.Event(), tools=())
                 conversation=Conversation(api,8192,profiles,owner,notes,store,session,soul)
+                old_pads = conversation.bind_scratchpads('other')
+                old_pads.update('focus', 'OLD_SECRET')
+                conversation.bind_scratchpads(owner['uuid']).update('intentions', 'OLD_SECRET')
                 conversation.histories={'terminal:test':[{'role':'user','content':'OLD_SECRET'}], 'discord:123':[{'role':'user','content':'old'}]}
                 capture=Path(__file__).resolve().parents[2]/'src/marionette/storage.py'
                 processes=[]
@@ -79,6 +82,9 @@ class MemoryResetTests(unittest.TestCase):
                     api.reply.assert_not_called()
                     self.assertFalse(api.closing.is_set())
                     self.assertEqual(conversation.histories,{})
+                    self.assertFalse(any(old_pads.contents.values()))
+                    self.assertEqual(list(conversation.scratchpads), [owner['uuid']])
+                    self.assertFalse(any(conversation.scratchpads[owner['uuid']].contents.values()))
                     self.assertEqual(len(profiles.profiles),1)
                     self.assertEqual(profiles.profiles[0]['uuid'],owner['uuid'])
                     self.assertEqual(profiles.resolve('discord','123')['contact_uuid'],owner['uuid'])

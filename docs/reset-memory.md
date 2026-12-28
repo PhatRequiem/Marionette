@@ -6,7 +6,7 @@ This is an application command, processed before model inference. It does not de
 
 ## What it resets
 
-- All terminal and Discord model histories, pending preparation, soul name and personal description, and previous soul revisions.
+- All terminal and Discord model histories, all [contact scratchpads](scratchpads.md), pending preparation, soul name and personal description, and previous soul revisions.
 - All contact notes and all contacts except Phat. Phat retains the same contact UUID, name, linked Discord accounts, and owner status; other personal fields are cleared.
 - Saved conversation messages, old sessions, logs, protected error windows, and the recorder's RAM buffer.
 - Local memory backups, exports, and revision copies in the documented memory directories, including legacy directories. No new backup is made.

@@ -53,6 +53,7 @@ def chat(api, capacity, store=None, session_id=None, *, on_startup=None):
                                 store, session_id, soul=soul)
     from discord_access import DiscordAccess
     conversation.discord_access = DiscordAccess(data)
+    conversation.bind_scratchpads(selected['uuid'])
     conversation.bind_log_query()
     diagnostics.log(f'Context policy: capacity={capacity}, reply_budget={conversation.reserve}, '
         f'next_message_allowance={min(2048, capacity // 8)}; setup facts available through query_logs.')

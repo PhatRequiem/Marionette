@@ -1,6 +1,6 @@
 # Qwen-Agent tool coordination
 
-Marionette uses pinned **Qwen-Agent 0.0.34** for model streaming and its `FnCallAgent` tool loop. The production tools are `update_contact_notes` for the current sender’s [notes](contact-notes.md), `update_soul` for [Marionette’s soul](soul.md), and `query_logs` for [bounded diagnostics](log-queries.md). There is no shell access or automatic tool discovery.
+Marionette uses pinned **Qwen-Agent 0.0.34** for model streaming and its `FnCallAgent` tool loop. The production tools are `update_contact_notes` for the current sender’s [notes](contact-notes.md), `update_soul` for [Marionette’s soul](soul.md), `read_scratchpads` and `update_scratchpad` for [temporary working notes](scratchpads.md), and `query_logs` for [bounded diagnostics](log-queries.md). There is no shell access or automatic tool discovery.
 
 ## Responsibilities
 

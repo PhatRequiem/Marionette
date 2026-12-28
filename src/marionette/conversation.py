@@ -23,6 +23,7 @@ class Conversation:
         self.reserve = min(32768, capacity // 2)
         self.key = 'terminal:' + (terminal_profile['uuid'] if terminal_profile else 'local')
         self.histories = {}
+        self.scratchpads = {}
         self.pending = None
         self.pending_key = None
         self.lock = threading.Lock()
@@ -36,6 +37,14 @@ class Conversation:
         self.started_at = time.monotonic()
         self.generating = False
         self.generation_lock = threading.Lock()
+
+    def bind_scratchpads(self, contact_uuid):
+        from scratchpads import Scratchpads
+        if contact_uuid not in self.scratchpads:
+            self.scratchpads[contact_uuid] = Scratchpads()
+        pads = self.scratchpads[contact_uuid]
+        pads.bind(self.api)
+        return pads
 
     def bind_log_query(self, identifier=None):
         if self.store is None or not self.session_id:
@@ -239,9 +248,16 @@ class Conversation:
         if self.soul is not None:
             tool = self.soul.bind(self.api)
             self.api.tools = tuple(t for t in self.api.tools if t.name != tool.name) + (tool,)
+        # Keep working data in the current request only. Never replay stale copies.
+        request_identity = identity
+        # Lightweight transports without a model tool registry need no Qwen-Agent imports.
+        if identity is not None and hasattr(self.api, 'tools'):
+            pads = self.bind_scratchpads(identity['contact_uuid'])
+            if any(pads.contents.values()):
+                request_identity = dict(identity, scratchpads=pads.read())
         self.bind_log_query(identifier)
         candidate, removed, tokens = fit_history(
-            self.history, message_with_identity(message, identity) if identity else message,
+            self.history, message_with_identity(message, request_identity) if identity else message,
             self.api.count, self.capacity, self.reserve)
         diagnostics.log(f'Prompt budget: {tokens} tokens + {self.reserve} reply allowance < '
             f'{self.capacity}; removed_exchanges={removed}.')
@@ -279,5 +295,7 @@ class Conversation:
             raise RuntimeError('Model produced no final answer.')
         diagnostics.log(f'Reply completed: finish_reason={finish}.')
         save('assistant', 'answer', answer, finish)
+        if request_identity is not identity:
+            candidate = candidate[:-1] + [{'role': 'user', 'content': message_with_identity(message, identity)}]
         self.history = candidate + [{'role': 'assistant', 'content': answer}]
         return answer, finish

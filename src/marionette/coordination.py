@@ -18,6 +18,7 @@ def tool_action(name, arguments):
         return None
     key, allowed = {
         'query_logs': ('lookup', ('setup', 'status', 'processing', 'delivery', 'errors')),
+        'update_scratchpad': ('pad', ('focus', 'working_space', 'intentions')),
         'update_contact_notes': ('action', ('add', 'patch', 'remove')),
     }.get(name, ('', ()))
     value = args.get(key)
@@ -33,7 +34,7 @@ def tool_outcome(name, result):
     except (ValueError, TypeError):
         return 'Returned (unverified)'
     if isinstance(data, dict):
-        if name in ('update_soul', 'update_contact_notes'):
+        if name in ('update_soul', 'update_contact_notes', 'update_scratchpad', 'read_scratchpads'):
             if data.get('success') is True:
                 return 'Success'
             if data.get('success') is False:

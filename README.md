@@ -14,7 +14,7 @@ Optional phone access: [Discord DM setup](docs/discord.md). Launch her first, th
 
 ## Status and architecture
 
-The current base runs HauhauCS Qwen3.5-9B Uncensored Aggressive Q4_K_M on the RX 7900 XT with Vulkan, a 65,536-token context, and thinking enabled (white reasoning, pink answers). Qwen-Agent coordinates model/tool turns, including bounded [contact notes](docs/contact-notes.md) that are supplied automatically and can be updated proactively. Our client still owns exact context trimming and background cache preparation. See [tool coordination](docs/qwen-agent.md). Her [editable soul](docs/soul.md) starts blank and supplies system context only once filled. The model can query the automatic [setup datasheet](docs/setup-datasheet.md), live status and [bounded diagnostics](docs/log-queries.md). Its loopback server stops when chat exits.
+The current base runs HauhauCS Qwen3.5-9B Uncensored Aggressive Q4_K_M on the RX 7900 XT with Vulkan, a 65,536-token context, and thinking enabled (white reasoning, pink answers). Qwen-Agent coordinates model/tool turns, including bounded [contact notes](docs/contact-notes.md) that are supplied automatically and can be updated proactively. Each contact also has a [temporary scratchpad](docs/scratchpads.md) that follows them between linked accounts. Our client still owns exact context trimming and background cache preparation. See [tool coordination](docs/qwen-agent.md). Her [editable soul](docs/soul.md) starts blank and supplies system context only once filled. The model can query the automatic [setup datasheet](docs/setup-datasheet.md), live status and [bounded diagnostics](docs/log-queries.md). Its loopback server stops when chat exits.
 
 The [9B model configuration and verification](docs/setup.md#runtime-decision) use the existing shared GGUF. The saved V4 tag still selects the original 4B model.
 
@@ -41,6 +41,7 @@ Start with these files, in order:
 | [soul.py](src/marionette/soul.py) | Permanent self UUID, revisioned soul, and self-editing tool |
 | [memory_reset.py](src/marionette/memory_reset.py) and [reset_boundary.py](src/marionette/reset_boundary.py) | Owner-only live memory reset and recorder boundaries |
 | [data_migration.py](src/marionette/data_migration.py) | Preserving legacy contact and soul paths during startup |
+| [scratchpads.py](src/marionette/scratchpads.py) | Per-contact working notes in RAM and model tools to read and edit them |
 | [contacts.py](src/marionette/contacts.py) | Saved profiles, linked accounts, and sender metadata |
 | [commands.py](src/marionette/commands.py) | Command recognition and conversation-scoped actions |
 | [permissions.py](src/marionette/permissions.py) | Restrict clearing to the sender’s own conversation |

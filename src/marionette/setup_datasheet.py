@@ -196,6 +196,8 @@ def application(api, conversation, store, bridge_bound):
         result['Discord DM exceptions'] = (f"{len(policy.get('allowed', []))} allowed; {len(policy.get('blocked', []))} blocked", 'Local admission policy; IDs omitted')
         result['Discord DMs from others'] = ('Allowed' if access.enabled() else 'Blocked', 'Local admission policy; owner remains allowed')
     purposes = {'update_soul': 'Edit persistent self name and description',
+                'read_scratchpads': 'Read temporary working notes for the current contact',
+                'update_scratchpad': 'Edit temporary working notes for the current contact',
                 'update_contact_notes': 'Edit notes for the current contact',
                 'query_logs': 'Read setup, status and current-conversation diagnostics'}
     for tool in tools:

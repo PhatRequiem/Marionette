@@ -54,6 +54,9 @@ def reset_memory(conversation):
             'revisions':[conversation.soul.revision('', 'memory reset', '')]})
         conversation.store.reset_memory(conversation.session_id, generation)
         conversation.histories.clear()
+        for pads in conversation.scratchpads.values():
+            pads.clear()
+        conversation.scratchpads.clear()
         conversation.pending = None
         conversation.pending_key = None
         conversation.epoch = generation
@@ -75,6 +78,7 @@ def reset_memory(conversation):
                 if path.is_dir(): shutil.rmtree(path)
                 else: path.unlink()
         conversation.api.tools = (conversation.soul.bind(conversation.api),)
+        conversation.bind_scratchpads(owner_id)
         conversation.bind_log_query()
         descriptor = root/'session/log-session.json'
         info = json.loads(descriptor.read_text())
