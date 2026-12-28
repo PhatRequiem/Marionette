@@ -160,6 +160,9 @@ class CharacterTests(unittest.TestCase):
         convo = Conversation(api, 8192, self.profiles, self.owner, self.store)
         with patch('inference.OpenAI', return_value=sdk), patch('diagnostics.log'), patch('conversation.Preparation'):
             self.assertEqual(convo.turn('I enjoy antique maps.'), ('Saved.', 'stop'))
+        tool = next(t['function'] for t in sent[0]['tools'] if t['function']['name'] == 'update_contact_notes')
+        self.assertIn('{"action":"add","content":"<new note>"}', tool['description'])
+        self.assertIn('Omit old_text entirely for add', tool['description'])
         self.assertFalse(json.loads(sent[1]['messages'][-1]['content'])['success'])
         self.assertTrue(json.loads(sent[2]['messages'][-1]['content'])['success'])
         self.assertEqual(self.store.current(self.identity), notes)
@@ -181,6 +184,14 @@ class CharacterTests(unittest.TestCase):
         for invalid in ('not-an-id', '0', '-1', str(2**64)):
             with self.assertRaises(ValueError):
                 reopened.register_discord(invalid)
+
+    def test_add_rejects_old_text_and_guides_retry_without_writing(self):
+        for old in ('', 'previous note'):
+            result = self.call(action='add', content='Enjoys maps.', old_text=old)
+            self.assertFalse(result['success'])
+            self.assertIn('omit old_text entirely', result['error'])
+            self.assertEqual(self.store.current(self.identity), self.initial)
+        self.assertTrue(self.call(action='add', content='Enjoys maps.')['success'])
 
     def test_entries_add_patch_remove_preserve_other_notes_and_heading(self):
         self.assertTrue(self.call(action='add', content='Prefers short answers and green text.')['success'])

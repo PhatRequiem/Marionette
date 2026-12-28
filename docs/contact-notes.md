@@ -18,7 +18,7 @@ The `update_contact_notes` tool accepts one of three entry operations, bound to 
 
 An exact whole-entry match takes priority over substring matches. Otherwise `old_text` must identify exactly one entry, and a patch span must occur only once inside it. Missing or ambiguous matches fail without writing. The tool cannot change the name heading, target another UUID, edit account mappings, or replace the whole document. Empty values, reserved `§` characters in arguments, and extra fields are rejected. To remove a whole note, use `remove` rather than an empty patch.
 
-For example, the model can send:
+For `add`, send only `action` and `content`. Omit `old_text` entirely, even when empty or null. If the tool rejects an extra field, retry without it.
 
 ```json
 {"action":"add","content":"Prefers short answers."}
