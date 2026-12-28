@@ -1,0 +1,220 @@
+"""Local procedural memory. One atomic Markdown snapshot per revision, serialized by the turn lock."""
+from datetime import datetime, timezone
+import hashlib
+import json
+import os
+from pathlib import Path
+import re
+import shutil
+import tempfile
+import uuid
+
+FOUNDATIONS = Path(__file__).resolve().parents[2] / 'skills/foundational'
+PAGE_SIZE = 25
+
+
+def validate_name(name):
+    if not isinstance(name, str) or len(name) > 64 or not re.fullmatch('[a-z0-9]+(?:-[a-z0-9]+)*', name):
+        raise ValueError('Use 1–64 lowercase letters or digits separated by single hyphens.')
+    return name
+
+
+def validate_text(text, limit, multiline=False):
+    if (not isinstance(text, str) or not text.strip() or len(text) > limit
+            or any(not c.isprintable() and not (multiline and c in '\n\t') for c in text)):
+        raise ValueError(f'Expected nonempty printable text up to {limit} characters.')
+    return text.strip()
+
+
+def safe_path(root, *parts):
+    path = root
+    for part in ('', *parts):
+        path = path / part
+        if path.is_symlink():
+            raise ValueError('Symbolic links are not allowed in skill storage.')
+    return path
+
+
+def atomic_write(path, text):
+    path.parent.mkdir(parents=True, mode=0o700, exist_ok=True)
+    fd, temporary = tempfile.mkstemp(dir=path.parent, prefix='.skill-')
+    try:
+        with os.fdopen(fd, 'w', encoding='utf-8') as file:
+            file.write(text)
+            file.flush()
+            os.fsync(file.fileno())
+        os.replace(temporary, path)
+    finally:
+        Path(temporary).unlink(missing_ok=True)
+
+
+def render(skill):
+    # JSON strings and flow mappings are YAML-compatible. Keep metadata string-valued.
+    fields = {key: skill[key] for key in ('name', 'description', 'metadata')}
+    header = ''.join(f'{key}: {json.dumps(value, ensure_ascii=False)}\n' for key, value in fields.items())
+    return f"---\n{header}---\n\n{skill['content']}\n"
+
+
+def parse(path, name):
+    if not path.is_file() or path.stat().st_size > 65536:
+        raise ValueError('Missing or oversized skill file.')
+    raw = path.read_text(encoding='utf-8')
+    header, separator, content = raw.partition('\n---\n')
+    if not header.startswith('---\n') or not separator:
+        raise ValueError('Invalid skill header.')
+    fields = {}
+    for line in header.splitlines()[1:]:
+        key, _, value = line.partition(': ')
+        fields[key] = json.loads(value)
+    if fields.get('name') != name:
+        raise ValueError('Skill name does not match its folder.')
+    return dict(name=name, description=validate_text(fields.get('description'), 200),
+                content=validate_text(content, 6000, True), metadata=fields.get('metadata'))
+
+
+class SkillLibrary:
+    def __init__(self, data, foundations=FOUNDATIONS):
+        self.root = Path(data) / 'skills'
+        private = self.root.resolve()
+        original = foundations.resolve()
+        if private.is_relative_to(original) or original.is_relative_to(private):
+            raise ValueError('Private skill storage must be separate from foundational skills.')
+        self.base = {}
+        for folder in foundations.iterdir():
+            name = validate_name(folder.name)
+            skill = parse(safe_path(foundations, name, 'SKILL.md'), name)
+            skill['metadata'] = {'uuid': str(uuid.uuid5(uuid.NAMESPACE_URL, 'marionette:skill:' + name)),
+                                 'origin': 'foundational', 'revision': '1', 'schema': '1'}
+            self.base[name] = skill
+        if not self.base or (foundations == FOUNDATIONS and len(self.base) < 15):
+            raise ValueError('Incomplete foundational skill library. Restore the checkout.')
+
+        # Public, trusted checkout content only. Personal text never enters the system prompt.
+        self.index = '\n'.join(f"{name} — {self.base[name]['description']}"
+                               for name in sorted(self.base)[:PAGE_SIZE])
+
+    def read(self, name, *, owner=False):
+        validate_name(name)
+        base = self.base.get(name)
+        if owner:
+            path = safe_path(self.root, 'overrides' if base else 'learned', name, 'SKILL.md')
+            if path.exists():
+                skill = parse(path, name)
+                meta = skill['metadata']
+                if (not isinstance(meta, dict) or meta.get('schema') != '1'
+                        or not all(isinstance(v, str) for v in meta.values())
+                        or not {'uuid', 'origin', 'created_at', 'revision'} <= meta.keys()
+                        or not meta['revision'].isdecimal() or int(meta['revision']) < 1):
+                    raise ValueError('Invalid personal skill metadata.')
+                if base and meta.get('base') != self.fingerprint(name):
+                    skill['base_changed'] = True
+                return skill
+        if not base:
+            raise LookupError('Skill not found.')
+        return base
+
+    def fingerprint(self, name):
+        return hashlib.sha256(render(self.base[name]).encode()).hexdigest()
+
+    def listing(self, *, owner=False, query='', page=1):
+        if type(page) is not int or not 1 <= page <= 10**9 or not isinstance(query, str) or len(query) > 200:
+            raise ValueError('Use a positive page number and a short search phrase.')
+        names = set(self.base)
+        if owner:
+            directory = safe_path(self.root, 'learned')
+            if directory.exists():
+                for folder in directory.iterdir():
+                    if safe_path(directory, folder.name, 'SKILL.md').is_file():
+                        names.add(validate_name(folder.name))
+        results = []
+        offset = (page - 1) * PAGE_SIZE
+        words = query.casefold().split()
+        for name in sorted(names):
+            skill = self.read(name, owner=owner)
+            if all(w in (name + ' ' + skill['description']).casefold() for w in words):
+                if offset:
+                    offset -= 1
+                elif len(results) == PAGE_SIZE:
+                    return dict(skills=results, next_page=page + 1)
+                else:
+                    results.append(dict(name=name, description=skill['description']))
+        return dict(skills=results, next_page=None)
+
+    def save(self, action, name, *, source, **args):
+        validate_name(name)
+        now = datetime.now(timezone.utc).isoformat()
+        try:
+            previous = self.read(name, owner=True)
+        except LookupError:
+            previous = None
+        if action == 'create':
+            if previous:
+                raise ValueError('Skill already exists. Read before editing.')
+            if set(args) != {'content', 'description'}:
+                raise ValueError('Create requires description and content only.')
+            meta = dict(uuid=str(uuid.uuid4()), schema='1', origin='learned', created_at=now)
+            revision = 1
+            content = args['content']
+            description = args['description']
+        else:
+            if not previous:
+                raise ValueError('Read an existing skill before editing.')
+            meta = previous['metadata'].copy()
+            revision = args.pop('revision', None)
+            if type(revision) is not int or revision != int(meta['revision']):
+                raise ValueError('Missing or stale revision. Read the current skill first.')
+            if previous.get('base_changed'):
+                raise ValueError('Foundation changed. Operator reconciliation required.')
+            revision += 1
+            if name in self.base:
+                meta.update(origin='override', base=self.fingerprint(name))
+                meta.setdefault('created_at', now)
+            description = args.pop('description', previous['description'])
+            if action == 'edit' and set(args) == {'content'}:
+                content = args['content']
+            elif action == 'patch' and set(args) == {'old_text', 'new_text'}:
+                old, new = args['old_text'], args['new_text']
+                body = previous['content']
+                if (not isinstance(old, str) or not old.strip() or not isinstance(new, str)
+                        or body.find(old) < 0 or body.find(old) != body.rfind(old)):
+                    raise ValueError('Patch must match exactly one span.')
+                content = body.replace(old, new, 1)
+            else:
+                raise ValueError('Edit with content or patch with old_text and new_text.')
+        meta.update(updated_at=now, source=validate_text(source, 128), revision=str(revision))
+        skill = dict(name=name, metadata=meta, description=validate_text(description, 200),
+                     content=validate_text(content, 6000, True))
+        path = safe_path(self.root, 'overrides' if name in self.base else 'learned', name, 'SKILL.md')
+        if previous:
+            if all(previous[k] == skill[k] for k in ('description', 'content')):
+                raise ValueError('No change.')
+            archive = safe_path(self.root, 'revisions', name, f'{revision-1}.md')
+            if archive.exists():
+                if parse(archive, name) != previous:
+                    raise ValueError('Conflicting revision history. Operator review required.')
+            else:
+                atomic_write(archive, render(previous))
+        atomic_write(path, render(skill))
+        return dict(name=name, revision=revision)
+
+    def restore(self, name, revision):
+        """Offline operator recovery. Reapply an archived snapshot as a new revision."""
+        current = self.read(name, owner=True)
+        latest = int(current['metadata']['revision'])
+        if type(revision) is not int or not 1 <= revision < latest:
+            raise ValueError('Choose a previous revision.')
+        snapshot = parse(safe_path(self.root, 'revisions', name, f'{revision}.md'), name)
+        if snapshot['metadata'].get('uuid') != current['metadata']['uuid']:
+            raise ValueError('Revision belongs to a different skill.')
+        return self.save('edit', name, revision=latest, source=f'operator restore {revision}',
+                         description=snapshot['description'], content=snapshot['content'])
+
+    def check_reset(self):
+        root = safe_path(self.root)
+        if root.exists() and (not root.is_dir() or any(p.is_symlink() for p in root.rglob('*'))):
+            raise ValueError('Reset requires a private skills directory without symbolic links.')
+
+    def reset(self):
+        self.check_reset()
+        if self.root.exists():
+            shutil.rmtree(self.root)
