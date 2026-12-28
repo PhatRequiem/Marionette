@@ -85,7 +85,7 @@ class Soul:
 
     def bind(self, api):
         current = self.read()['revisions'][-1]
-        # No identity instruction or system message until the model saves text.
+        # A blank soul contributes no identity text to the system guidance.
         parts = (["Name: " + current['name']] if current['name'] else [])
         if current['content']:
             parts.append(current['content'])
@@ -95,14 +95,17 @@ class Soul:
 
 class UpdateSoul(BaseTool):
     name = 'update_soul'
-    description = ('Proactively maintain your soul: your own name and personal description. '
+    description = ('Proactively maintain your own enduring identity here. When the owner gives you a lasting name, alias, role or '
+        'personality, use update_soul even if your soul is blank. For a name alone, send only name. '
+        'Never copy your identity to contact notes. Your soul is shared across contacts. '
+        'Keep sender names, private facts and individual preferences out of it. '
         'Supply name (up to 80 characters) and/or content (complete personal description, up to 1375 characters). '
-        'This describes you, not your contacts; use update_contact_notes for facts about them. Omitted fields are unchanged; empty strings clear fields. '
+        'Omitted fields are unchanged. Empty strings clear fields. '
         'Edits persist and become system context next turn. The ID and revision history are fixed. '
         'Use the returned current state after a rejected edit; only claim a save after success.')
     parameters = {'type': 'object', 'properties': {
-        'name': {'type': 'string', 'description': 'Your chosen name, or empty to clear.'},
-        'content': {'type': 'string', 'description': 'Complete replacement soul, or empty to clear.'}},
+        'name': {'type': 'string', 'description': 'The assistant’s own name, or empty to clear.'},
+        'content': {'type': 'string', 'description': 'Complete self-description of the assistant only. Preserve unchanged details. Empty clears it.'}},
         'required': []}
 
     def __init__(self, store, current):

@@ -70,7 +70,7 @@ Start with these files, in order:
 ## Folder map
 
 - `STARTUP.md`: step-by-step launch and stop guide, with optional features clearly marked.
-- `prompts/` contains model guidance for diagnostic queries and results.
+- `prompts/` contains guidance for [identity and contact notes](prompts/identity.md), skills and diagnostic tools.
 - `src/marionette/`: application code—terminal chat, optional Discord DMs, rollover, and diagnostic log processing.
 - `scripts/native-linux/`: installation, terminal/Discord launchers, log-window launcher, and pinned dependency manifests.
 - `docs/`: setup requirements, operation, and decisions.
@@ -81,7 +81,6 @@ Start with these files, in order:
 - `data/contacts/`: private, portable JSON profile registry; ignored by Git.
 - `data/contact_notes/`: private Markdown contact notes, one file per contact UUID; ignored by Git.
 - `skills/foundational/` — original Markdown procedures shipped with the checkout.
-- `prompts/` — application guidance for skill and diagnostic tools.
 - `data/skills/` — private learned procedures, overrides and revisions, ignored by Git.
 - `data/soul/`: private self identity and soul revision history; ignored by Git.
 - `data/session/`: private socket and current logging-session descriptor; ignored by Git.

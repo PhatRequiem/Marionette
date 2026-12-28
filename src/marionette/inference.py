@@ -79,6 +79,8 @@ class API:
         if messages and messages[0]["role"] == "system":
             return messages
         parts = []
+        if any(tool.name in ('update_contact_notes', 'update_soul') for tool in self.tools):
+            parts.append(self.feature_prompt('identity.md'))
         if any(tool.name == 'query_logs' for tool in self.tools):
             parts.append(self.feature_prompt('log-queries.md'))
         catalog = next((tool for tool in self.tools if tool.name == 'list_skills'), None)

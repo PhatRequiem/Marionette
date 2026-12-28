@@ -8,7 +8,7 @@ Before each ordinary message, `conversation.py` reads the current sender's file 
 
 `contact_notes.py` provides the small storage interface (`read`, `save`, `current`) and the `update_contact_notes` Qwen-Agent tool. The tool description tells the model to proactively retain lasting preferences, relevant facts, and relationship information, consolidate old notes, distinguish uncertainty, and avoid invented facts and credentials. Small talk needs no update. The model decides when to call the tool; proactive saving is a capability, not a guarantee that every useful detail will be saved accurately.
 
-The model is instructed to keep its own name, aliases and personality exclusively in its [soul](soul.md), even when the soul tool is unavailable. A contact’s preference for short replies belongs in their notes. The model checks for equivalent wording across entries, skips repeated facts and patches changes. These instructions guide future writes. They do not automatically detect paraphrases or clean up existing files.
+The [system guidance](../prompts/identity.md) asks the model to separate mixed introductions by subject. Its own name, nicknames and role belong exclusively in its [soul](soul.md). If the soul tool is unavailable, it skips that write. A request to become a companion describes the assistant’s role. A preference for short replies describes the sender and belongs in their notes. The model checks for equivalent wording across entries, skips repeated facts and patches changes. These instructions guide future writes. They do not automatically detect paraphrases or clean up existing files.
 
 The `update_contact_notes` tool accepts one of three entry operations, bound to the resolved current sender:
 

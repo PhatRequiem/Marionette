@@ -34,7 +34,7 @@ for source in discord_access.py discord_control.py log_tool.py log_query.py oper
         exit 1
     fi
 done
-for prompt in log-queries.md log-results.md skills.md; do
+for prompt in identity.md log-queries.md log-results.md skills.md; do
     if [[ ! -s "$ROOT/prompts/$prompt" ]]; then
         echo "Missing application prompt: $prompt" >&2
         exit 1

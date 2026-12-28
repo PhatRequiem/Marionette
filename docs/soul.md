@@ -10,7 +10,7 @@ The [original starting description](marionette-starting-sheet.md) is a historica
 
 The application exposes `update_soul` only during conversations with the resolved owner, including linked owner DMs. Other contacts see the same shared identity without the editing tool. The `update_soul` tool accepts `name`, `content`, or both. Omitted fields remain unchanged; empty strings clear them. Names allow at most 80 printable characters, and descriptions allow 1,375 characters including whitespace and formatting. Results include the UUID, current name and description, save status, and remaining description capacity. Invalid, oversized, and stale edits fail without overwriting data. Only changed snapshots create revisions. The tool cannot change the UUID, choose a file path, delete revisions, or edit contact account links or owner permissions. The contact `update_contact_notes` tool remains separate.
 
-The tool description asks the model to proactively maintain its own name and personal description, and directs facts about contacts to `update_contact_notes`. There is no fixed system identity instruction. The model may choose not to edit anything; its training, user messages, and tool definitions still influence its behavior.
+The [system guidance](../prompts/identity.md) and both memory tool descriptions separate the assistant’s identity from private sender facts. A lasting name or role the owner gives the assistant belongs in the shared soul, even when it starts blank. The guidance assigns no fixed identity. A name alone can be saved without replacing the description. The model may choose not to edit anything; its training, user messages, and tool definitions still influence its behavior.
 
 ## Context and startup
 
@@ -32,7 +32,7 @@ Same-version backup restoration and schema-1-to-2 migration are covered with syn
 
 ## Verification
 
-Tests cover blank initialization without a system message, name-only and description-only edits, clearing both fields, exact Unicode limits, stale edits, failed writes, immutable UUIDs, revision preservation, same-version restoration, schema migration, and the real Qwen-Agent loop over mocked HTTP. Cross-conversation refresh, clear, rollover, and separation from contact notes remain covered. These tests establish functional behavior, not consciousness, spontaneous self-editing, or long-session reliability.
+Tests cover blank initialization without assigned identity text, owner and non-owner system guidance, name-only and description-only edits, clearing both fields, exact Unicode limits, stale edits, failed writes, immutable UUIDs, revision preservation, same-version restoration, schema migration, and the real Qwen-Agent loop over mocked HTTP. Cross-conversation refresh, clear, rollover, and separation from contact notes remain covered. These tests establish functional behavior, not consciousness, spontaneous self-editing, or long-session reliability.
 
 Verification on 2026-11-11: 124 core and 13 mocked Discord checks passed. A live Q4 GPU test used isolated synthetic storage, started without custom system context, set both a name and description through the real tool, preserved the UUID and blank starting revision, recalled the saved description in a separate Discord-routed conversation, and reopened the saved data. No live Discord messages or test content in real profiles were used. The edit was explicitly requested in the test; spontaneous tool use is not established.
 
