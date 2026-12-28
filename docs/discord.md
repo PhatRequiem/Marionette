@@ -1,6 +1,6 @@
 # Discord DMs
 
-An optional Discord bot runs on this computer and accepts one-to-one DMs from human users who can reach the bot. Server channels, group DMs, and bots are ignored before their content reaches the model or transcript. Only final model answers are sent to Discord; reasoning stays in local diagnostic logs. Short status/error notices may also be sent.
+An optional Discord bot runs on this computer and accepts one-to-one DMs from human users permitted by the DM rules. Server channels, group DMs, and bots are ignored before their content reaches the model or transcript. Only final model answers are sent to Discord; reasoning stays in local diagnostic logs. Short status/error notices may also be sent.
 
 The model stays local. Discord is an external, proprietary service requiring an account, a bot application, and internet access. Your messages and final answers pass through Discord. Terminal chat remains available offline without Discord dependencies.
 
@@ -28,9 +28,17 @@ nvim data/discord/.env
 
 ## Start and stop
 
-Follow [STARTUP.md](../STARTUP.md): launch main chat first, then optionally run the Discord connection in a fourth terminal. Wait for **Discord ready**, then DM the bot. Keep the Discord terminal open while using the connection. Your computer must stay awake and connected.
+Launch [main chat](../STARTUP.md) first. The terminal owner can use `/startdiscord` and `/stopdiscord` without stopping chat. Background activity appears in **Connections and requests**. For foreground operation run `./scripts/native-linux/discord.sh` and press Ctrl+C to disconnect. Wait for **Discord ready** before messaging. Closing chat disconnects Discord. It does not connect automatically on startup.
 
-**Ctrl+C in the Discord window disconnects Discord only.** Closing the main chat stops the model and disconnects Discord. You can reconnect Discord later without resetting the running conversation. Restarting the main chat starts a fresh conversation. Nothing is installed as a background service; automatic connection at startup is not implemented.
+## DM access
+
+Use `/ddm` as owner in chat or Discord to inspect access. Rules persist in private `data/discord/access.json`. Missing rules default to open DMs. Invalid rules fail closed for non-owners.
+
+- `/ddm off` admits the owner and explicitly allowed users. `/ddm on` admits everyone except blocked users.
+- `/ddm allow <user>` and `/ddm block <user>` accept a numeric Discord ID or mention. These overrides survive general access changes. The owner keeps access.
+- Admitted users can ask the model about shared setup and live status. [Message diagnostics](log-queries.md) are restricted to the current conversation and session.
+
+## Conversations
 
 - Each Discord sender and the terminal have separate histories, with the same per-conversation context budget and rollover preparation. Inputs take turns generating. Main chat displays the Discord label in cyan and numeric user ID in lavender, your text in neon green, a yellow reasoning heading with white reasoning text, and a light-pink answer heading with hot-pink answer text. Only final answers are sent back to Discord; local terminal messages are not forwarded there. The client includes source, sender ID, display name, and contact UUID in each model input; your configured Discord account maps to Phat independently of the selected terminal profile. See [identity mapping](contacts.md). New Discord senders receive their own saved UUID and contact notes; identities are never merged by name. Only that conversation’s messages and the current contact’s contact notes are supplied to the model. Linked terminal/Discord accounts share contact notes but not history.
 - `/resetmemory` is owner-only and resets all local memory and histories while staying connected. See [reset behavior and limits](reset-memory.md).

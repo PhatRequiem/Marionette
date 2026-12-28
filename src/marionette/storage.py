@@ -1,6 +1,7 @@
 """Local conversation/event storage and operator export, backup, and live views.
 
-No retrieval tool or history restoration is enabled here. Raw output is a BLOB;
+Scoped model retrieval lives in log_query.py/log_tool.py; saved history is not
+automatically restored into model context. Raw output is a BLOB;
 formatting belongs to the viewers, not the stored evidence.
 """
 import argparse
@@ -16,6 +17,7 @@ import sys
 import time
 import uuid
 
+import log_metadata
 import retention
 from diagnostics import message_id as validate_message_id
 
@@ -67,7 +69,7 @@ def event_message_id(stream, raw):
 def open_read(path):
     connection = sqlite3.connect(Path(path).resolve().as_uri() + '?mode=ro', uri=True, timeout=10)
     connection.row_factory = sqlite3.Row
-    if connection.execute('PRAGMA user_version').fetchone()[0] not in (1, 2, 3, 4):
+    if connection.execute('PRAGMA user_version').fetchone()[0] not in (1, 2, 3, 4, 5):
         connection.close()
         raise ValueError('Unsupported log database version.')
     return connection
@@ -87,7 +89,7 @@ class Store:
             self.db = sqlite3.connect(path, timeout=10)
         self.db.row_factory = sqlite3.Row
         version = self.db.execute('PRAGMA user_version').fetchone()[0]
-        if version not in (0, 1, 2, 3, 4):
+        if version not in (0, 1, 2, 3, 4, 5):
             self.db.close()
             raise ValueError('Unsupported log database version; original left unchanged.')
         if version == 0:
@@ -114,6 +116,8 @@ class Store:
                     self.db.execute("CREATE TABLE memory_epoch (id INTEGER PRIMARY KEY CHECK(id=1), generation TEXT NOT NULL, ram_ack TEXT NOT NULL, terminal_ack TEXT NOT NULL)")
                     self.db.execute("INSERT INTO memory_epoch VALUES (1,'','','')")
                     self.db.execute('PRAGMA user_version=4')
+                if self.db.execute('PRAGMA user_version').fetchone()[0] == 4:
+                    log_metadata.migrate(self.db)
         except BaseException:
             self.db.close()
             raise
@@ -168,8 +172,9 @@ class Store:
             event_id, stamp = policy['next_event'], now()
             self.db.execute('UPDATE retention_state SET next_event=next_event+1 WHERE id=1')
             batch = retention.batch_for(self.db, len(raw), policy) if stream == 'diagnostic' else None
-            self.db.execute('INSERT INTO events VALUES (?,?,?,?,?,?,?,?)',
+            self.db.execute('INSERT INTO events(id,session_id,recorded_at,stream,category,message_id,raw,batch_id) VALUES (?,?,?,?,?,?,?,?)',
                             (event_id, session, stamp, stream, category, identifier, raw, batch))
+            log_metadata.populate(self.db, 'events', event_id, stream, raw)
             retention.retain(self.db, (event_id,session,stamp,stream,category,identifier,raw), policy)
             if stream == 'diagnostic':
                 retention.prune(self.db, policy)
@@ -186,7 +191,8 @@ class Store:
 def render_event(row, view):
     if view in ('server', 'model'):
         from log_router import format_event
-        return format_event(row['id'], row['recorded_at'], row['raw'])
+        return format_event(row['id'], row['recorded_at'],
+                            b'Discord: ' + row['raw'] if row['stream'] == 'discord' else row['raw'])
     return row['raw']
 
 
@@ -205,8 +211,20 @@ def view_log(path, session, view, output, follow=False, owner_pid=None):
         if not db.execute('SELECT 1 FROM sessions WHERE id=?', (session,)).fetchone():
             raise ValueError('Unknown session ID.')
         last = 0
+        discord_last = 0
         draining = not follow
         while True:
+            # Discord allocates IDs on disk while diagnostics reserve ID blocks
+            # in RAM. A separate cursor prevents either stream skipping the other.
+            discord_rows = []
+            if view == 'server':
+                discord_rows = db.execute("SELECT * FROM events WHERE session_id=? AND stream='discord' AND id>? ORDER BY id LIMIT 256",
+                                          (session, discord_last)).fetchall()
+                for row in discord_rows:
+                    discord_last = row['id']
+                    if not row['raw'].lstrip().startswith(b'{'):  # Chat transcripts already appear in main chat.
+                        output.write(render_event(row, view))
+                output.flush()
             live = None
             if view in ('server', 'model'):
                 from ram_logs import read_live
@@ -216,7 +234,7 @@ def view_log(path, session, view, output, follow=False, owner_pid=None):
                 output.write(payload)
                 output.flush()
                 if not follow:
-                    if payload:
+                    if payload or discord_rows:
                         continue
                     return
                 if payload:
@@ -228,7 +246,7 @@ def view_log(path, session, view, output, follow=False, owner_pid=None):
                 output.write(render_event(row, view))
                 last = row['id']
             output.flush()
-            if rows:
+            if rows or discord_rows:
                 continue
             if draining:
                 return

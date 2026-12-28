@@ -10,11 +10,11 @@ For quick experiments, the owner can send [`/resetmemory`](docs/reset-memory.md)
 
 For a new installation, see [local setup](docs/setup.md). Setup downloads and verifies the pinned runtime and model; subsequent terminal chat runs are offline.
 
-Optional phone access: [Discord DM setup](docs/discord.md). Launch her first, then optionally attach Discord to the same running model in a fourth terminal. It accepts human one-to-one DMs, sends only final answers to Discord, and displays the full exchange (including reasoning) in main chat and local logs. Discord requires an account and internet access; the terminal mode remains offline.
+Optional phone access: [Discord DM setup](docs/discord.md). Launch her first, then optionally use `/startdiscord` as the terminal owner or attach Discord in a fourth terminal. It accepts human one-to-one DMs, sends only final answers to Discord, and displays the full exchange (including reasoning) in main chat and local logs. Discord requires an account and internet access; the terminal mode remains offline.
 
 ## Status and architecture
 
-The current base runs HauhauCS Qwen3.5-9B Uncensored Aggressive Q4_K_M on the RX 7900 XT with Vulkan, a 65,536-token context, and thinking enabled (white reasoning, pink answers). Qwen-Agent coordinates model/tool turns, including bounded [contact notes](docs/contact-notes.md) that are supplied automatically and can be updated proactively. Our client still owns exact context trimming and background cache preparation. See [tool coordination](docs/qwen-agent.md). Her [editable soul](docs/soul.md) starts blank and supplies system context only once filled; no setup report is supplied. Its loopback server stops when chat exits.
+The current base runs HauhauCS Qwen3.5-9B Uncensored Aggressive Q4_K_M on the RX 7900 XT with Vulkan, a 65,536-token context, and thinking enabled (white reasoning, pink answers). Qwen-Agent coordinates model/tool turns, including bounded [contact notes](docs/contact-notes.md) that are supplied automatically and can be updated proactively. Our client still owns exact context trimming and background cache preparation. See [tool coordination](docs/qwen-agent.md). Her [editable soul](docs/soul.md) starts blank and supplies system context only once filled. The model can query the automatic [setup datasheet](docs/setup-datasheet.md), live status and [bounded diagnostics](docs/log-queries.md). Its loopback server stops when chat exits.
 
 The [9B model configuration and verification](docs/setup.md#runtime-decision) use the existing shared GGUF. The saved V4 tag still selects the original 4B model.
 
@@ -53,6 +53,8 @@ Start with these files, in order:
 | [ram_logs.py](src/marionette/ram_logs.py) | Existing-recorder RAM buffer, live views, and shutdown saving |
 | [retention.py](src/marionette/retention.py) | [Rolling diagnostic batches and protected error windows](docs/log-retention.md) |
 | [log_router.py](src/marionette/log_router.py) | Diagnostic classification and reversible human-readable formatting |
+| [discord_control.py](src/marionette/discord_control.py) and [discord_access.py](src/marionette/discord_access.py) | Background Discord and DM rules |
+| [log-query.sh](scripts/native-linux/log-query.sh) and [log_tool.py](src/marionette/log_tool.py) | Operator and model access to structured diagnostics |
 | [log_snapshot.py](src/marionette/log_snapshot.py) | Standalone [on-demand message diagnostics](docs/log-snapshots.md); not connected to the model |
 | [view-log.sh](scripts/native-linux/view-log.sh) | Follow a saved log until the chat ends |
 | [setup.py](scripts/native-linux/setup.py) and [downloads.json](scripts/native-linux/downloads.json) | Install and verify the pinned runtime and model |
@@ -66,6 +68,7 @@ Start with these files, in order:
 ## Folder map
 
 - `STARTUP.md`: step-by-step launch and stop guide, with optional features clearly marked.
+- `prompts/` contains model guidance for diagnostic queries and results.
 - `src/marionette/`: application code—terminal chat, optional Discord DMs, rollover, and diagnostic log processing.
 - `scripts/native-linux/`: installation, terminal/Discord launchers, log-window launcher, and pinned dependency manifests.
 - `docs/`: setup requirements, operation, and decisions.

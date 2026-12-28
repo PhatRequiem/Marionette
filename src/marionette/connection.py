@@ -13,7 +13,7 @@ MAX_REQUEST = 1024 * 1024
 
 
 class LocalConnection:
-    def __init__(self, address, turn, log):
+    def __init__(self, address, turn, log, *, status=None, setup_changed=None, admits=None):
         self.path = Path(address)
         self.path.unlink(missing_ok=True)  # Main launcher's lock excludes another owner.
 
@@ -26,6 +26,14 @@ class LocalConnection:
                     if len(raw) > MAX_REQUEST or not raw.endswith(b'\n'):
                         raise ValueError('Invalid local request size.')
                     request = json.loads(raw)
+                    if request == {'event': 'setup_changed'} and setup_changed is not None:
+                        setup_changed()
+                        self.wfile.write(b'{"accepted":true}\n')
+                        return
+                    if request == {'query': 'status'}:
+                        result = {'type': 'operator_status', 'data': status()} if status else {'error': 'Status probe unavailable.'}
+                        self.wfile.write((json.dumps(result) + '\n').encode())
+                        return
                     generation = request.get('generation', '')
                     if generation != current_generation(self.server.server_address):
                         raise ValueError('Message predates memory reset; send it again.')
@@ -36,10 +44,17 @@ class LocalConnection:
                     if (not isinstance(sender_id, str) or not sender_id.isascii()
                             or not sender_id.isdecimal() or not 0 < int(sender_id) < 2**64):
                         raise ValueError('A numeric Discord sender ID is required.')
+                    if sender_id != str(int(sender_id)) or (admits and not admits(sender_id)):
+                        self.wfile.write(b'{"answer":"Discord DM access denied.","finish":"blocked"}\n')
+                        return
                     message_id = diagnostics.message_id(request.get('message_id'))
                     log(f'[message {message_id}] Discord input [{sender_id}]: ' + json.dumps(message, ensure_ascii=False))
+                    display_name = request.get('display_name')
+                    if display_name is not None and not isinstance(display_name, str):
+                        raise ValueError('Discord display name must be text.')
+                    names = {'display_name': display_name} if display_name is not None else {}
                     timings = {}
-                    answer, finish = turn(message, sender_id=sender_id, timings=timings, message_id=message_id, generation=generation)
+                    answer, finish = turn(message, sender_id=sender_id, timings=timings, message_id=message_id, generation=generation, **names)
                     if finish != 'resetmemory' and generation != current_generation(self.server.server_address):
                         answer, finish = 'Message discarded because memory was reset. Please send it again.', 'stop'
                     log(f'[message {message_id}] Discord answer: ' + json.dumps(answer, ensure_ascii=False))
@@ -70,11 +85,11 @@ class LocalConnection:
         self.path.unlink(missing_ok=True)
 
 
-async def request(address, message, sender_id, *, message_id=None, generation=None):
+async def request(address, message, sender_id, *, message_id=None, generation=None, display_name=None):
     """No generation timeout: a 32K thinking response can legitimately take minutes."""
     reader, writer = await asyncio.open_unix_connection(str(address), limit=4 * MAX_REQUEST)
     try:
-        payload = (json.dumps({'message': message, 'sender_id': str(sender_id), 'message_id': message_id, 'generation': current_generation(address) if generation is None else generation}) + '\n').encode()
+        payload = (json.dumps({'message': message, 'sender_id': str(sender_id), 'display_name': display_name, 'message_id': message_id, 'generation': current_generation(address) if generation is None else generation}) + '\n').encode()
         if len(payload) > MAX_REQUEST:
             raise ValueError('Message is too large for the local connection.')
         writer.write(payload)

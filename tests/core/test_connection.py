@@ -23,6 +23,16 @@ from style import COLORS
 
 
 class ConnectionTests(unittest.TestCase):
+    def test_blocked_request_never_logs_content_or_reaches_queue(self):
+        with tempfile.TemporaryDirectory() as directory:
+            address = Path(directory) / 'chat.sock'
+            logs = []
+            with connection.LocalConnection(address, self.fail, logs.append, admits=lambda user: user == '123'):
+                for sender in ('456', '0123'):
+                    response = asyncio.run(connection.request(address, 'hidden input', sender))
+                    self.assertEqual(response['finish'], 'blocked')
+            self.assertFalse(logs)
+
     def test_separate_histories_clear_and_detach(self):
         class API:
             closing = threading.Event()

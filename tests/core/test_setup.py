@@ -97,9 +97,10 @@ class LauncherTests(unittest.TestCase):
         scripts.mkdir(parents=True)
         for name in ['chat.sh', 'view-log.sh']:
             shutil.copy2(ROOT / 'scripts/native-linux' / name, scripts / name)
+        shutil.copytree(ROOT / 'prompts', self.root / 'prompts')
         source = self.root / 'src/marionette'
         source.mkdir(parents=True)
-        for name in ['memory_reset.py', 'reset_boundary.py', 'data_migration.py', 'storage.py', 'retention.py', 'ram_logs.py', 'soul.py', 'contact_notes.py', 'coordination.py', 'commands.py', 'inference.py', 'context.py', 'conversation.py', 'terminal.py', 'diagnostics.py', 'permissions.py', 'contacts.py', 'session.py', 'log_router.py', 'connection.py', 'style.py', 'log_view.py']:
+        for name in ['discord_access.py', 'discord_control.py', 'memory_reset.py', 'reset_boundary.py', 'data_migration.py', 'storage.py', 'operator_status.py', 'log_tool.py', 'log_query.py', 'setup_datasheet.py', 'log_metadata.py', 'retention.py', 'ram_logs.py', 'soul.py', 'contact_notes.py', 'coordination.py', 'commands.py', 'inference.py', 'context.py', 'conversation.py', 'terminal.py', 'diagnostics.py', 'permissions.py', 'contacts.py', 'session.py', 'log_router.py', 'connection.py', 'style.py', 'log_view.py']:
             shutil.copy2(ROOT / 'src/marionette' / name, source / name)
         manifest = {'runtime': {'directory': 'Inference Engines/Language Models/llama.cpp', 'version': 'test', 'executable': 'bin/completion'}, 'model': {'directory': 'Language/test', 'filename': 'test.gguf'}}
         (scripts / 'downloads.json').write_text(json.dumps(manifest))
@@ -115,6 +116,8 @@ class LauncherTests(unittest.TestCase):
         model = self.model
         model.parent.mkdir(parents=True)
         model.write_bytes(b'synthetic')
+        (self.root / 'docs').mkdir(parents=True)
+        shutil.copy2(ROOT / 'docs/setup-datasheet.md', self.root / 'docs/setup-datasheet.md')
         (self.root / 'data').mkdir()
         tools = self.root / 'tools'
         tools.mkdir()
@@ -127,6 +130,68 @@ class LauncherTests(unittest.TestCase):
 
     def run_chat(self, *args):
         return subprocess.run(['bash', str(self.launcher), *args], input='1\nhello\n/exit\n', text=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE, env=self.env, cwd='/tmp', timeout=20)
+
+    def test_application_startup_failures_never_report_ready(self):
+        sheet = self.root/'docs/setup-datasheet.md'
+        for component in ('profiles', 'soul', 'connection'):
+            with self.subTest(component=component):
+                if component == 'profiles':
+                    broken = self.root/'data/contacts/profiles.json'
+                elif component == 'soul':
+                    broken = self.root/'data/soul/profile.json'
+                else:
+                    broken = self.root/'data/session/chat.sock'
+                broken.parent.mkdir(parents=True,exist_ok=True)
+                if component == 'connection':
+                    broken.mkdir()
+                else:
+                    broken.write_text('{}')
+                try:
+                    result = self.run_chat()
+                    self.assertNotEqual(result.returncode,0)
+                    self.assertIn('Startup status: **failed**',sheet.read_text())
+                    self.assertNotIn('Ready. Context limit:',result.stdout)
+                finally:
+                    if broken.is_dir(): broken.rmdir()
+                    else: broken.unlink()
+
+    def test_alternate_data_directory_reset(self):
+        data = self.root/'alternate data'
+        self.env['MARIONETTE_DATA_DIR'] = str(data)
+        self.env.pop('MARIONETTE_LOG_DIR', None)
+        result = subprocess.run(['bash',str(self.launcher)],
+            input='1\nold sentinel\n/resetmemory\nnew sentinel\n/exit\n', text=True,
+            capture_output=True, env=self.env, cwd='/tmp', timeout=25)
+        self.assertEqual(result.returncode,0,result.stderr)
+        self.assertIn('Memory reset. Soul, contact notes',result.stdout)
+        self.assertTrue((data/'contacts/profiles.json').exists())
+        self.assertFalse((self.root/'data/contacts').exists())
+        self.assertFalse((data/'session/log-session.json').exists())
+        with closing(open_read(data/'conversations/marionette.sqlite3')) as db:
+            self.assertEqual([r[0] for r in db.execute("SELECT content FROM messages WHERE kind='input'")],['new sentinel'])
+
+    def test_reasoning_visible_locally_and_saved(self):
+        self.runtime.write_text(self.runtime.read_text().replace(
+            "{'content': 'Synthetic reply.'}",
+            "{'reasoning_content': 'SEPARATE_THOUGHT', 'content': 'Synthetic reply.'}"))
+        result = self.run_chat()
+        self.assertEqual(result.returncode,0,result.stderr)
+        self.assertIn('SEPARATE_THOUGHT',result.stdout)
+        self.assertIn('Synthetic reply.',result.stdout)
+        with closing(open_read(self.logs/'marionette.sqlite3')) as db:
+            self.assertEqual(db.execute("SELECT content FROM messages WHERE kind='reasoning'").fetchone()[0],'SEPARATE_THOUGHT')
+
+    def test_owner_shutdown_uses_orderly_launcher_cleanup(self):
+        result = subprocess.run(['bash', str(self.launcher)],
+            input='1\nhello before shutdown\n/shutdown\n', text=True,
+            stdout=subprocess.PIPE, stderr=subprocess.PIPE, env=self.env, cwd='/tmp', timeout=25)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn('Shutting down Marionette', result.stdout)
+        with closing(open_read(self.logs / 'marionette.sqlite3')) as db:
+            self.assertIsNotNone(db.execute('SELECT ended_at FROM sessions').fetchone()[0])
+            self.assertIn('hello before shutdown', [r[0] for r in db.execute("SELECT content FROM messages WHERE kind='input'")])
+            self.assertGreater(db.execute("SELECT count(*) FROM events WHERE stream='diagnostic'").fetchone()[0], 0)
+            self.assertEqual(db.execute('PRAGMA integrity_check').fetchone()[0], 'ok')
 
     def test_live_reset_through_launcher_keeps_server_and_clears_previous_turn(self):
         self.logs = self.root / 'data/conversations'

@@ -1,6 +1,6 @@
 # Profiles and sender identity
 
-`terminal.py` owns the menu and keyboard prompts; `contacts.py` stores and resolves profiles without reading terminal input. At main-chat startup, choose a saved terminal profile or **Add new profile**. The initial profile is **Phat**. New names must be unique (ignoring case), printable, and 1–80 characters. A profile receives one random UUID when created; selecting it again never generates a new ID. Restart main chat to select a different terminal profile.
+`terminal.py` owns the menu and keyboard prompts; `contacts.py` stores and resolves profiles without reading terminal input. At main-chat startup, choose a saved terminal profile or **Add new terminal profile**. The initial profile is **Phat**. New names must be unique (ignoring case), printable, and 1–80 characters. A profile receives one random UUID when created; selecting it again never generates a new ID. Restart main chat to select a different terminal profile.
 
 ## Saved mapping
 
@@ -35,7 +35,7 @@ These fields are identity metadata, not contact notes. Separate [Markdown contac
 
 At startup, the configured `DISCORD_ALLOWED_USER_ID` from `data/discord/.env` is linked to the owner profile if not linked already. No bot token is copied into profiles. With no Discord configuration, terminal profiles still work offline. After adding Discord configuration, restart main chat before connecting Discord. A changed account or conflicting mapping stops startup with an error rather than silently transferring identity; review the saved mapping deliberately before relinking.
 
-Selecting another terminal profile never transfers your Discord account to it. Discord accepts human one-to-one DMs. New accounts receive separate identities automatically. Selecting a terminal name is identification, not authentication. Anyone able to use the local terminal can select that name.
+Selecting another terminal profile never transfers your Discord account to it. Discord accepts human one-to-one DMs. Admitted new Discord accounts receive separate identities with `terminal_enabled` set to false. The owner stays selectable. Legacy profiles without this flag are selectable if they have no Discord link or belong to the owner. Matching display names never link accounts. Selecting a terminal name is identification, not authentication. Anyone able to use the local terminal can select that name.
 
 ## What she receives
 

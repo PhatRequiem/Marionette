@@ -75,6 +75,7 @@ def reset_memory(conversation):
                 if path.is_dir(): shutil.rmtree(path)
                 else: path.unlink()
         conversation.api.tools = (conversation.soul.bind(conversation.api),)
+        conversation.bind_log_query()
         descriptor = root/'session/log-session.json'
         info = json.loads(descriptor.read_text())
         info['generation'] = generation

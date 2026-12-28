@@ -14,8 +14,8 @@ from unittest.mock import patch
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / 'src/marionette'))
 import retention
-from storage import Store, SCHEMA, backup, open_read, view_log
 from log_snapshot import database_snapshot
+from storage import Store, SCHEMA, backup, open_read, view_log
 
 
 class RetentionTests(unittest.TestCase):
@@ -109,11 +109,16 @@ class RetentionTests(unittest.TestCase):
         discord('Discord chunk failed.',error_type='HTTPException')
         discord('Discord turn failed; delivery may be partial; no automatic resend.',phase='delivery',error_type='HTTPException')
         self.assertEqual(len(self.errors()),1)
-        for i in range(18): self.event()
+        for i in range(19): self.event()
         discord('Discord turn failed; delivery may be partial; no automatic resend.',phase='delivery',error_type='HTTPException')
         self.assertEqual(len(self.errors()),1)
+        self.assertEqual((self.errors()[0]['state'],self.errors()[0]['remaining']),('collecting',20))
+        self.assertEqual(self.scalar('SELECT count(*) FROM failure_events'),22)
+        for i in range(19): self.event()
+        self.assertEqual((self.errors()[0]['state'],self.errors()[0]['remaining']),('collecting',1))
+        self.event()
         self.assertEqual(self.errors()[0]['state'],'complete')
-        self.assertEqual(self.scalar('SELECT count(*) FROM failure_events'),21)
+        self.assertEqual(self.scalar('SELECT count(*) FROM failure_events'),42)
         self.event(b'{"role":"user","content":"Discord turn failed"}\n','discord')
         self.assertEqual(len(self.errors()),1)
 
@@ -148,6 +153,13 @@ class RetentionTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             database_snapshot(self.path,self.session,identifier,'discord:9999')
 
+        rows = self.store.db.execute(
+            'SELECT event_type,raw FROM error_evidence WHERE session_id=? AND message_id=?',
+            (self.session,identifier)).fetchall()
+        self.assertTrue(any(row['event_type']=='prompt_budget' for row in rows))
+        self.assertTrue(any(row['event_type']=='message_failed' and b'retained synthetic failure' in row['raw'] for row in rows))
+        self.assertFalse(any(row['event_type']=='processing_start' for row in rows))
+
     def test_backup_and_sql_restore_include_error_windows(self):
         self.event(b'0.1 E runtime: saved failure\n')
         for i in range(20): self.event()
@@ -174,7 +186,7 @@ class RetentionTests(unittest.TestCase):
             self.assertEqual(migrated.db.execute('SELECT raw FROM events WHERE id=42').fetchone()[0],b'0.1 E runtime: legacy error\n')
             self.assertEqual(migrated.db.execute('SELECT first_event FROM failures').fetchone()[0],42)
             self.assertEqual(migrated.event('old','diagnostic',b'next\n'),43)
-            self.assertEqual(migrated.db.execute('PRAGMA user_version').fetchone()[0],4)
+            self.assertEqual(migrated.db.execute('PRAGMA user_version').fetchone()[0],5)
 
     def test_crash_commits_partial_window_and_recovery_can_finish_it(self):
         code = """import os,sys
@@ -205,7 +217,7 @@ os._exit(0)
             self.assertEqual(db.execute('SELECT raw FROM events').fetchone()[0],b'legacy')
             self.assertIsNone(db.execute("SELECT name FROM sqlite_master WHERE name='failures'").fetchone())
         with closing(Store(legacy)) as recovered:
-            self.assertEqual(recovered.db.execute('PRAGMA user_version').fetchone()[0],4)
+            self.assertEqual(recovered.db.execute('PRAGMA user_version').fetchone()[0],5)
 
     def test_concurrent_writers_rotate_without_reusing_event_ids(self):
         errors=[]

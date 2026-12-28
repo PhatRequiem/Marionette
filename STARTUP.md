@@ -13,22 +13,23 @@ cd /home/phatkitty/Projects/Marionette
 ./scripts/native-linux/chat.sh
 ```
 
-This starts her and opens two log windows: **Connections and requests** and **Model processing**. Choose **Phat** (or **Add new profile**) when prompted, then wait for **Ready** and the `>` prompt. ContactProfiles persist between launches; see [identities](docs/contacts.md). You can now chat in this terminal.
+This starts her and opens two log windows: **Connections and requests** and **Model processing**. Choose the owner (initially **Phat**) or **Add new terminal profile** when prompted, then wait for **Ready** and the `>` prompt. Contact profiles persist between launches; see [identities](docs/contacts.md). You can now chat in this terminal.
 
 ## 2. Connect Discord — optional
 
-Skip this step if you only want terminal chat. After she is ready, open another terminal and run:
+As the terminal owner, check `/ddm` before connecting. General DMs default to **on**. Use `/ddm off` to restrict access to the owner and explicitly allowed users. See [DM rules](docs/discord.md).
 
-```bash
-cd /home/phatkitty/Projects/Marionette
-./scripts/native-linux/discord.sh
-```
+Type `/startdiscord` and wait for **Discord ready**. Watch **Connections and requests** for background activity. Alternatively, run `./scripts/native-linux/discord.sh` in another terminal. Discord receives final answers only. Reasoning stays local and each sender has a separate history.
 
-Wait for **Discord ready**, then DM her. This terminal shows the Discord logs. Only her final answers go to Discord; reasoning stays local. Each Discord DM has its own conversation, separate from typed terminal messages. The main terminal still displays all messages, reasoning, and answers.
+## Commands
+
+- Use `/help` for the available commands, `/context` for context usage and `/clear` to clear this conversation’s active history.
+- Owners can use `/status`, `/connections`, `/ddm`, `/cancel`, `/shutdown` and `/resetmemory` in terminal or Discord.
+- The terminal owner can also use `/startdiscord`, `/stopdiscord` and `/refreshsetup` to update the [setup datasheet](docs/setup-datasheet.md).
 
 ## Stop or start fresh
 
-- **Disconnect Discord only:** press Ctrl+C in its terminal. Main chat stays running.
+- **Disconnect Discord only:** use `/stopdiscord` or press Ctrl+C in the foreground Discord terminal. Main chat stays running.
 - **Stop her:** type `/exit` in main chat, or press Ctrl+C. This also disconnects Discord. Press Enter in each diagnostic log window afterward to close it.
 - **Reset all memory (owner only):** type `/resetmemory` in terminal or Discord. Clears all chat histories, soul, contact notes, and local logs while preserving both IDs and your owner/account mapping. The model stays loaded. See [reset details](docs/reset-memory.md).
 - **Clear the conversation:** type `/clear` in that conversation. Each person can clear their own DM; terminal `/clear` affects only terminal history. Saved SQLite records remain. Every new main-chat launch also starts fresh model history; contact notes persist.

@@ -32,6 +32,25 @@ class RamLogTests(unittest.TestCase):
         self.addCleanup(buffer.close)
         return buffer
 
+    def test_connections_view_merges_discord_without_skipping_reserved_ram_ids(self):
+        buffer=self.buffer()
+        with closing(LiveView(buffer,self.path)):
+            first=buffer.append(b'first diagnostic\n','server')
+            discord=self.disk.event(self.session,'discord',b'2026-11-13T00:00:00 Discord ready. {}\n')
+            second=buffer.append(b'second diagnostic\n','server')
+            self.assertLess(second,discord)
+            self.disk.event(self.session,'discord',b'{"role":"user","content":"transcript only"}\n')
+            output=io.BytesIO()
+            view_log(self.path,self.session,'server',output)
+            live=output.getvalue()
+            for text in (b'first diagnostic',b'second diagnostic',b'Discord ready.'):
+                self.assertEqual(live.count(text),1)
+            self.assertNotIn(b'transcript only',live)
+        buffer.save()
+        output=io.BytesIO()
+        view_log(self.path,self.session,'server',output)
+        self.assertEqual(live,output.getvalue())
+
     def test_default_policy_is_500mb_ram_in_20mb_batches(self):
         buffer=self.buffer()
         policy=buffer.memory.db.execute('SELECT * FROM retention_state').fetchone()
@@ -73,6 +92,30 @@ class RamLogTests(unittest.TestCase):
         with closing(open_read(target)) as restored:
             self.assertEqual(restored.execute('SELECT count(*) FROM failures').fetchone()[0],20)
             self.assertEqual(restored.execute('PRAGMA integrity_check').fetchone()[0],'ok')
+
+    def test_grouped_error_renews_context_in_ram_and_shutdown_save(self):
+        for following in (0, 19, 20):
+            with self.subTest(following=following):
+                self.session = self.disk.start()
+                buffer = self.buffer(part_bytes=100,budget_bytes=300)
+                before = [buffer.append(b'before error\n','both') for _ in range(20)]
+                prefix = b'Client: [message discord:1234] '
+                first = buffer.append(prefix+b'[request 01] [tool 01] Tool Call failed: RuntimeError: synthetic\n','both')
+                for _ in range(19): buffer.append(b'between errors\n','both')
+                last = buffer.append(prefix+b'Message failed: RuntimeError: synthetic\n','both')
+                failure = buffer.memory.db.execute('SELECT * FROM failures').fetchone()
+                self.assertEqual((failure['state'],failure['remaining']),('collecting',20))
+                self.assertEqual(buffer.memory.db.execute('SELECT count(*) FROM failures').fetchone()[0],1)
+                after = [buffer.append(b'after final error\n','both') for _ in range(following)]
+                for table in ('events','error_evidence','failures'):
+                    self.assertEqual(self.disk.db.execute(f'SELECT count(*) FROM {table} WHERE session_id=?',(self.session,)).fetchone()[0],0)
+                expected = [tuple(r) for r in buffer.memory.db.execute('SELECT event_id,raw FROM error_evidence ORDER BY event_id')]
+                self.assertTrue(set(before+[first,last]+after).issubset({r[0] for r in expected}))
+                buffer.save()
+                saved = self.disk.db.execute('SELECT * FROM failures WHERE session_id=?',(self.session,)).fetchone()
+                self.assertEqual(saved['remaining'],20-following)
+                self.assertEqual(saved['state'],'complete' if following==20 else 'incomplete')
+                self.assertEqual([tuple(r) for r in self.disk.db.execute('SELECT event_id,raw FROM error_evidence WHERE session_id=? ORDER BY event_id',(self.session,))],expected)
 
     def test_shutdown_merges_latest_twenty_with_previously_saved_errors(self):
         first=self.buffer()

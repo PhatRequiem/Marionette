@@ -13,6 +13,7 @@ import threading
 import time
 
 import diagnostics
+import setup_datasheet
 import terminal
 from connection import LocalConnection
 from conversation import Conversation
@@ -35,7 +36,7 @@ def observe(line, facts):
             facts[key] = match.group(1).strip()
 
 
-def chat(api, capacity, store=None, session_id=None):
+def chat(api, capacity, store=None, session_id=None, *, on_startup=None):
     data = Path(os.environ.get('MARIONETTE_DATA_DIR', Path(__file__).resolve().parents[2] / 'data'))
     migrate_personal_paths(data)
     profiles = ContactProfiles(data / 'contacts/profiles.json')
@@ -50,28 +51,68 @@ def chat(api, capacity, store=None, session_id=None):
     api.prepare([])
     conversation = Conversation(api, capacity, profiles, selected, ContactNotes(data / 'contact_notes'),
                                 store, session_id, soul=soul)
+    from discord_access import DiscordAccess
+    conversation.discord_access = DiscordAccess(data)
+    conversation.bind_log_query()
     diagnostics.log(f'Context policy: capacity={capacity}, reply_budget={conversation.reserve}, '
-        f'next_message_allowance={min(2048, capacity // 8)}; no setup report.')
-    terminal.show_ready(capacity, conversation.reserve)
+        f'next_message_allowance={min(2048, capacity // 8)}; setup facts available through query_logs.')
     address = os.environ.get('MARIONETTE_SESSION_SOCKET')
     if address:
-        connection = LocalConnection(address, conversation.submit_discord, diagnostics.log)
+        def operator_status():
+            from datetime import datetime, timezone
+            import json
+            health = 'unknown'
+            try:
+                with api.opener.open(api.address + '/health', timeout=2) as response:
+                    health = 'online' if json.loads(response.read(4096)).get('status') == 'ok' else 'unhealthy'
+            except (OSError, ValueError):
+                pass
+            return {'model_server': health, 'discord': 'unknown',
+                    'tools': sorted(tool.name for tool in api.tools),
+                    'processing': 'busy' if conversation.lock.locked() else 'idle',
+                    'cache_preparation': bool(api.worker and api.worker.is_alive()),
+                    'observed_at': datetime.now(timezone.utc).isoformat()}
+        connection = LocalConnection(address, conversation.submit_discord, diagnostics.log, status=operator_status, admits=conversation.admits_discord, setup_changed=lambda: getattr(conversation, 'setup_signal', lambda: None)())
     else:
         connection = nullcontext()
+    from discord_control import DiscordControl
+    database = store.db.execute('PRAGMA database_list').fetchone()[2] if store is not None else None
+    conversation.discord_control = DiscordControl(data, address, database, session_id)
     try:
         with connection:
+            if on_startup is not None:
+                on_startup(conversation, bool(address))
+                if getattr(conversation, 'setup_controller', None):
+                    conversation.discord_control.on_setup_change = conversation.setup_controller.signal
+            terminal.show_ready(capacity, conversation.reserve)
             terminal.run(conversation, external=bool(address))
     finally:
         api.closing.set()
+        conversation.discord_control.close()
 
 
 def run(command):
     facts = {}
+    setup_facts = {}
+    setup_details = {}
+    datasheet = Path(os.environ.get('MARIONETTE_SETUP_DATASHEET_PATH',
+        Path(__file__).resolve().parents[2] / 'docs/setup-datasheet.md'))
+    def refresh(status, capacity=None):
+        try:
+            setup_datasheet.update(datasheet, status, setup_facts, capacity=capacity, details=setup_details)
+        except (OSError, ValueError, sqlite3.Error) as error:
+            diagnostics.log(f'Setup datasheet update failed ({type(error).__name__}); report may be stale.')
+    refresh('starting')
+    startup_verified = False
     api = None
     ready = threading.Event()
     # Own the server's lifetime; terminal Ctrl+C is handled by this client.
-    child = subprocess.Popen(command, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
-                             stderr=subprocess.STDOUT, start_new_session=True)
+    try:
+        child = subprocess.Popen(command, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
+                                 stderr=subprocess.STDOUT, start_new_session=True)
+    except BaseException:
+        refresh('failed')
+        raise
 
     def read_diagnostics():
         for raw in child.stdout:
@@ -79,6 +120,7 @@ def run(command):
             line = raw.decode('utf-8', errors='replace').rstrip('\r\n')
             if not ready.is_set():
                 observe(line, facts)
+                setup_datasheet.observe(line, setup_facts)
                 if 'update_slots: all slots are idle' in line:
                     ready.set()
 
@@ -101,18 +143,34 @@ def run(command):
         if not address:
             raise RuntimeError('No loopback server address was reported.')
         api = API(address)
-        api.json('/health')
-        props = api.json('/props')
-        api.model_id = props.get('model_alias') or Path(props.get('model_path') or 'local').name
-        capacity = int(props['default_generation_settings']['n_ctx'])
+        if api.json('/health').get('status') != 'ok':
+            raise RuntimeError('Server health check did not report ok.')
+        properties = api.json('/props')
+        api.model_id = properties.get('model_alias') or Path(properties.get('model_path') or 'local').name
+        capacity = int(properties['default_generation_settings']['n_ctx'])
+        setup_details.update(setup_datasheet.configuration(command, properties,
+            os.environ.get('MARIONETTE_RUNTIME_VERSION_OBSERVATION', '')))
         observed = facts.get('context_tokens')
         if str(capacity) != observed:
             raise RuntimeError(f'Context observations disagree: diagnostics={observed}, server={capacity}.')
+        setup_details['Application'] = ('Starting', 'Waiting for profile selection')
+        refresh('starting', capacity)
         database = os.environ.get('MARIONETTE_LOG_DB')
         with closing(Store(database)) if database else nullcontext() as store:
-            chat(api, capacity, store, os.environ.get('MARIONETTE_LOG_SESSION'))
+            def capture_application(conversation, bridge_bound):
+                nonlocal startup_verified
+                controller = setup_datasheet.SetupRefresh(datasheet, setup_facts, setup_details,
+                    conversation, bridge_bound, command)
+                conversation.setup_controller = controller
+                conversation.setup_refresh = controller.refresh
+                conversation.setup_signal = controller.signal
+                controller.refresh(reason='startup')
+                startup_verified = True
+            chat(api, capacity, store, os.environ.get('MARIONETTE_LOG_SESSION'), on_startup=capture_application)
         return 0
     finally:
+        if not startup_verified:
+            refresh('failed')
         if api is not None:
             api.closing.set()
         if child.poll() is None:

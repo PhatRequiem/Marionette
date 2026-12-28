@@ -3,7 +3,7 @@
 **Policy:** routine diagnostics live in the **existing recorder process's RAM**,
 with a **500 MB raw-event rolling budget in 20 MB batches**. No new helper or
 watchdog process is added. Conversations remain durable in SQLite. The model
-snapshot tool remains disconnected.
+snapshot tool remains disconnected. [Bounded diagnostic queries](log-queries.md) read live and retained evidence separately.
 
 MB means decimal bytes: 500,000,000 and 20,000,000. `ram_logs.py` owns the live
 buffer and shutdown save; `retention.py` supplies batch/error-window rules.
@@ -61,7 +61,7 @@ unsaved diagnostics become available to it after shutdown saving.
 The RAM buffer retains the latest **20 recognized diagnostic failures**, with
 up to **20 diagnostic events before and 20 after** each, independently of batch
 rollover. Related parent/request/tool failures are grouped when their explicit
-IDs establish the relationship. Separate executions and untagged runtime errors
+IDs establish the relationship. Each related failure restarts the 20-event follow-up window. Separate executions and untagged runtime errors
 remain separate; words such as “failed” inside conversation prose do not trigger
 an error record. See `retention.failure_identity` for recognized event types.
 
