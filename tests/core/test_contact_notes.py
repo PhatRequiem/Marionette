@@ -161,6 +161,11 @@ class CharacterTests(unittest.TestCase):
         with patch('inference.OpenAI', return_value=sdk), patch('diagnostics.log'), patch('conversation.Preparation'):
             self.assertEqual(convo.turn('I enjoy antique maps.'), ('Saved.', 'stop'))
         tool = next(t['function'] for t in sent[0]['tools'] if t['function']['name'] == 'update_contact_notes')
+        self.assertIn('exclusively in your soul', tool['description'])
+        self.assertIn('Never use contact notes as a fallback', tool['description'])
+        self.assertIn('skip the call even when phrased differently', tool['description'])
+        self.assertIn('patch the existing entry', tool['description'])
+        self.assertIn('State each point once', tool['description'])
         self.assertIn('{"action":"add","content":"<new note>"}', tool['description'])
         self.assertIn('Omit old_text entirely for add', tool['description'])
         self.assertFalse(json.loads(sent[1]['messages'][-1]['content'])['success'])
