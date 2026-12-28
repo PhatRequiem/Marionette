@@ -307,6 +307,20 @@ def backup(path, destination):
         raise
 
 
+def export_literal(value):
+    """Lossless quote() for the export connection used by sqlite3.iterdump()."""
+    if value is None:
+        return 'NULL'
+    if isinstance(value, bytes):
+        return f"X'{value.hex()}'"
+    if isinstance(value, str):
+        # SQLite's quote() stops at NUL. Text readers may also normalize CRLF.
+        if '\0' in value or '\r' in value:
+            return f"CAST(X'{value.encode('utf-8').hex()}' AS TEXT)"
+        return "'" + value.replace("'", "''") + "'"
+    return str(value)  # SQLite numeric values
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('database')
@@ -372,6 +386,7 @@ def main():
             else:
                 # A read transaction gives the dump a consistent multi-table snapshot.
                 db.execute('BEGIN')
+                db.create_function('quote', 1, export_literal)
                 for statement in db.iterdump():
                     print(statement)
                 print(f"PRAGMA user_version={db.execute('PRAGMA user_version').fetchone()[0]};")

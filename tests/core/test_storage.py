@@ -77,6 +77,9 @@ class StorageTests(unittest.TestCase):
 
     def test_backup_restore_and_sql_export_restore(self):
         self.seed()
+        for content in ("before\x00after 'quoted' 🌷\x00", "line\r\nnext", "'quoted'"):
+            self.store.message(self.session, 'discord:1234', 'discord:42', None,
+                               'discord', '42', 'assistant', 'answer', content, 'stop')
         target = Path(self.temp.name) / 'backup.sqlite3'
         backup(self.path, target)  # source remains open with WAL
         with closing(open_read(target)) as restored:

@@ -64,6 +64,11 @@ umask 077
 
 The SQL dump uses one read transaction for a consistent snapshot. It can be imported into an empty SQLite database with Python's `sqlite3.Connection.executescript`. Treat an SQL dump as executable database instructions: import only trusted exports. UUIDs and timestamps are preserved. JSON identity records and Markdown characters must be backed up separately when preserving a complete personal-data state.
 
+The SQL exporter writes text containing embedded NUL or carriage returns as
+UTF-8 hex literals cast back to text. This preserves the suffix after a NUL and
+original line endings across text-mode imports. Use an empty UTF-8 SQLite database
+for restoration (SQLite's default).
+
 ## Backup and restore
 
 Stop main chat and Discord for a complete session boundary. Use a new destination; this command refuses to overwrite an existing file:
