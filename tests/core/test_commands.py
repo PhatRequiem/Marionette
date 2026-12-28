@@ -122,7 +122,7 @@ class CommandTests(unittest.TestCase):
             self.assertIsNone(conversation.pending)
             api.reply.assert_not_called()
             api.count.assert_not_called()
-        commands = ('help', 'ddm [on|off]', 'clear', 'resetmemory', 'shutdown', 'startdiscord',
+        commands = ('help', 'ddm [on|off]', 'clear', 'resetmemory', 'resetskills', 'resetall', 'shutdown', 'startdiscord',
                     'stopdiscord', 'refreshsetup', 'exit', 'status', 'connections', 'context', 'cancel',
                     'ddm allow <user>', 'ddm block <user>')
         self.assertEqual(len(HELP_TEXT.splitlines()), len(commands) + 1)

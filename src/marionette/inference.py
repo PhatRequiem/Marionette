@@ -81,6 +81,9 @@ class API:
         parts = []
         if any(tool.name == 'query_logs' for tool in self.tools):
             parts.append(self.feature_prompt('log-queries.md'))
+        catalog = next((tool for tool in self.tools if tool.name == 'list_skills'), None)
+        if catalog is not None:
+            parts.extend((self.feature_prompt('skills.md'), catalog.library.index))
         if self.system_prompt:
             parts.append(self.system_prompt)
         if parts:

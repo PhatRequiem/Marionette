@@ -68,7 +68,7 @@ def select_profile(profiles):
 def show_ready(capacity, reserve):
     print(paint('Ready.', 'meta', enabled()) + paint(' Context limit: ', 'data', enabled()) + paint(str(capacity), 'tokens', enabled())
           + paint('; reasoning + answer allowance: ', 'data', enabled()) + paint(str(reserve), 'tokens', enabled())
-          + ' tokens. /clear starts fresh; /resetmemory wipes memory (owner); /shutdown stops her (owner); /exit quits.')
+          + ' tokens. /clear starts fresh; /help lists reset options; /shutdown stops her (owner); /exit quits.')
 
 
 def display_discord(conversation, inputs=None):
@@ -98,7 +98,7 @@ def display_discord(conversation, inputs=None):
     try:
         with (inputs or CancelInput()).watch(conversation):
             answer, finish = conversation.turn(message, on_delta=ReplyDisplay(), source='discord', sender_id=str(sender_id), message_id=message_id, display_name=getattr(future, 'discord_display_name', None))
-        if recognize(message, 'discord') in ('clear', 'resetmemory', 'shutdown', 'help', 'ddm', 'status', 'connections', 'context', 'cancel'):
+        if recognize(message, 'discord') in ('clear', 'resetmemory', 'resetskills', 'resetall', 'shutdown', 'help', 'ddm', 'status', 'connections', 'context', 'cancel'):
             color('meta')
             print(answer)
         if finish == 'cancelled':
@@ -159,7 +159,7 @@ def run(conversation, *, external=False):
         if command == 'exit':
             return
         print()
-        if command in ('clear', 'resetmemory', 'shutdown', 'startdiscord', 'stopdiscord', 'refreshsetup', 'ddm', 'status', 'connections', 'context', 'cancel'):
+        if command in ('clear', 'resetmemory', 'resetskills', 'resetall', 'shutdown', 'startdiscord', 'stopdiscord', 'refreshsetup', 'ddm', 'status', 'connections', 'context', 'cancel'):
             try:
                 answer, finish = conversation.turn(message)
             except (ValueError, RuntimeError, OSError) as error:

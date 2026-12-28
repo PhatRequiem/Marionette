@@ -32,8 +32,12 @@ def preflight(conversation):
     return root, database
 
 
-def reset_memory(conversation):
+def reset_memory(conversation, *, include_skills=False):
     root, database = preflight(conversation)
+    if include_skills:
+        if conversation.skills is None or conversation.skills.root != root/'skills':
+            raise ValueError('Combined reset requires the active private skills directory.')
+        conversation.skills.check_reset()
     owner_id = conversation.profiles.data['owner_uuid']
     owner = copy.deepcopy(next(p for p in conversation.profiles.profiles if p['uuid'] == owner_id))
     owner.update(name='Phat', preferred_name=None, timezone=None, created_at=now(), updated_at=now())
@@ -53,6 +57,8 @@ def reset_memory(conversation):
         conversation.soul.write({'schema_version':2, 'uuid':soul_id,
             'revisions':[conversation.soul.revision('', 'memory reset', '')]})
         conversation.store.reset_memory(conversation.session_id, generation)
+        if include_skills:
+            conversation.skills.reset()
         conversation.histories.clear()
         for pads in conversation.scratchpads.values():
             pads.clear()
@@ -79,6 +85,7 @@ def reset_memory(conversation):
                 else: path.unlink()
         conversation.api.tools = (conversation.soul.bind(conversation.api),)
         conversation.bind_scratchpads(owner_id)
+        conversation.bind_skills(conversation.profiles.resolve('terminal', owner_id))
         conversation.bind_log_query()
         descriptor = root/'session/log-session.json'
         info = json.loads(descriptor.read_text())
@@ -100,7 +107,9 @@ def reset_memory(conversation):
             time.sleep(.025)
         conversation.api.prepare([])
         conversation.resetting = False
-        return 'Memory reset. Soul, contact notes, and all chat histories cleared. Your owner profile and both permanent IDs were preserved.'
+        skills = ('Original skills restored. Personal skills and revisions removed.' if include_skills
+                  else 'Skills retained, including any personal details in them.')
+        return 'Memory reset. Soul, contact notes, and all chat histories cleared. Your owner profile and both permanent IDs were preserved. ' + skills
     except BaseException:
         # Do not resume generation with a partially reset state.
         conversation.resetting = True

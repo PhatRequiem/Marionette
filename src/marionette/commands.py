@@ -12,7 +12,9 @@ HELP_TEXT = """Available commands:
 /context — Show this conversation’s retained context usage and remaining budget.
 /cancel — Stop current generation without clearing history or shutting down. (owner only)
 /clear — Clear this conversation's active context; keep saved records and notes.
-/resetmemory — Reset personal memory, conversations and logs; keep permanent IDs and owner mapping. Model stays loaded. (owner only)
+/resetmemory — Clear memory, chats and logs. Skills and any personal details in them remain. (owner only)
+/resetskills — Remove learned skills, overrides and revisions. Keep memory, chats and logs. (owner only)
+/resetall — Reset memory and skills. Keep permanent IDs, owner mapping and original skills. (owner only)
 /shutdown — Shut down Marionette and disconnect Discord; keep saved memory. (owner only)
 /startdiscord — Start the Discord connection in the background. (owner, terminal only)
 /stopdiscord — Disconnect Discord; keep main chat running. (owner, terminal only)
@@ -49,8 +51,8 @@ def recognize(message, source):
         return 'help'
     if command == '/shutdown':
         return 'shutdown'
-    if command == '/resetmemory':
-        return 'resetmemory'
+    if command in ('/resetmemory', '/resetskills', '/resetall'):
+        return command[1:]
     if command == '/clear':
         return 'clear'
     if source == 'terminal':

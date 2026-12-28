@@ -1,10 +1,18 @@
 # Reset memory from chat
 
-Send **`/resetmemory`** in the main terminal or a one-to-one Discord DM. Only the saved owner contact may run it. Discord authorization resolves the sending account against the saved owner mapping; typing an owner name in a message does not grant access. The local terminal profile selector remains identification, not a secure login.
+| Owner command | Cleared | Preserved |
+|---|---|---|
+| `/resetmemory` | Personal memory, chats, scratchpads and logs | All skills and revisions, including any private details in them |
+| `/resetskills` | Private learned skills, overrides and revisions | All memory, including active chats, scratchpads and logs that may mention those skills |
+| `/resetall` | Both sets of local state | Original skills, permanent IDs, owner mapping and configuration |
+
+All three commands take effect without confirmation. The [foundational skills](skills.md) always remain. Skill-only reset waits for the current turn, checks the private skills directory for symbolic links and removes that directory. It does not advance the memory generation. Combined reset checks both locations before beginning and uses the same recorder boundary as memory reset. External copies remain outside these commands.
+
+Send the chosen command in the main terminal or a one-to-one Discord DM. Only the saved owner contact may run it. Discord authorization resolves the sending account against the saved owner mapping; typing an owner name in a message does not grant access. The local terminal profile selector remains identification, not a secure login.
 
 This is an application command, processed before model inference. It does not depend on the model agreeing to erase memory. `/clear` still clears only the originating conversation history and preserves saved memory and logs. There is no confirmation prompt for `/resetmemory`. Non-owners receive: “Access Denied”
 
-## What it resets
+## What /resetmemory and /resetall clear
 
 - All terminal and Discord model histories, all [contact scratchpads](scratchpads.md), pending preparation, soul name and personal description, and previous soul revisions.
 - All contact notes and all contacts except Phat. Phat retains the same contact UUID, name, linked Discord accounts, and owner status; other personal fields are cleared.
@@ -13,7 +21,7 @@ This is an application command, processed before model inference. It does not de
 
 The soul UUID is preserved. Configuration, credentials, model weights, installed environments, and documentation are preserved. Discord-hosted messages and external backups are not deleted. Existing terminal scrollback is not erased. This is a logical reset, not secure erasure of SQLite free pages, WAL bytes, or GPU/RAM allocations.
 
-## Live behavior and safety
+## Live memory reset behavior and safety
 
 The main turn lock waits for pending preparation and serializes the reset with generation. New messages from the old reset generation are discarded rather than replayed into fresh memory. Discord remains connected and the model process remains loaded. Transport duplicate-message watermarks remain active so replayed Discord events do not restore old conversations. The application prepares an empty conversation prefix; no old messages are submitted to the next generation.
 

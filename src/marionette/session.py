@@ -51,6 +51,9 @@ def chat(api, capacity, store=None, session_id=None, *, on_startup=None):
     api.prepare([])
     conversation = Conversation(api, capacity, profiles, selected, ContactNotes(data / 'contact_notes'),
                                 store, session_id, soul=soul)
+    from skills import SkillLibrary
+    conversation.skills = SkillLibrary(data)
+    conversation.bind_skills(profiles.resolve('terminal', selected['uuid']))
     from discord_access import DiscordAccess
     conversation.discord_access = DiscordAccess(data)
     conversation.bind_scratchpads(selected['uuid'])

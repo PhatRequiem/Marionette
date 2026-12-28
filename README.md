@@ -6,7 +6,7 @@ Local terminal chat with HauhauCS Qwen3.5-9B Uncensored Aggressive using a small
 
 Follow [STARTUP.md](STARTUP.md) to launch her in the terminal and optionally connect Discord. It lists the steps in order and explains how to stop each part.
 
-For quick experiments, the owner can send [`/resetmemory`](docs/reset-memory.md) from terminal or Discord to reset personal memory and all chat histories without reloading the model.
+Marionette has [15 foundational skills](docs/skills.md). She can create and revise private procedures in owner conversations. Owner-only [reset commands](docs/reset-memory.md) work in terminal and Discord without reloading the model. `/resetmemory` keeps skills, `/resetskills` keeps memory, and `/resetall` clears both while retaining the originals.
 
 For a new installation, see [local setup](docs/setup.md). Setup downloads and verifies the pinned runtime and model; subsequent terminal chat runs are offline.
 
@@ -37,6 +37,7 @@ Start with these files, in order:
 | [context.py](src/marionette/context.py) | Exact history fitting and between-turn rollover preparation |
 | [inference.py](src/marionette/inference.py) | Local HTTP, exact budgets, cache preparation, and Qwen-Agent response adapter |
 | [coordination.py](src/marionette/coordination.py) | Qwen-Agent tool loop with explicit tool registration |
+| [skills.py](src/marionette/skills.py) and [skill_tools.py](src/marionette/skill_tools.py) | Foundational procedures, private revisions and sender-scoped skill tools |
 | [contact_notes.py](src/marionette/contact_notes.py) | Bounded Markdown contact notes and current-contact add/patch/remove tool |
 | [soul.py](src/marionette/soul.py) | Permanent self UUID, revisioned soul, and self-editing tool |
 | [memory_reset.py](src/marionette/memory_reset.py) and [reset_boundary.py](src/marionette/reset_boundary.py) | Owner-only live memory reset and recorder boundaries |
@@ -79,6 +80,9 @@ Start with these files, in order:
 - `data/conversations/`: SQLite conversation/event database, optional private exports and backups; ignored by Git.
 - `data/contacts/`: private, portable JSON profile registry; ignored by Git.
 - `data/contact_notes/`: private Markdown contact notes, one file per contact UUID; ignored by Git.
+- `skills/foundational/` — original Markdown procedures shipped with the checkout.
+- `prompts/` — application guidance for skill and diagnostic tools.
+- `data/skills/` — private learned procedures, overrides and revisions, ignored by Git.
 - `data/soul/`: private self identity and soul revision history; ignored by Git.
 - `data/session/`: private socket and current logging-session descriptor; ignored by Git.
 - `data/discord/`: private bot credentials and connection/setup locks; ignored by Git.

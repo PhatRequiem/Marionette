@@ -17,6 +17,7 @@ class Conversation:
         self.profiles, self.terminal_profile = profiles, terminal_profile
         self.contact_notes = contact_notes
         self.soul = soul
+        self.skills = None
         self.store, self.session_id = store, session_id
         self.api, self.capacity = api, capacity
         self.api.capacity = capacity
@@ -37,6 +38,11 @@ class Conversation:
         self.started_at = time.monotonic()
         self.generating = False
         self.generation_lock = threading.Lock()
+
+    def bind_skills(self, identity, identifier=None):
+        if self.skills is not None:
+            from skill_tools import bind
+            bind(self.api, self.skills, identity, self.profiles, identifier)
 
     def bind_scratchpads(self, contact_uuid):
         from scratchpads import Scratchpads
@@ -127,12 +133,12 @@ class Conversation:
             self.finish_preparation()
             with diagnostics.message_scope(identifier, 'processing'):
                 result = self._turn(message, on_delta=on_delta, source=source, sender_id=sender_id, identifier=identifier, display_name=display_name)
-            if result[1] not in ('blocked', 'cancelled') and recognize(message, source) not in ('clear', 'resetmemory', 'shutdown', 'startdiscord', 'stopdiscord', 'refreshsetup', 'help', 'ddm', 'status', 'connections', 'context', 'cancel'):
+            if result[1] not in ('blocked', 'cancelled') and recognize(message, source) not in ('clear', 'resetmemory', 'resetskills', 'resetall', 'shutdown', 'startdiscord', 'stopdiscord', 'refreshsetup', 'help', 'ddm', 'status', 'connections', 'context', 'cancel'):
                 self.pending_key = self.key
                 self.pending = Preparation(self.api, self.history, self.capacity, self.reserve,
                                            message_id=identifier)
             if self.setup_refresh is not None:
-                self.setup_refresh(reason='command' if result[0] != 'Access Denied' and recognize(message, source) in ('startdiscord', 'stopdiscord', 'resetmemory', 'ddm') else None)
+                self.setup_refresh(reason='command' if result[0] != 'Access Denied' and recognize(message, source) in ('startdiscord', 'stopdiscord', 'resetmemory', 'resetall', 'ddm') else None)
             return result
 
     def _turn(self, message, *, on_delta, source, sender_id, identifier, display_name=None):
@@ -222,14 +228,21 @@ class Conversation:
             self.shutdown_requested = True
             diagnostics.log('Owner requested orderly shutdown.')
             return answer, 'shutdown'
-        if recognize(message, source) == 'resetmemory':
+        command = recognize(message, source)
+        if command in ('resetmemory', 'resetskills', 'resetall'):
             from permissions import require_reset
             from memory_reset import reset_memory
             try:
                 require_reset(identity, self.profiles)
             except PermissionError as error:
                 return str(error), 'stop'
-            return reset_memory(self), 'resetmemory'
+            if command == 'resetskills':
+                if self.skills is None:
+                    raise ValueError('Skill library unavailable.')
+                self.skills.reset()
+                return 'Skills reset. Original skills restored. Memory, chats and logs retained.', 'stop'
+            # Both memory resets cross the existing recorder/Discord generation boundary.
+            return reset_memory(self, include_skills=command == 'resetall'), 'resetmemory'
         save('user', 'input', message, 'received')
         if recognize(message, source) == 'clear':
             answer = execute_clear(self, identity)
@@ -255,6 +268,7 @@ class Conversation:
             pads = self.bind_scratchpads(identity['contact_uuid'])
             if any(pads.contents.values()):
                 request_identity = dict(identity, scratchpads=pads.read())
+        self.bind_skills(identity, identifier)
         self.bind_log_query(identifier)
         candidate, removed, tokens = fit_history(
             self.history, message_with_identity(message, request_identity) if identity else message,

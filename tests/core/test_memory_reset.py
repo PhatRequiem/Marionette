@@ -15,6 +15,7 @@ sys.path.insert(0,str(Path(__file__).resolve().parents[2]/'src/marionette'))
 from contacts import ContactProfiles
 from contact_notes import ContactNotes
 from soul import Soul
+from skills import SkillLibrary
 from conversation import Conversation
 from storage import Store
 from reset_boundary import BoundaryReader, marker
@@ -33,8 +34,9 @@ class MemoryResetTests(unittest.TestCase):
             self.assertEqual(b''.join(p for g,p in result),b'beforeafter')
 
     def test_owner_reset_both_sources_keeps_model_and_cannot_resurrect_logs(self):
-        for source in ('terminal','discord'):
-            with self.subTest(source=source), tempfile.TemporaryDirectory() as directory:
+        for source, command in (('terminal','/resetmemory'), ('discord','/resetmemory'),
+                                ('terminal','/resetall'), ('discord','/resetall')):
+            with self.subTest(source=source,command=command), tempfile.TemporaryDirectory() as directory:
                 root=Path(directory)
                 (root/'session').mkdir()
                 profiles=ContactProfiles(root/'contacts/profiles.json')
@@ -58,6 +60,9 @@ class MemoryResetTests(unittest.TestCase):
                 store.message(session,'local:00000000-0000-0000-0000-000000000001','terminal:test',identity,'terminal','test','user','input','OLD_SECRET','received')
                 api=Mock(closing=threading.Event(), tools=())
                 conversation=Conversation(api,8192,profiles,owner,notes,store,session,soul)
+                conversation.skills = SkillLibrary(root)
+                conversation.skills.save('create', 'example', source='test', description='Demo', content='One')
+                conversation.skills.save('edit', 'example', source='test', revision=1, content='Two')
                 old_pads = conversation.bind_scratchpads('other')
                 old_pads.update('focus', 'OLD_SECRET')
                 conversation.bind_scratchpads(owner['uuid']).update('intentions', 'OLD_SECRET')
@@ -76,9 +81,15 @@ class MemoryResetTests(unittest.TestCase):
                         if time.monotonic()>deadline: self.fail('Recorder did not start')
                         time.sleep(.02)
                     with patch('diagnostics.log'),patch('diagnostics.write',side_effect=lambda raw:(diag.stdin.write(raw),diag.stdin.flush())),patch('sys.stdout',Mock(buffer=terminal.stdin)):
-                        answer,finish=conversation.turn('/resetmemory',source=source,sender_id='123' if source=='discord' else None)
+                        answer,finish=conversation.turn(command,source=source,sender_id='123' if source=='discord' else None)
                     self.assertEqual(finish,'resetmemory')
                     self.assertIn('Memory reset',answer)
+                    if command == '/resetall':
+                        self.assertFalse((root/'skills').exists())
+                    else:
+                        self.assertEqual(conversation.skills.read('example', owner=True)['content'], 'Two')
+                        self.assertTrue((root/'skills/revisions/example/1.md').exists())
+                    self.assertIn('manage_skill', {t.name for t in api.tools})
                     api.reply.assert_not_called()
                     self.assertFalse(api.closing.is_set())
                     self.assertEqual(conversation.histories,{})
@@ -115,8 +126,9 @@ class MemoryResetTests(unittest.TestCase):
             convo=Conversation(api,8192,profiles,profiles.profiles[0])
             convo.histories={'saved':[{'role':'user','content':'preserve'}]}
             with patch('memory_reset.reset_memory') as reset:
-                answer,finish=convo.turn('/resetmemory',source='discord',sender_id='999')
-                self.assertEqual(answer, 'Access Denied')
+                for command in ('/resetmemory', '/resetskills', '/resetall'):
+                    answer,finish=convo.turn(command,source='discord',sender_id='999')
+                    self.assertEqual(answer, 'Access Denied')
                 reset.assert_not_called();api.reply.assert_not_called()
                 self.assertTrue(convo.histories['saved'])
             self.assertEqual(recognize('/resetmemory','discord'),'resetmemory')

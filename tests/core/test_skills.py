@@ -1,0 +1,163 @@
+"""Synthetic skill library, isolation, and native Qwen-Agent loop tests."""
+import json
+from pathlib import Path
+import shutil
+import sys
+import tempfile
+import unittest
+from unittest.mock import patch
+
+import httpx
+from openai import OpenAI
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / 'src/marionette'))
+from contacts import ContactProfiles
+from conversation import Conversation
+from coordination import tool_action, tool_outcome
+from inference import API
+from skill_tools import ManageSkill, ReadSkill, ListSkills
+from skills import SkillLibrary, FOUNDATIONS, parse
+from test_coordination import response
+
+
+class SkillsTests(unittest.TestCase):
+    def setUp(self):
+        temp = tempfile.TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        logs = patch('diagnostics.log')
+        self.log = logs.start()
+        self.addCleanup(logs.stop)
+        self.root = Path(temp.name)
+        self.lib = SkillLibrary(self.root)
+        self.tool = ManageSkill(self.lib, True, 'synthetic')
+        self.create = dict(action='create', name='demo', content='Check once. Check twice.', description='Review: "notes"')
+
+    def test_originals_override_reload_revisions_and_reset(self):
+        self.assertEqual(len(self.lib.listing()['skills']), 15)
+        original = self.lib.read('problem-solving')
+        name = original['name']
+        self.lib.save('edit', name, source='test', content='Private version', description='Owner-exclusive marker', revision=1)
+        self.assertEqual(self.lib.read(name), original)
+        updated = SkillLibrary(self.root).read(name, owner=True)
+        self.assertEqual(updated['content'], 'Private version')
+        self.assertEqual(updated['metadata']['uuid'], original['metadata']['uuid'])
+        self.assertEqual(parse(self.root/'skills/revisions/problem-solving/1.md', name), original)
+        self.assertFalse(self.lib.listing(query='owner-exclusive')['skills'])
+        self.assertNotIn('Owner-exclusive', self.lib.index)
+        self.assertEqual(self.lib.restore(name, 1)['revision'], 3)
+        self.assertEqual(self.lib.read(name, owner=True)['content'], original['content'])
+        self.lib.reset()
+        self.assertEqual(self.lib.read(name, owner=True), original)
+
+    def test_upstream_change_preserves_both_and_blocks_writes(self):
+        directory = self.root/'originals'
+        shutil.copytree(FOUNDATIONS, directory)
+        lib = SkillLibrary(self.root, directory)
+        lib.save('edit', 'tool-usage', content='custom', revision=1, source='test')
+        path = directory/'tool-usage/SKILL.md'
+        path.write_text(path.read_text() + 'New upstream guidance.')
+        lib = SkillLibrary(self.root, directory)
+        self.assertTrue(lib.read('tool-usage', owner=True)['base_changed'])
+        self.assertIn('New upstream', lib.read('tool-usage')['content'])
+        with self.assertRaisesRegex(ValueError, 'changed'):
+            lib.save('edit', 'tool-usage', revision=2, content='different', source='test')
+
+    def test_validation_unique_patch_stale_edits_and_failures(self):
+        for change in (dict(name='../soul'), dict(name='bad--name'), dict(name='X'),
+                       dict(name='a'*65), dict(description='x'*201), dict(content='x'*6001),
+                       dict(content='\0'), dict(action='delete'), dict(owner=True), dict(source='fake')):
+            self.assertFalse(json.loads(self.tool.call(self.create | change))['success'])
+        self.assertFalse(self.lib.root.exists())
+        self.assertTrue(json.loads(self.tool.call(json.dumps(self.create)))['success'])
+        self.assertFalse(json.loads(self.tool.call(self.create))['success'])
+        request = dict(action='patch', name='demo', revision=1, old_text='Check', new_text='Verify')
+        self.assertFalse(json.loads(self.tool.call(request))['success'])
+        request['old_text'] = 'Check once'
+        self.assertEqual(json.loads(self.tool.call(request))['revision'], 2)
+        self.assertFalse(json.loads(self.tool.call(request))['success'])
+        self.assertEqual(self.lib.read('demo', owner=True)['content'], 'Verify. Check twice.')
+        self.assertEqual(self.lib.read('demo', owner=True)['description'], self.create['description'])
+        with patch('skills.os.replace', side_effect=OSError):
+            self.assertFalse(json.loads(self.tool.call(request | dict(revision=2, old_text='twice')))['success'])
+        self.assertEqual(self.lib.read('demo', owner=True)['metadata']['revision'], '2')
+        self.assertEqual(tool_action('manage_skill', request), 'patch')
+        self.assertEqual(tool_outcome('manage_skill', self.tool.call(request)), 'Failed')
+
+    def test_private_backup_restore_and_offline_rollback(self):
+        self.lib.save(**self.create, source='test')
+        self.lib.save('edit', 'demo', content='revision two', source='test', revision=1)
+        target = self.root/'restored'
+        shutil.copytree(self.lib.root, target/'skills')
+        restored = SkillLibrary(target)
+        self.assertEqual(restored.read('demo', owner=True), self.lib.read('demo', owner=True))
+        restored.restore('demo', 1)
+        self.assertEqual(restored.read('demo', owner=True)['content'], self.create['content'])
+        self.assertEqual(self.lib.read('demo', owner=True)['content'], 'revision two')
+        with self.assertRaises(ValueError):
+            SkillLibrary(FOUNDATIONS.parent.parent)
+
+    def test_no_symlink_escape(self):
+        target = self.root/'other'
+        target.mkdir()
+        (target/'keep').write_text('preserve')
+        self.lib.root.mkdir()
+        (self.lib.root/'learned').symlink_to(target)
+        self.assertFalse(json.loads(self.tool.call(self.create))['success'])
+        with self.assertRaises(ValueError):
+            self.lib.reset()
+        self.assertEqual(list(target.iterdir()), [target/'keep'])
+
+    def test_discovery_and_guest_scope(self):
+        for i in range(26):
+            self.lib.save(**(self.create | dict(name=f'demo-{i}', source='test')))
+        discover = ListSkills(self.lib, True, 'test')
+        first = json.loads(discover.call({'query':'review: "notes"'}))
+        self.assertEqual(len(first['skills']), 25)
+        self.assertEqual(len(self.lib.listing(query='demo-', page=first['next_page'], owner=True)['skills']), 1)
+        self.assertFalse(self.lib.listing(query='demo-')['skills'])
+        guest = ReadSkill(self.lib, False, 'test')
+        self.assertFalse(json.loads(guest.call({'name':'demo-1'}))['success'])
+        self.assertFalse(json.loads(guest.call({'name':'demo-1','owner':True}))['success'])
+
+    def test_sender_switch_native_calls_and_skill_only_reset(self):
+        profiles = ContactProfiles(self.root/'contacts/profiles.json')
+        owner = profiles.profiles[0]
+        owner['linked_accounts'] = [{'service':'discord','account_id':'123'}]
+        profiles.save()
+        api = API('http://localhost')
+        api.count = lambda messages: 20
+        api.prepare = lambda messages: None
+        c = Conversation(api, 8192, profiles, owner)
+        c.skills = self.lib
+        sent = []
+        calls = [('manage_skill', self.create), ('list_skills', {'query':'demo'}), ('read_skill', {'name':'demo'})]
+        def handle(request):
+            sent.append(json.loads(request.content))
+            if calls:
+                name, args = calls.pop(0)
+                return response({'tool_calls': [{'index':0, 'id':f'call_{len(sent)}', 'type':'function',
+                                'function':{'name':name,'arguments':json.dumps(args)}}]}, 'tool_calls')
+            return response({'content':'Done.'}, 'stop')
+
+        def sdk(**kwargs):
+            return OpenAI(base_url='http://localhost/v1', api_key='EMPTY',
+                          http_client=httpx.Client(transport=httpx.MockTransport(handle)))
+
+        with patch('inference.OpenAI', side_effect=sdk), patch('diagnostics.write'):
+            c.turn('Learn a method')
+            self.assertIn('Check twice', sent[3]['messages'][-1]['content'])
+            self.assertNotIn('Check twice', json.dumps(c.history))
+            self.assertIn('list_skills', sent[0]['messages'][0]['content'])
+            self.assertIn('diagnostic-interpretation', sent[0]['messages'][0]['content'])
+            self.assertNotIn('Check twice', sent[0]['messages'][0]['content'])
+            c.turn('Review', source='discord', sender_id='456')
+            self.assertNotIn('manage_skill', {t.name for t in api.tools})
+            self.assertEqual(len(json.loads(next(t for t in api.tools if t.name=='list_skills').call('{}'))['skills']), 15)
+            c.turn('Review', source='discord', sender_id='123')
+            self.assertIn('manage_skill', {t.name for t in api.tools})
+            histories = c.histories.copy()
+            c.scratchpads[owner['uuid']].update('focus', 'Keep this')
+            self.assertIn('Skills reset', c.turn('/resetskills', source='discord', sender_id='123')[0])
+            self.assertFalse(self.lib.root.exists())
+            self.assertEqual(c.histories, histories)
+            self.assertEqual(c.scratchpads[owner['uuid']].contents['focus'], 'Keep this')

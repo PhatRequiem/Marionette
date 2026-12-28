@@ -24,14 +24,14 @@ Type `/startdiscord` and wait for **Discord ready**. Watch **Connections and req
 ## Commands
 
 - Use `/help` for the available commands, `/context` for context usage and `/clear` to clear this conversation’s active history.
-- Owners can use `/status`, `/connections`, `/ddm`, `/cancel`, `/shutdown` and `/resetmemory` in terminal or Discord.
+- Owners can use `/status`, `/connections`, `/ddm`, `/cancel`, `/shutdown`, `/resetmemory`, `/resetskills` and `/resetall` in terminal or Discord.
 - The terminal owner can also use `/startdiscord`, `/stopdiscord` and `/refreshsetup` to update the [setup datasheet](docs/setup-datasheet.md).
 
 ## Stop or start fresh
 
 - **Disconnect Discord only:** use `/stopdiscord` or press Ctrl+C in the foreground Discord terminal. Main chat stays running.
 - **Stop her:** type `/exit` in main chat, or press Ctrl+C. This also disconnects Discord. Press Enter in each diagnostic log window afterward to close it.
-- **Reset all memory (owner only):** type `/resetmemory` in terminal or Discord. Clears all chat histories, soul, contact notes, and local logs while preserving both IDs and your owner/account mapping. The model stays loaded. See [reset details](docs/reset-memory.md).
+- **Owner resets** — `/resetmemory` clears personal memory, chats and logs but retains skills and their contents. `/resetskills` removes only personal skills and revisions. `/resetall` clears both. All preserve original skills, permanent IDs and owner mapping. The model stays loaded. See [reset details](docs/reset-memory.md).
 - **Clear the conversation:** type `/clear` in that conversation. Each person can clear their own DM; terminal `/clear` affects only terminal history. Saved SQLite records remain. Every new main-chat launch also starts fresh model history; contact notes persist.
 
 ## First-time setup
