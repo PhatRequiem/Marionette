@@ -2,6 +2,7 @@
 import json
 from pathlib import Path
 import shutil
+import sqlite3
 import sys
 import tempfile
 import unittest
@@ -61,6 +62,49 @@ class SkillsTests(unittest.TestCase):
         self.assertIn('New upstream', lib.read('tool-usage')['content'])
         with self.assertRaisesRegex(ValueError, 'changed'):
             lib.save('edit', 'tool-usage', revision=2, content='different', source='test')
+
+    def test_new_foundation_does_not_displace_learned_skill_or_mix_histories(self):
+        self.lib.save(**self.create, source='test')
+        directory = self.root/'originals'
+        (directory/'demo').mkdir(parents=True)
+        (directory/'demo/SKILL.md').write_text('---\nname: "demo"\ndescription: "Demo"\n---\nPublic')
+        lib = SkillLibrary(self.root, directory)
+        result = json.loads(ReadSkill(lib, True, 'test').call({'name':'demo'}))
+        self.assertEqual(result['content'], self.create['content'])
+        self.assertTrue(result['name_conflict'])
+        self.assertTrue(lib.listing(owner=True)['skills'][0]['name_conflict'])
+        self.assertNotIn('name_conflict', lib.listing()['skills'][0])
+        self.assertEqual(lib.read('demo')['content'], 'Public')
+        with self.assertRaisesRegex(ValueError, 'conflicts'):
+            lib.save('edit', 'demo', content='different', revision=1, source='test')
+        self.assertFalse((lib.root/'revisions').exists())
+        lib.reset()
+        self.assertEqual(lib.read('demo', owner=True)['content'], 'Public')
+
+    def test_reset_refuses_live_database_before_mutation(self):
+        self.lib.save(**self.create, source='test')
+        path = self.lib.root/'marionette.sqlite3'
+        db = sqlite3.connect(path)
+        self.addCleanup(db.close)
+        db.execute('CREATE TABLE example (id INTEGER)')
+        with self.assertRaisesRegex(ValueError, 'active database'):
+            self.lib.reset(database=path)
+        self.assertTrue(path.is_file())
+        self.assertEqual(db.execute('SELECT count(*) FROM example').fetchone()[0], 0)
+        self.assertEqual(self.lib.read('demo', owner=True)['content'], self.create['content'])
+
+    def test_reset_refuses_unmanaged_data_at_any_depth(self):
+        self.lib.save(**self.create, source='test')
+        for relative in ('keep', 'learned/book.md', 'learned/demo/data', 'learned/other/SKILL.md'):
+            with self.subTest(relative=relative):
+                path = self.lib.root/relative
+                path.parent.mkdir(exist_ok=True)
+                path.write_text('unrelated')
+                with self.assertRaises(ValueError):
+                    self.lib.reset()
+                self.assertEqual(path.read_text(), 'unrelated')
+                self.assertEqual(self.lib.read('demo', owner=True)['content'], self.create['content'])
+                path.unlink()
 
     def test_validation_unique_patch_stale_edits_and_failures(self):
         for change in (dict(name='../soul'), dict(name='bad--name'), dict(name='X'),

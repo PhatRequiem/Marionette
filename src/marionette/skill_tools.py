@@ -55,7 +55,8 @@ class ReadSkill(ListSkills):
     def execute(self, args):
         skill = self.library.read(args['name'], owner=self.owner)
         return dict(name=skill['name'], description=skill['description'], content=skill['content'],
-                    revision=int(skill['metadata']['revision']), base_changed=skill.get('base_changed', False))
+                    revision=int(skill['metadata']['revision']), base_changed=skill.get('base_changed', False),
+                    name_conflict=skill.get('name_conflict', False))
 
 
 class ManageSkill(ListSkills):

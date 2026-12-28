@@ -5,7 +5,6 @@ import json
 import os
 from pathlib import Path
 import re
-import shutil
 import tempfile
 import uuid
 
@@ -97,7 +96,9 @@ class SkillLibrary:
         validate_name(name)
         base = self.base.get(name)
         if owner:
-            path = safe_path(self.root, 'overrides' if base else 'learned', name, 'SKILL.md')
+            # A future checkout may introduce a foundation with a previously personal name.
+            learned = safe_path(self.root, 'learned', name, 'SKILL.md')
+            path = learned if not base or learned.exists() else safe_path(self.root, 'overrides', name, 'SKILL.md')
             if path.exists():
                 skill = parse(path, name)
                 meta = skill['metadata']
@@ -106,7 +107,9 @@ class SkillLibrary:
                         or not {'uuid', 'origin', 'created_at', 'revision'} <= meta.keys()
                         or not meta['revision'].isdecimal() or int(meta['revision']) < 1):
                     raise ValueError('Invalid personal skill metadata.')
-                if base and meta.get('base') != self.fingerprint(name):
+                if base and path == learned:
+                    skill['name_conflict'] = True
+                elif base and meta.get('base') != self.fingerprint(name):
                     skill['base_changed'] = True
                 return skill
         if not base:
@@ -137,7 +140,10 @@ class SkillLibrary:
                 elif len(results) == PAGE_SIZE:
                     return dict(skills=results, next_page=page + 1)
                 else:
-                    results.append(dict(name=name, description=skill['description']))
+                    item = dict(name=name, description=skill['description'])
+                    if skill.get('name_conflict'):
+                        item['name_conflict'] = True
+                    results.append(item)
         return dict(skills=results, next_page=None)
 
     def save(self, action, name, *, source, **args):
@@ -147,6 +153,8 @@ class SkillLibrary:
             previous = self.read(name, owner=True)
         except LookupError:
             previous = None
+        if previous and previous.get('name_conflict'):
+            raise ValueError('Learned skill conflicts with a new foundation. Operator reconciliation required.')
         if action == 'create':
             if previous:
                 raise ValueError('Skill already exists. Read before editing.')
@@ -209,12 +217,47 @@ class SkillLibrary:
         return self.save('edit', name, revision=latest, source=f'operator restore {revision}',
                          description=snapshot['description'], content=snapshot['content'])
 
-    def check_reset(self):
+    def check_reset(self, *, database=None):
+        """Validate the entire deletion plan before either reset changes state."""
         root = safe_path(self.root)
-        if root.exists() and (not root.is_dir() or any(p.is_symlink() for p in root.rglob('*'))):
-            raise ValueError('Reset requires a private skills directory without symbolic links.')
+        if database and Path(database).resolve().is_relative_to(root.resolve()):
+            raise ValueError('Skill reset refused. The active database is inside skill storage.')
+        if not root.exists():
+            return []
+        if not root.is_dir() or root.is_mount():
+            raise ValueError('Reset requires a private skills directory.')
+        plan = []
+        for section in root.iterdir():
+            if (section.name not in ('learned', 'overrides', 'revisions')
+                    or section.is_symlink() or not section.is_dir() or section.is_mount()):
+                raise ValueError('Unexpected directory or file in skill storage. Inspect before reset.')
+            for folder in section.iterdir():
+                name = validate_name(folder.name)
+                if folder.is_symlink() or not folder.is_dir() or folder.is_mount():
+                    raise ValueError('Unexpected entry in skill storage. Inspect before reset.')
+                for path in folder.iterdir():
+                    archive = section.name == 'revisions'
+                    pattern = r'[1-9][0-9]*\.md' if archive else r'SKILL\.md'
+                    if not re.fullmatch(pattern, path.name) or path.is_symlink() or not path.is_file():
+                        raise ValueError('Unexpected skill file. Inspect before reset.')
+                    meta = parse(path, name)['metadata']
+                    origins = {'learned': {'learned'}, 'overrides': {'override'},
+                               'revisions': {'foundational', 'learned', 'override'}}
+                    if (not isinstance(meta, dict) or meta.get('schema') != '1'
+                            or not all(isinstance(value, str) for value in meta.values())
+                            or not meta.get('uuid') or meta.get('origin') not in origins[section.name]
+                            or not meta.get('revision', '').isdecimal()
+                            or (archive and meta['revision'] != path.stem)):
+                        raise ValueError('Unrecognized skill metadata. Inspect before reset.')
+                    plan.append(path)
+                plan.append(folder)
+            plan.append(section)
+        return [*plan, root]
 
-    def reset(self):
-        self.check_reset()
-        if self.root.exists():
-            shutil.rmtree(self.root)
+    def reset(self, *, database=None):
+        # Never sweep unrelated files that appear after preflight.
+        for path in self.check_reset(database=database):
+            if path.is_dir():
+                path.rmdir()
+            else:
+                path.unlink()
