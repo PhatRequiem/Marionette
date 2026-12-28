@@ -102,7 +102,9 @@ def run(command):
             raise RuntimeError('No loopback server address was reported.')
         api = API(address)
         api.json('/health')
-        capacity = int(api.json('/props')['default_generation_settings']['n_ctx'])
+        props = api.json('/props')
+        api.model_id = props.get('model_alias') or Path(props.get('model_path') or 'local').name
+        capacity = int(props['default_generation_settings']['n_ctx'])
         observed = facts.get('context_tokens')
         if str(capacity) != observed:
             raise RuntimeError(f'Context observations disagree: diagnostics={observed}, server={capacity}.')

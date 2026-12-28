@@ -9,7 +9,7 @@ python scripts/native-linux/setup.py
 ./scripts/native-linux/chat.sh
 ```
 
-The setup downloads upstream llama.cpp's Vulkan binary release b12211 and Unsloth's Qwen3.5-4B Q4_K_M GGUF, derived from Qwen/Qwen3.5-4B. Exact URLs, model revision, and SHA-256 checksums are in `scripts/native-linux/downloads.json`. Downloads are verified before use. Setup verifies existing downloads and installed runtime files against the pinned archive without rewriting them. A new runtime is extracted into a staging directory and moved into place only after validation. Concurrent setup runs in the same checkout are rejected. It requires roughly 3 GB plus runtime/archive space and internet access on first installation. Downloads use temporary files and are published only after checksum verification. A failed download leaves any previous target intact; the next setup run restarts the download. A force-killed setup may leave an unused `.part` file.
+The setup downloads upstream llama.cpp's Vulkan binary release b12211 and HauhauCS Qwen3.5-9B Uncensored Aggressive Q4_K_M GGUF, derived from Qwen/Qwen3.5-9B. Exact URLs, model revision, and SHA-256 checksums are in `scripts/native-linux/downloads.json`. Downloads are verified before use. Setup verifies existing downloads and installed runtime files against the pinned archive without rewriting them. A new runtime is extracted into a staging directory and moved into place only after validation. Concurrent setup runs in the same checkout are rejected. It requires roughly 6 GB plus runtime/archive space and internet access on first installation. Downloads use temporary files and are published only after checksum verification. A failed download leaves any previous target intact; the next setup run restarts the download. A force-killed setup may leave an unused `.part` file.
 
 The upstream prebuilt release avoids requiring a local compiler toolchain. This is a reproducible installation of pinned binaries, not a claim of reproducible compilation. To verify or complete installation, rerun setup; to recreate on another machine, clone the project, satisfy the documented Linux requirements, and run the same setup. GPU driver compatibility must be checked on that machine. If setup detects altered or missing files in an existing runtime, it stops rather than overwrite potentially running binaries. Close chats, move that version’s directory out of the [shared runtime folder](#shared-inference-runtime), and rerun setup to restore it from the verified archive.
 
@@ -31,7 +31,7 @@ Leave it unset for the default above. Each project pins its runtime version inde
 
 ## Shared model storage
 
-Setup and chat both use `~/AI Infrastructure/AI Local Models/Qwen/Qwen3.5/4B/Instruct/Qwen3.5-4B-Q4_K_M.gguf` by default. The home directory belongs to the user running the command; no username is hardcoded. The model's `directory` and `filename` in `scripts/native-linux/downloads.json` select its location within the shared library. Setup creates missing folders and verifies an existing model against the pinned checksum, downloading only when needed. Moving or cloning the checkout does not duplicate the weights.
+Setup and chat both use `~/AI Infrastructure/AI Local Models/Qwen/Qwen3.5/9B/Uncensored/HauhauCS-Aggressive/0a41c68809d375475f954be12ba7c40efa56c2a9/Qwen3.5-9B-Uncensored-HauhauCS-Aggressive-Q4_K_M.gguf` by default. The home directory belongs to the user running the command; no username is hardcoded. The model's `directory` and `filename` in `scripts/native-linux/downloads.json` select its location within the shared library. Setup creates missing folders and verifies an existing model against the pinned checksum, downloading only when needed. Moving or cloning the checkout does not duplicate the weights.
 
 The library sits beside `~/AI Infrastructure/AI Apps/`. The capitalization of `AI Infrastructure` matters on Linux.
 
@@ -50,6 +50,7 @@ The shared library is organized as `Provider/Family/Size/Variant/`, keeping orig
 ```text
 Qwen/Qwen3.5/4B/Instruct/            Q4_K_M and BF16
 Qwen/Qwen3.5/9B/Instruct/            Q4_K_M
+Qwen/Qwen3.5/9B/Uncensored/HauhauCS-Aggressive/<revision>/  selected Q4_K_M
 Qwen/Qwen3-Embedding/0.6B/Embedding/ Q8_0
 BAAI/bge-en-v1.5/33.4M/Embedding/    BGE small ONNX and supporting files
 ```
@@ -91,7 +92,7 @@ Select another enumerated GPU with `MARIONETTE_DEVICE=Vulkan1 ./scripts/native-l
 
 ## Choices and updates
 
-Q4_K_M uses mixed 4-bit quantization (2,740,937,888 bytes) for faster infrastructure testing and lower weight memory use. It trades numerical precision for speed; conversation quality has not been compared systematically against BF16. The full 16-bit BF16 file is retained locally alongside Q4 in `~/AI Infrastructure/AI Local Models/Qwen/Qwen3.5/4B/Instruct/`. The 65,536-token context keeps memory use bounded. Thinking is enabled with a bounded allowance; the soul supplies identity context; current-contact contact notes and their update tool are supplied as described in [contact notes](contact-notes.md). No image projector is installed, so this setup is text-only.
+The 9B Q4_K_M file uses 5,627,044,224 bytes. It takes more memory than the earlier 4B Q4 model and may run more slowly. Mixed 4-bit quantization trades numerical precision for space on the 20 GB GPU, leaving more room for context and runtime buffers than higher precision 9B weights. The existing 4B files stay available. This setup is text-only.
 
 When updating, change the download manifest, launcher paths, setup behavior if needed, license/version records, and these instructions together. Verify upstream checksums, reinstall, and test offline generation and interactive exit before committing. Models, runtime binaries, downloads, logs, and private data must stay out of Git.
 
@@ -99,18 +100,20 @@ When updating, change the download manifest, launcher paths, setup behavior if n
 
 Use `llama-server` from the same pinned b12211 Vulkan archive, managed by the standard-library Python client in `src/marionette/session.py`. The client uses the pinned Qwen-Agent environment and requires no persistent service. At startup, select a saved terminal profile or add a new one; [identity mapping](contacts.md) explains the private UUID registry and Discord link. The client handles typed messages, streams replies, and retains the history that fits for each separate conversation. `commands.py` recognizes `/clear` for terminal and Discord and `/exit` for terminal only. Terminal input beginning with an unknown slash command shows command help; Discord text other than `/clear` continues through normal chat. Authorization remains in `permissions.py`, while terminal printing stays in `terminal.py`. `/clear` affects only the originating conversation. `/clear` and `/exit` are the only commands; file attachments and `/regen` are not part of this base.
 
-The model's native template is used with thinking enabled. The [soul](soul.md) supplies the system prompt; no generated setup report is supplied. See [context rollover](context.md) for token budgeting and failure behavior. Context shifting is disabled; rollover prepares a shorter structured conversation between turns while keeping the model loaded.
+The model's native template is used with thinking enabled. The [soul](soul.md) supplies the system prompt; no generated setup report is supplied. See [context rollover](context.md) for token budgeting and failure behavior. Context shifting is disabled; rollover prepares a shorter structured conversation between turns while keeping the model loaded. The manifest selects the weights for setup and launch. The client reads the loaded model alias or filename from the local server’s /props response for chat requests.
 
 The context is 65,536 tokens with a 32,768-token combined thinking-and-answer allowance and no separate thinking cap. Runtime and model versions are pinned in the manifest. Restart chat after client updates to use the new code.
 
-Sampling follows [Qwen3.5-4B's general-thinking guidance](https://huggingface.co/Qwen/Qwen3.5-4B#best-practices): temperature 1.0, top-p 0.95, top-k 20, min-p 0, presence penalty 1.5, and repetition penalty 1.0. The launcher sets `--repeat-last-n 65536` so llama.cpp applies the presence penalty across up to 65,536 tokens rather than its default last 64 tokens. These settings can reduce repetition but do not guarantee short reasoning or accurate answers.
+Sampling follows [Qwen3.5-9B's general-thinking guidance](https://huggingface.co/Qwen/Qwen3.5-9B#best-practices): temperature 1.0, top-p 0.95, top-k 20, min-p 0, presence penalty 1.5, and repetition penalty 1.0. The launcher sets `--repeat-last-n 65536` so llama.cpp applies the presence penalty across up to 65,536 tokens rather than its default last 64 tokens. These settings can reduce repetition but do not guarantee short reasoning or accurate answers.
+
+The [HauhauCS model card](https://huggingface.co/HauhauCS/Qwen3.5-9B-Uncensored-HauhauCS-Aggressive) recommends temperature 0.6 for thinking and at least 128K context. For conversational use we follow the original Qwen general-thinking sampler above and retain V4’s 65,536-token limit to bound memory use. The shorter window limits long prompts and reasoning. Only final answers and user inputs carry over to the next turn.
 
 ## Verification
 
-Run `runtime/agent/bin/python -m unittest discover -s tests/core -v` and `bash -n scripts/native-linux/chat.sh scripts/native-linux/view-log.sh`. The tests use synthetic data and a loopback HTTP server; socket access is required, internet access is not. See the [current baseline](baseline.md) for both test suites and verification boundaries.
+Run `runtime/agent/bin/python -m unittest discover -s tests/core -v` and `bash -n scripts/native-linux/chat.sh scripts/native-linux/view-log.sh`. The tests use synthetic data and a loopback HTTP server; socket access is required, internet access is not. See the [historical V4 baseline](baseline.md) for both test suites and verification boundaries.
 
-The client was checked with isolated real GPU sessions, including repeated context rollover, oversized-input recovery, synthetic word recall, fresh history after `/clear`, full debug logging, loopback-only listening, `/exit` with status zero, and disappearance of both the runtime process and listener. Check the current listener with `ss -lntp` while chatting; only `127.0.0.1:<temporary port>` should belong to this `llama-server` process.
+On 2026-12-28 offline setup verified the shared weights and b12211 installation. An isolated launcher test on the RX 7900 XT confirmed 9B metadata, all 33 layers on Vulkan, the embedded chat template, 65,536 tokens, and the sampling values above. It produced reasoning and the correct arithmetic answer, saved a synthetic note through the contact-notes tool, and stopped the server on exit. This check did not measure comparative quality, refusal behavior, long sessions or context rollover.
 
-For the current weight format and smoke-test result, see [Q4 return verification](experiments/q4-return.md). [BF16 measurements](experiments/bf16-switch.md) and earlier Q4 experiments are historical.
+The [Q4 return](experiments/q4-return.md) and [BF16 measurements](experiments/bf16-switch.md) describe earlier 4B configurations.
 
-Current tool-coordination setup and verification are documented in [Qwen-Agent coordination](qwen-agent.md). The shared runtime/model paths and sampling settings are unchanged.
+See [Qwen-Agent coordination](qwen-agent.md) for the existing tool loop.

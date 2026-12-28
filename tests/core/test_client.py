@@ -97,7 +97,10 @@ class ClientTests(unittest.TestCase):
         sdk = OpenAI(base_url='http://localhost/v1', api_key='EMPTY',
             http_client=httpx.Client(transport=httpx.MockTransport(handle)))
         with patch('inference.OpenAI', return_value=sdk):
-            self.assertEqual(inference.API('http://localhost').reply(messages, 32768), ('Hi', 'stop'))
+            api = inference.API('http://localhost')
+            api.model_id = 'synthetic-model.gguf'
+            self.assertEqual(api.reply(messages, 32768), ('Hi', 'stop'))
+        self.assertEqual(captured[0]['model'], api.model_id)
         self.assertEqual(captured[0]['messages'], messages)
         self.assertEqual(captured[0]['seed'], -1)
         self.assertNotIn('tools', captured[0])

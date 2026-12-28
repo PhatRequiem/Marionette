@@ -20,6 +20,7 @@ import diagnostics
 class API:
     def __init__(self, address, *, tools=()):
         self.address = address
+        self.model_id = 'local'
         self.closing = threading.Event()
         self.worker = None
         self.capacity = 65536
@@ -85,7 +86,7 @@ class API:
         messages = self.with_system(messages)
         # Qwen-Agent owns message conversion and streamed reasoning/answer assembly.
         # Marionette owns exact context fitting; disable the framework's rough trimming.
-        model = TextChatAtOAI({'model': 'Qwen3.5-4B', 'model_server': self.address + '/v1',
+        model = TextChatAtOAI({'model': self.model_id, 'model_server': self.address + '/v1',
             'api_key': 'EMPTY', 'generate_cfg': {'use_raw_api': True, 'max_input_tokens': 0,
                 'max_retries': 0, 'seed': -1, 'max_tokens': reserve,
                 'stream_options': {'include_usage': True},
