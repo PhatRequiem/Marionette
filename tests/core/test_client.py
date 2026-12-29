@@ -33,7 +33,7 @@ class ClientTests(unittest.TestCase):
         datasheet = Path(directory.name) / 'observations.md'
         datasheet.write_text('<!-- startup-observations:start -->\n<!-- startup-observations:end -->\n')
         clean = {k: v for k, v in os.environ.items() if not k.startswith('MARIONETTE_')}
-        clean.update(MARIONETTE_DATA_DIR=directory.name, MARIONETTE_SETUP_DATASHEET_PATH=str(datasheet))
+        clean.update(MARIONETTE_BROWSER='off', MARIONETTE_DATA_DIR=directory.name, MARIONETTE_SETUP_DATASHEET_PATH=str(datasheet))
         environment = patch.dict(os.environ, clean, clear=True)
         environment.start()
         self.addCleanup(environment.stop)

@@ -21,6 +21,10 @@ As the terminal owner, check `/ddm` before connecting. General DMs default to **
 
 Type `/startdiscord` and wait for **Discord ready**. Watch **Connections and requests** for background activity. Alternatively, run `./scripts/native-linux/discord.sh` in another terminal. Discord receives final answers only. Reasoning stays local and each sender has a separate history.
 
+## 3. Chromium — optional
+
+Run `./scripts/native-linux/setup-browser.sh` once before launching main chat. The [owner browser](docs/browser.md) starts automatically for each visit.
+
 ## Commands
 
 - Use `/help` for the available commands, `/context` for context usage and `/clear` to clear this conversation’s active history.

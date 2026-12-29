@@ -8,9 +8,11 @@ Follow [STARTUP.md](STARTUP.md) to launch her in the terminal and optionally con
 
 Marionette has [15 foundational skills](docs/skills.md). She can create and revise private procedures in owner conversations. Owner-only [reset commands](docs/reset-memory.md) work in terminal and Discord without reloading the model. `/resetmemory` keeps skills, `/resetskills` keeps memory, and `/resetall` clears both while retaining the originals.
 
-For a new installation, see [local setup](docs/setup.md). Setup downloads and verifies the pinned runtime and model; subsequent terminal chat runs are offline.
+For a new installation, see [local setup](docs/setup.md). Setup downloads and verifies the pinned runtime and model. Terminal chat works offline.
 
-Optional phone access: [Discord DM setup](docs/discord.md). Launch her first, then optionally use `/startdiscord` as the terminal owner or attach Discord in a fifth terminal. It accepts human one-to-one DMs, sends only final answers to Discord, and displays messages and answers in main chat with reasoning and tool summaries in the separate Reasoning window. Discord requires an account and internet access; the terminal mode remains offline.
+Optional [Chromium browser](docs/browser.md) gives the owner live public web research through Selenium.
+
+Optional phone access: [Discord DM setup](docs/discord.md). Launch her first, then optionally use `/startdiscord` as the terminal owner or attach Discord in a fifth terminal. It accepts human one-to-one DMs, sends only final answers to Discord, and displays messages and answers in main chat with reasoning and tool summaries in the separate Reasoning window. Discord requires an account and internet access.
 
 ## Status and architecture
 
@@ -75,6 +77,8 @@ Start with these files, in order:
 - `scripts/native-linux/`: installation, terminal/Discord launchers, log-window launcher, and pinned dependency manifests.
 - `docs/`: setup requirements, operation, and decisions.
 - `docs/ideas/`: [discussion-only ideas](docs/ideas/README.md), separate from approved work and current behavior.
+- `data/browser/` — temporary Chromium sessions, ignored by Git.
+- `runtime/browser/` — isolated Selenium environment, ignored by Git.
 - `docs/licenses.md`: active dependency versions and licenses.
 - `~/AI Infrastructure/AI Apps/Inference Engines/Language Models/llama.cpp/`: shared versioned inference runtime and bundled licenses; outside Git. See [runtime storage](docs/setup.md#shared-inference-runtime).
 - `data/conversations/`: SQLite conversation/event database, optional private exports and backups; ignored by Git.

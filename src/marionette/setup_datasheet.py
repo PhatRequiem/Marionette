@@ -195,7 +195,8 @@ def application(api, conversation, store, bridge_bound):
         policy = access.policy()
         result['Discord DM exceptions'] = (f"{len(policy.get('allowed', []))} allowed; {len(policy.get('blocked', []))} blocked", 'Local admission policy; IDs omitted')
         result['Discord DMs from others'] = ('Allowed' if access.enabled() else 'Blocked', 'Local admission policy; owner remains allowed')
-    purposes = {'update_soul': 'Edit persistent self name and description',
+    purposes = {'browser': 'Read public HTTPS sources (owner only)',
+                'update_soul': 'Edit persistent self name and description',
                 'list_skills': 'Discover visible procedures',
                 'read_skill': 'Read a procedure by name',
                 'manage_skill': 'Create or revise procedures (owner conversations only)',

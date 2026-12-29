@@ -17,6 +17,7 @@ def tool_action(name, arguments):
     if not isinstance(args, dict):
         return None
     key, allowed = {
+        'browser': ('action', ('check', 'search', 'news', 'open', 'follow', 'more', 'find')),
         'query_logs': ('lookup', ('setup', 'status', 'processing', 'delivery', 'errors')),
         'manage_skill': ('action', ('create', 'patch', 'edit')),
         'update_scratchpad': ('pad', ('focus', 'working_space', 'intentions')),
@@ -41,7 +42,7 @@ def tool_outcome(name, result):
                 return 'Success'
             if data.get('success') is False:
                 return 'Failed'
-        elif name == 'query_logs':
+        elif name in ('query_logs', 'browser'):
             status = data.get('status')
             if isinstance(status, str):
                 return {'ok': 'Success', 'partial': 'Partial', 'unavailable': 'Unavailable',
@@ -55,6 +56,7 @@ class Coordinator(FnCallAgent):
         self.request_number = 0
         self.tool_number = 0
         self.log_result_received = False
+        self.browser_used = False
         self.protocol_tool_id = None
         # Use the public base initializer: FnCallAgent's initializer also creates
         # document retrieval/parser tools. We need its loop, not its file memory.
@@ -91,7 +93,13 @@ class Coordinator(FnCallAgent):
                 if tool_name not in self.function_map:
                     raise RuntimeError(f'Tool is not enabled: {tool_name}')
                 diagnostics.log(f'Tool started: {tool_name}.')
-                result = Agent._call_tool(self, tool_name, tool_args, **kwargs)
+                if self.browser_used and tool_name != 'browser':
+                    result = json.dumps({'success': False, 'status': 'error',
+                                         'error': 'Local tools are disabled after browser access for this turn.'})
+                else:
+                    if tool_name == 'browser':
+                        self.browser_used = True
+                    result = Agent._call_tool(self, tool_name, tool_args, **kwargs)
             except Exception:
                 diagnostics.log('Tool result summary: ' + json.dumps({**summary, 'outcome': 'Failed'}, ensure_ascii=True))
                 raise

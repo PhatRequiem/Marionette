@@ -79,6 +79,8 @@ class API:
         if messages and messages[0]["role"] == "system":
             return messages
         parts = []
+        if any(tool.name == 'browser' for tool in self.tools):
+            parts.append(self.feature_prompt('browser.md'))
         if any(tool.name in ('update_contact_notes', 'update_soul') for tool in self.tools):
             parts.append(self.feature_prompt('identity.md'))
         if any(tool.name == 'query_logs' for tool in self.tools):
@@ -113,8 +115,11 @@ class API:
         return self.json('/tokenize', {'content': prompt, 'add_special': True,
                                        'parse_special': True})['tokens']
 
-    def count(self, messages):
-        prompt = self.json('/apply-template', self.body(messages))['prompt']
+    def count(self, messages, *, tools=None):
+        body = self.body(messages)
+        if tools is not None:
+            body['tools'] = tools
+        prompt = self.json('/apply-template', body)['prompt']
         return len(self.tokenize(prompt))
 
     def prepare(self, messages):
@@ -163,14 +168,20 @@ class API:
                 # Qwen-Agent 0.0.34 emits legacy tool `id`/`extra` fields.
                 # Normalize its tool results to the OpenAI-compatible wire schema.
                 kwargs['messages'] = self.wire_messages(kwargs['messages'])
-                if coordinator.log_result_received:
+                if coordinator.browser_used:
+                    # Enforce the same restriction in dispatch, including parallel calls.
+                    kwargs['tools'] = [t for t in kwargs.get('tools', []) if t['function']['name'] == 'browser']
+                elif coordinator.log_result_received:
                     # Qwen requires one initial system message. Amend a copy for
                     # this follow-up only; keep instructions out of tool data/history.
                     system = dict(kwargs['messages'][0])
                     system['content'] += '\n\n' + self.feature_prompt('log-results.md')
                     kwargs['messages'] = [system, *kwargs['messages'][1:]]
                 if self.tools:
-                    tokens = self.count(kwargs['messages'])
+                    if coordinator.browser_used:
+                        tokens = self.count(kwargs['messages'], tools=kwargs['tools'])
+                    else:
+                        tokens = self.count(kwargs['messages'])
                     if tokens + reserve >= self.capacity:
                         raise ValueError('Tool request exceeds context budget; history is unchanged.')
                     diagnostics.log(f'Tool-loop prompt budget: {tokens} tokens + {reserve} reply allowance < {self.capacity}.')

@@ -4,6 +4,8 @@ An optional Discord bot runs on this computer and accepts one-to-one DMs from hu
 
 The model stays local. Discord is an external, proprietary service requiring an account, a bot application, and internet access. Your messages and final answers pass through Discord. Terminal chat remains available offline without Discord dependencies.
 
+Only the linked owner can use the optional [Chromium browser](browser.md) in DMs. The main chat controls browser availability.
+
 ## One-time setup
 
 The runtime/model must already be installed with `python scripts/native-linux/setup.py`. Use Python 3.13 or later for the pinned Discord dependencies. With an alternate data directory, export the same absolute `MARIONETTE_DATA_DIR` for setup, main chat and Discord. Substitute that directory for `data/` in the credential instructions. Install the optional Python dependencies:

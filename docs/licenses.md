@@ -164,3 +164,16 @@ The following inventory was checked against installed distribution metadata and 
 | uvicorn | 0.54.0 | BSD-3-Clause |
 | websocket-client | 1.9.2 | Apache-2.0 |
 | yarl | 1.25.1 | Apache-2.0 |
+
+## Optional Chromium browser
+
+Arch chromium 159.0.8154.58-3 supplies Chromium and ChromeDriver. The system package declares BSD-3-Clause, checked against /usr/share/licenses/chromium/LICENSE. Bundled third-party components retain their own notices. [Selenium](https://github.com/SeleniumHQ/selenium/blob/trunk/LICENSE) and the following dependencies were checked against installed distribution metadata and license files in runtime/browser. The [browser setup](browser.md) requires no paid features or service account. Bing, BBC and Wikipedia are external sites subject to their own terms and availability.
+
+| License | Packages |
+| --- | --- |
+| Apache-2.0 | selenium 4.55.0, websocket-client 1.9.2, sortedcontainers 2.4.0 |
+| MIT | attrs 26.1.0, h11 0.16.0, trio-websocket 0.12.2, urllib3 2.8.1, wsproto 1.3.2 |
+| MIT OR Apache-2.0 | trio 0.35.0, outcome 1.3.0.post0, sniffio 1.3.1 |
+| BSD-3-Clause | idna 3.22, PySocks 1.7.1 |
+| MPL-2.0 | certifi 2026.11.20 |
+| PSF-2.0 | typing_extensions 4.16.0 |

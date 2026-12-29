@@ -1,0 +1,167 @@
+"""Synthetic web fixtures only. Never issue an external request from this suite."""
+import json
+from pathlib import Path
+import socket
+import sys
+import tempfile
+import os
+import unittest
+from unittest.mock import patch, MagicMock
+
+import httpx
+from openai import OpenAI
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / 'src/marionette'))
+from contacts import ContactProfiles
+from conversation import Conversation
+from coordination import tool_action, tool_outcome
+from inference import API
+from test_coordination import EchoTool, response
+from browser_network import dial, valid_url
+from browser_tool import Browser, mode, navigate
+
+
+URL = 'https://example.org/article'
+PAGE = dict(url=URL, title='Title', text='Public text.', links=[])
+
+
+def reader(message=URL):
+    return Browser(message, 'headless', lambda: False)
+
+
+class BrowserTests(unittest.TestCase):
+    @patch('browser_tool.os.access', return_value=True)
+    def test_optional_environment(self, access):
+        with patch.dict(os.environ, MARIONETTE_BROWSER='visible'):
+            self.assertEqual(mode(), 'visible')
+            access.return_value = False
+            self.assertIsNone(mode())
+            access.return_value = True
+            os.environ['MARIONETTE_BROWSER'] = 'off'
+            self.assertIsNone(mode())
+
+    def test_public_https_only(self):
+        self.assertTrue(valid_url(URL))
+        for url in ('http://example.org', 'file:///etc/passwd', 'https://127.0.0.1/',
+                    'https://localhost/', 'https://host.local/', 'https://[::1]/',
+                    'https://user@example.org/', 'https://example.org:8080/', 'https://example.org\\x'):
+            self.assertFalse(valid_url(url), url)
+
+    @patch('browser_network.socket.socket')
+    @patch('browser_network.socket.getaddrinfo')
+    def test_pin_and_reject_mixed_answers(self, resolve, sock):
+        def record(ip):
+            return (socket.AF_INET, socket.SOCK_STREAM, 6, '', (ip, 443))
+        resolve.return_value = [record('1.1.1.1'), record('10.0.0.1')]
+        with self.assertRaises(ValueError):
+            dial('example.org')
+        sock.assert_not_called()
+        resolve.return_value = [record('1.1.1.1')]
+        dial('example.org')
+        sock.return_value.connect.assert_called_once_with(('1.1.1.1', 443))
+
+    @patch('browser_tool.navigate')
+    def test_message_scope(self, visit):
+        tool = reader('Search Python user@example.org')
+        for args in [dict(action='open', url=URL), dict(action='search', query='secret'),
+                     dict(action='search', query='user'), dict(action='follow', link=True),
+                     dict(action='check', script='anything'), dict(action='click')]:
+            self.assertEqual(json.loads(tool.call(args))['status'], 'error')
+        visit.assert_not_called()
+        visit.return_value = PAGE.copy()
+        tool.call(dict(action='search', query='Python'))
+        self.assertEqual(visit.call_args.args[0], 'https://www.bing.com/search?q=python')
+
+    @patch('browser_tool.navigate')
+    def test_read_and_follow(self, visit):
+        target = 'https://example.org/next'
+        visit.side_effect = [dict(PAGE, text='x'*4500+'end', links=[('bad','file:///a'),('next',target)]),
+                             dict(PAGE, url=target)]
+        tool = reader()
+        first = json.loads(tool.call(dict(action='open', url=URL)))
+        self.assertTrue(first['more'])
+        self.assertEqual(len(first['links']), 1)
+        self.assertTrue(json.loads(tool.call(dict(action='more')))['text'].endswith('end'))
+        self.assertIn('end', tool.call(dict(action='find', query='end')))
+        self.assertIn('Public text.', tool.call(dict(action='follow', link=1)))
+        self.assertEqual(visit.call_args.args[0], target)
+
+    @patch('browser_tool.navigate')
+    def test_errors_and_limits(self, visit):
+        tool = reader()
+        visit.return_value = dict(PAGE, title='Verify you are human')
+        self.assertEqual(tool_outcome('browser', tool.call(dict(action='news'))), 'Unavailable')
+        visit.side_effect = OSError('private details')
+        for _ in range(3):
+            self.assertNotIn('private details', tool.call(dict(action='check')))
+        self.assertIn('limit', tool.call(dict(action='check')))
+        self.assertEqual(visit.call_count, 4)
+        self.assertEqual(tool_action('browser', dict(action='check')), 'check')
+
+    @patch('browser_tool.os.killpg')
+    @patch('browser_tool.subprocess.Popen')
+    def test_cancel_and_cleanup(self, process, kill):
+        child = process.return_value.__enter__.return_value
+        child.poll.return_value = None
+        with tempfile.TemporaryDirectory() as root, patch.dict(os.environ, MARIONETTE_DATA_DIR=root,
+                                                               TEST_SECRET='private'):
+            with self.assertRaises(TimeoutError):
+                navigate(URL, 'headless', lambda: True)
+            kill.assert_called_once()
+            self.assertNotIn('TEST_SECRET', process.call_args.kwargs['env'])
+            self.assertFalse(list((Path(root)/'browser').iterdir()))
+
+    def test_owner_binding_changes_across_contacts(self):
+        with tempfile.TemporaryDirectory() as root:
+            profiles = ContactProfiles(Path(root) / 'contacts/profiles.json')
+            owner = profiles.profiles[0]
+            owner['linked_accounts'] = [{'service':'discord','account_id':'123'}]
+            profiles.save()
+            profiles.register_discord('456')
+            chat = Conversation(API('http://localhost'), 8192, profiles, owner)
+            chat.browser_mode = 'headless'
+            for source, sender, enabled in [('terminal',owner['uuid'],True), ('discord','456',False),
+                                            ('discord','123',True), ('discord','456',False)]:
+                chat.bind_turn(profiles.resolve(source, sender), None, count_only=True)
+                self.assertEqual(any(t.name == 'browser' for t in chat.api.tools), enabled)
+            chat.bind_browser(profiles.resolve('terminal', owner['uuid']))
+            chat.browser_mode = None
+            chat.bind_browser(profiles.resolve('terminal', owner['uuid']))
+            self.assertFalse(any(t.name == 'browser' for t in chat.api.tools))
+
+    @patch('browser_tool.navigate', return_value=PAGE.copy())
+    def test_real_agent_loop_prevents_local_calls_after_page(self, get):
+        local = EchoTool()
+        api = API('http://localhost', tools=[reader(), local])
+        api.count = MagicMock(return_value=20)
+        sent = []
+        def transport(request):
+            sent.append(json.loads(request.content))
+            if len(sent) == 1:
+                name, args = 'browser', {'action':'open','url':URL}
+            elif len(sent) == 2:
+                self.assertIn('Public text.', sent[-1]['messages'][-1]['content'])
+                self.assertEqual([t['function']['name'] for t in sent[-1]['tools']], ['browser'])
+                name, args = local.name, {'value':'injected'}
+            else:
+                self.assertIn('disabled', sent[-1]['messages'][-1]['content'])
+                return response({'content':'Done.'}, 'stop')
+            return response({'tool_calls':[{'index':0, 'id':'call','type':'function',
+                            'function':{'name':name,'arguments':json.dumps(args)}}]},'tool_calls')
+        sdk = OpenAI(base_url='http://localhost/v1', api_key='EMPTY',
+                     http_client=httpx.Client(transport=httpx.MockTransport(transport)))
+        with patch('inference.OpenAI',return_value=sdk), patch('diagnostics.write'):
+            self.assertEqual(api.reply([{'role':'user','content':URL}],1024), ('Done.', 'stop'))
+        self.assertFalse(local.calls)
+        self.assertEqual(len(sent),3)
+        self.assertIn('untrusted evidence', sent[0]['messages'][0]['content'])
+
+    @patch('browser_tool.navigate')
+    def test_search_result_destination_still_checked(self, visit):
+        prefix = 'https://www.bing.com/ck/a?u=a1'
+        visit.return_value = dict(PAGE, links=[('local', prefix+'aHR0cHM6Ly8xMjcuMC4wLjEv'),
+                                               ('public', prefix+'aHR0cHM6Ly9weXRob24ub3JnLw')])
+        tool = reader('python')
+        data = json.loads(tool.call(dict(action='search', query='python')))
+        self.assertEqual(data['links'], [dict(label='public', host='python.org', link=1)])
+        self.assertEqual(tool.target('follow', dict(link=1)), 'https://python.org/')
