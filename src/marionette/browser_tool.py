@@ -14,7 +14,7 @@ from urllib.parse import parse_qs, quote_plus, urlsplit
 
 from qwen_agent.tools import BaseTool
 
-from browser_network import valid_url
+from browser_network import public_name, valid_url
 
 ROOT = Path(__file__).resolve().parents[2]
 PYTHON = ROOT / 'runtime/browser/bin/python'
@@ -89,14 +89,18 @@ def terms(text):
     return re.findall(r'[^\W_]+', unicodedata.normalize('NFKC', text).casefold())
 
 
+class UnlistedPage(ValueError):
+    """The supplied URL did not come from the owner or a returned link."""
+
+
 class PrivateQuery(ValueError):
     """Do not echo a rejected query into tool output."""
 
 
-# Check the original structure before turning punctuation into separate search words.
+# Validate sensitive patterns before URL encoding, including inside search operators.
 SENSITIVE = re.compile(
-    r'[@/\\%=_:]|(?:\d[\s.()+-]*){7}|\b(?:\d{1,3}\.){3}\d{1,3}\b'
-    r'|\b(?:(?:sk|ghp|github|xox[baprs])[- ]|akia)[a-z0-9]{8,}'
+    r'[@\\%=]|(?:\d[\s.()+_/-]*){7}|\b(?:\d{1,3}\.){3}\d{1,3}\b'
+    r'|\b(?:(?:sk|ghp|github|xox[baprs]|hf)[-_ ]|akia)[a-z0-9_-]{8,}'
     r'|\b[0-9a-f]{8}-[0-9a-f]{4}-'
     r'|\b(?=[a-z0-9]{12,}\b)(?=[a-z0-9]*\d)(?=[a-z0-9]*[a-z])[a-z0-9]+'
     r'|\b\d{1,6}\s+(?:\w+\s+){1,4}(?:street|st|road|rd|avenue|ave|lane|ln|drive|dr|blvd)\b'
@@ -104,6 +108,22 @@ SENSITIVE = re.compile(
 CREDENTIAL = re.compile(
     r'\b(?:password|passphrase|passcode|secret|api[ _-]?key|access[ _-]?token|token|bearer|pin|ssn)'
     r'\b(?:\s+is\b|\s*[:=]|\s+)\s*["\x27]?([\w.-]+)', re.I)
+
+
+def public_syntax(text):
+    """Allow search operators and publisher/repository names, not arbitrary paths."""
+    for part in text.split():
+        if ':' in part:
+            operator, _, value = part.partition(':')
+            if operator.lower() == 'site':
+                if not public_name(value.lower()):
+                    return False
+            elif operator.lower() not in ('filetype', 'intitle', 'inurl') or not re.fullmatch(
+                    r'[\w.-]+', value):
+                return False
+        if '/' in part and not re.fullmatch(r'\w[\w.-]*/\w[\w.-]*', part.strip('"')):
+            return False
+    return True
 
 
 class SearchPrivacy:
@@ -126,18 +146,19 @@ class SearchPrivacy:
             for handle in re.findall(r'[\w.+-]{0,128}@[\w-]*', text):
                 self.blocked.update(terms(handle.split('@')[0] or handle))
 
-    def keywords(self, query):
+    def checked_query(self, query):
         if not isinstance(query, str) or len(query) > 160:
             raise ValueError
         text = unicodedata.normalize('NFKC', query)
         words = terms(text)
         if not words or len(text) > 160 or any(len(word) > 24 for word in words):
             raise ValueError
-        if (not text.isprintable() or SENSITIVE.search(text) or CREDENTIAL.search(text)
+        if (not text.isprintable() or not public_syntax(text)
+                or SENSITIVE.search(text) or CREDENTIAL.search(text)
                 or self.blocked.intersection(words)
                 or self.phrases.intersection(zip(words, words[1:], words[2:]))):
             raise PrivateQuery
-        return words
+        return ' '.join(text.split())
 
 
 def clean(text):
@@ -147,7 +168,8 @@ def clean(text):
 class Browser(BaseTool):
     name = 'browser'
     description = (
-        'For research, call read_skill with name chromium-browser first, before calling this tool. '
+        'For research call read_skill with name chromium-browser first. Finish local lookups before browsing. '
+        'For your own setup use query_logs before browser. Cite each opened source using its returned url. '
         'Read public websites through Chromium. check tests live HTTPS. formulate your own public search and news queries. '
         'Exclude private details, identifiers and credentials. news opens BBC headlines or searches BBC. open takes a supplied HTTPS '
         'URL. follow opens a numbered link from a result. more continues reading. find locates text. '
@@ -168,7 +190,6 @@ class Browser(BaseTool):
         self.links = {}
         self.page = None
         self.offset = 0
-        self.loads = 0
 
     def target(self, action, args):
         if action == 'check' and not args:
@@ -176,16 +197,17 @@ class Browser(BaseTool):
         if action == 'news' and not args:
             return 'https://www.bbc.com/news'
         if action in ('search', 'news') and set(args) == {'query'}:
-            tokens = self.privacy.keywords(args['query'])
-            if action == 'news' and set(tokens) <= {
+            query = self.privacy.checked_query(args['query'])
+            if action == 'news' and set(terms(query)) <= {
                     'latest', 'current', 'breaking', 'world', 'news', 'headlines', 'today', 'top'}:
                 return 'https://www.bbc.com/news'
             base = 'https://www.bbc.com/search?q=' if action == 'news' else 'https://www.bing.com/search?q='
-            return base + quote_plus(' '.join(tokens))
+            return base + quote_plus(query)
         if action == 'open' and set(args) == {'url'}:
             url = args['url']
             if url in self.links.values() or any(url in (u, u.rstrip('.,!?:;)]')) for u in self.urls):
                 return url
+            raise UnlistedPage
         if action == 'follow' and set(args) == {'link'} and type(args['link']) is int:
             return self.links[args['link']]
         raise ValueError
@@ -205,9 +227,6 @@ class Browser(BaseTool):
             url = self.target(action, args)
             if not valid_url(url):
                 raise ValueError
-            if self.loads >= 4:
-                return {'status': 'error', 'error': 'Page limit reached. Use existing evidence.'}
-            self.loads += 1
             page = navigate(url, self.display, self.cancelled)
             if 'error' in page or not valid_url(page['url']):
                 raise OSError
@@ -244,6 +263,8 @@ class Browser(BaseTool):
                 raise ValueError
             form = json.loads(params) if isinstance(params, str) else params
             result = self.run(**form)
+        except UnlistedPage:
+            result = {'status': 'error', 'error': 'Do not guess or retry URLs. Use follow with a returned link number or answer from the pages already visited.'}
         except PrivateQuery:
             result = {'status': 'error', 'error': 'Query withheld locally for privacy. Use a general public topic. Do not encode or split private details.'}
         except (ValueError, KeyError, TypeError, AttributeError, RecursionError):

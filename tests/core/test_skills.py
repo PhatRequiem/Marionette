@@ -35,6 +35,7 @@ class SkillsTests(unittest.TestCase):
 
     def test_chromium_skill_discovery_and_browser_examples(self):
         from browser_tool import Browser
+        from log_tool import QueryLogs
         from jsonschema import validate
         import re
 
@@ -47,8 +48,9 @@ class SkillsTests(unittest.TestCase):
         self.assertTrue(skill['success'])
         examples = [json.loads(item) for item in re.findall(r'`({[^}]+})`', skill['content'])]
         for args in examples:
-            validate(args, Browser.parameters)
-        self.assertEqual({args['action'] for args in examples},
+            validate(args, QueryLogs.parameters if 'lookup' in args else Browser.parameters)
+        self.assertEqual(examples[0], {'lookup': 'setup', 'target': 'startup'})
+        self.assertEqual({args['action'] for args in examples if 'action' in args},
                          set(Browser.parameters['properties']['action']['enum']))
 
     def test_originals_override_reload_revisions_and_reset(self):

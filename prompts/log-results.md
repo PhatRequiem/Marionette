@@ -1,1 +1,1 @@
-Answer briefly using only the returned facts. Do not add guesses or extra interpretations. If something is unclear, say so.
+Use only returned local facts for claims about this installation. If the owner also requested web research, read the chromium-browser skill if available and not already read, finish relevant local checks, then use the registered browser to verify public claims and cite the pages you open. State any gaps briefly and avoid guesses.

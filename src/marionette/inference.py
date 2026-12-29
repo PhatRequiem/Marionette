@@ -12,6 +12,7 @@ from qwen_agent.llm.base import ModelServiceError
 from qwen_agent.llm.oai import TextChatAtOAI
 from qwen_agent.llm.schema import Message
 from qwen_agent.tools.base import ToolServiceError
+from qwen_agent.settings import MAX_LLM_CALL_PER_RUN
 
 from coordination import Coordinator
 
@@ -170,7 +171,20 @@ class API:
                 kwargs['messages'] = self.wire_messages(kwargs['messages'])
                 if coordinator.browser_used:
                     # Enforce the same restriction in dispatch, including parallel calls.
-                    kwargs['tools'] = [t for t in kwargs.get('tools', []) if t['function']['name'] == 'browser']
+                    final_request = coordinator.request_number >= MAX_LLM_CALL_PER_RUN
+                    kwargs['tools'] = [t for t in kwargs.get('tools', [])
+                                       if not final_request and t['function']['name'] == 'browser']
+                    reminder = self.feature_prompt('browser-results.md')
+                    if final_request:
+                        # End the tool transcript with a fresh answer cue on the wire only.
+                        kwargs['messages'].append({'role': 'user', 'content': (
+                            'Application reminder: Research has ended. Tools are unavailable. '
+                            'Give the final answer now in plain Markdown without tool calls or XML. '
+                            + reminder)})
+                    else:
+                        system = dict(kwargs['messages'][0])
+                        system['content'] += '\n\n' + reminder
+                        kwargs['messages'] = [system, *kwargs['messages'][1:]]
                 elif coordinator.log_result_received:
                     # Qwen requires one initial system message. Amend a copy for
                     # this follow-up only; keep instructions out of tool data/history.
@@ -192,7 +206,7 @@ class API:
                             raise RuntimeError('Session is closing.')
                         for choice in chunk.choices:
                             requested_tool = requested_tool or bool(choice.delta.tool_calls)
-                            if choice.delta.tool_calls and not self.tools:
+                            if choice.delta.tool_calls and (not self.tools or (coordinator.browser_used and not kwargs['tools'])):
                                 raise RuntimeError('Tools are not enabled in this integration.')
                             finish = choice.finish_reason or finish
                         if chunk.usage:
@@ -226,6 +240,8 @@ class API:
             raise RuntimeError('Generation cancelled.')
         if finish not in ('stop', 'length') or any(m.function_call for m in response[last_tool + 1:]):
             raise RuntimeError('Response ended without a completion status; partial reply was not kept.')
+        if coordinator.browser_used and answer.lstrip().startswith('<tool_call>'):
+            raise RuntimeError('Browser research ended with an unexecuted tool call instead of an answer.')
         if reasoning:
             diagnostics.log('Reasoning: ' + json.dumps(reasoning, ensure_ascii=False))
         if self.tools and answer and on_delta is not None:

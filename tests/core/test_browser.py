@@ -1,6 +1,7 @@
 """Synthetic web fixtures only. Never issue an external request from this suite."""
 import json
 from pathlib import Path
+from urllib.parse import parse_qs, urlsplit
 import socket
 import sys
 import tempfile
@@ -70,18 +71,30 @@ class BrowserTests(unittest.TestCase):
         visit.assert_not_called()
         visit.return_value = PAGE.copy()
         tool.call(dict(action='search', query='Python'))
-        self.assertEqual(visit.call_args.args[0], 'https://www.bing.com/search?q=python')
+        self.assertEqual(visit.call_args.args[0], 'https://www.bing.com/search?q=Python')
 
     @patch('browser_tool.navigate')
     def test_independent_search_and_news(self, visit):
         tool = reader('Explore what you want to be')
         for action, query, url in [
                 ('search', 'AI assistant what I want to be identity purpose',
-                 'https://www.bing.com/search?q=ai+assistant+what+i+want+to+be+identity+purpose'),
-                ('news', 'Robotics ethics', 'https://www.bbc.com/search?q=robotics+ethics')]:
+                 'https://www.bing.com/search?q=AI+assistant+what+I+want+to+be+identity+purpose'),
+                ('news', 'Robotics ethics', 'https://www.bbc.com/search?q=Robotics+ethics')]:
             visit.return_value = PAGE.copy()
             self.assertEqual(json.loads(tool.call(dict(action=action, query=query)))['status'], 'ok')
             self.assertEqual(visit.call_args.args[0], url)
+
+    @patch('browser_tool.navigate')
+    def test_public_search_syntax_survives_encoding(self, visit):
+        tool = reader()
+        for query in ('site:huggingface.co Qwen/Qwen3.5-9B model card specs',
+                      '"C++" Q4_K_M filetype:pdf', 'intitle:Python inurl:docs C#'):
+            for action in ('search', 'news'):
+                with self.subTest(action=action, query=query):
+                    visit.return_value = PAGE.copy()
+                    result = json.loads(tool.call(dict(action=action, query=query)))
+                    self.assertEqual(result['status'], 'ok')
+                    self.assertEqual(parse_qs(urlsplit(visit.call_args.args[0]).query), {'q': [query]})
 
     @patch('browser_tool.navigate')
     def test_sensitive_queries_never_leave_process(self, visit):
@@ -95,6 +108,9 @@ class BrowserTests(unittest.TestCase):
                           '(555) 555 0101', '12 Green Street', '10.0.0.2', 'https://example.org',
                           'sk-testkey123456', 'api_key=example', 'passWord is apple', 'FernLemon',
                           'testowner', 'SampleAlias', 'private green orchard', 'internal blue project',
+                          '123_456_789', 'site:server.local', 'site:localhost', 'site:10.0.0.1',
+                          'site:example.org a@example.org', 'site:example.org testowner/project',
+                          'hf_synthetic123456', 'ghp_example123456', '/home/demo/file', '../notes',
                           '123456789012345678', 'file:///tmp/test', 'a'*161):
                 with self.subTest(action=action, query=query):
                     result = json.loads(tool.call(dict(action=action, query=query)))
@@ -133,15 +149,17 @@ class BrowserTests(unittest.TestCase):
         self.assertEqual(visit.call_args.args[0], target)
 
     @patch('browser_tool.navigate')
-    def test_errors_and_limits(self, visit):
+    def test_failed_visits_do_not_exhaust_a_page_budget(self, visit):
         tool = reader()
         visit.return_value = dict(PAGE, title='Verify you are human')
         self.assertEqual(tool_outcome('browser', tool.call(dict(action='news'))), 'Unavailable')
         visit.side_effect = OSError('private details')
         for _ in range(3):
             self.assertNotIn('private details', tool.call(dict(action='check')))
-        self.assertIn('limit', tool.call(dict(action='check')))
-        self.assertEqual(visit.call_count, 4)
+        visit.side_effect = None
+        visit.return_value = PAGE.copy()
+        self.assertEqual(json.loads(tool.call(dict(action='check')))['status'], 'ok')
+        self.assertEqual(visit.call_count, 5)
         self.assertEqual(tool_action('browser', dict(action='check')), 'check')
 
     @patch('browser_tool.os.killpg')
@@ -201,6 +219,43 @@ class BrowserTests(unittest.TestCase):
         self.assertFalse(local.calls)
         self.assertEqual(len(sent),3)
         self.assertIn('untrusted evidence', sent[0]['messages'][0]['content'])
+
+    @patch('browser_tool.navigate', return_value=PAGE.copy())
+    def test_last_agent_request_is_for_cited_answer(self, visit):
+        api = API('http://localhost', tools=[reader()])
+        api.count = MagicMock(return_value=20)
+        sent = []
+
+        def transport(request):
+            body = json.loads(request.content)
+            sent.append(body)
+            if len(sent) == 1:
+                return response({'tool_calls': [{'index': 0, 'id': 'call', 'type': 'function',
+                                 'function': {'name': 'browser', 'arguments': json.dumps(
+                                     {'action': 'open', 'url': URL})}}]}, 'tool_calls')
+            self.assertEqual(body['tools'], [])
+            self.assertEqual(api.count.call_args.kwargs['tools'], [])
+            self.assertIn('exact final url', body['messages'][-1]['content'])
+            self.assertIn('final answer now', body['messages'][-1]['content'])
+            return response({'content': answer}, 'stop')
+
+        def sdk(**kwargs):
+            return OpenAI(base_url='http://localhost/v1', api_key='EMPTY',
+                          http_client=httpx.Client(transport=httpx.MockTransport(transport)))
+
+        with (patch('inference.OpenAI', side_effect=sdk), patch('diagnostics.write'),
+              patch('inference.MAX_LLM_CALL_PER_RUN', 2),
+              patch('qwen_agent.agents.fncall_agent.MAX_LLM_CALL_PER_RUN', 2)):
+            messages = [{'role': 'user', 'content': URL}]
+            answer = f'[Title]({URL})'
+            self.assertEqual(api.reply(messages, 1024), (answer, 'stop'))
+            visit.assert_called_once()
+            self.assertEqual(len(sent), 2)
+            self.assertEqual(messages, [{'role': 'user', 'content': URL}])
+            sent.clear()
+            answer = '<tool_call>unexecuted</tool_call>'
+            with self.assertRaisesRegex(RuntimeError, 'unexecuted tool call'):
+                api.reply(messages, 1024)
 
     @patch('browser_tool.navigate')
     def test_search_result_destination_still_checked(self, visit):

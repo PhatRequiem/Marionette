@@ -34,7 +34,7 @@ for source in browser_tool.py browser_driver.py browser_network.py discord_acces
         exit 1
     fi
 done
-for prompt in browser.md identity.md log-queries.md log-results.md skills.md; do
+for prompt in browser.md browser-results.md identity.md log-queries.md log-results.md skills.md; do
     if [[ ! -s "$ROOT/prompts/$prompt" ]]; then
         echo "Missing application prompt: $prompt" >&2
         exit 1
