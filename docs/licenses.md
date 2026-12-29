@@ -1,6 +1,6 @@
 # Active software and model licenses
 
-The local runtime and application dependencies are free and open source. Terminal operation has no paid feature, subscription, vendor account, or license-server requirement; downloads require internet access during setup. Optional Discord access depends on Discord’s proprietary hosted service, an account, bot credentials, and internet access. No paid Discord feature is required for this text-DM integration. Model licensing is reviewed separately below.
+The local runtime and application dependencies are free and open source. Terminal operation has no paid feature, subscription, vendor account, or license-server requirement; downloads require internet access during setup. Optional Discord access depends on Discord’s proprietary hosted service, an account, bot credentials, and internet access. No paid Discord feature is required for this text-DM integration. Optional [public web lookups](web-access.md) use the existing Python standard library and OpenSSL. External sites and their content have their own terms. No paid search tier or provider SDK is required. Model licensing is reviewed separately below.
 
 ## Runtime and setup
 

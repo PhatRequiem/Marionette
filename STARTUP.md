@@ -15,6 +15,8 @@ cd /home/phatkitty/Projects/Marionette
 
 This starts her and opens three windows named **Connections and requests**, **Model processing**, and **Reasoning**. Main chat shows messages and answers. The [Reasoning window](docs/logs.md) streams local reasoning and tool summaries for both terminal and Discord turns. Choose the owner (initially **Phat**) or **Add new terminal profile** when prompted, then wait for **Ready** and the `>` prompt. Contact profiles persist between launches; see [identities](docs/contacts.md). You can now chat in this terminal.
 
+The owner has [read-only web access](docs/web-access.md) in terminal and linked DMs. Try “Check whether you can reach the internet.” Public search terms and requested links go to external sites. For offline chat without the web tool, use `MARIONETTE_WEB=0 ./scripts/native-linux/chat.sh`.
+
 ## 2. Connect Discord — optional
 
 As the terminal owner, check `/ddm` before connecting. General DMs default to **on**. Use `/ddm off` to restrict access to the owner and explicitly allowed users. See [DM rules](docs/discord.md).

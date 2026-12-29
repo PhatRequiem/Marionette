@@ -193,7 +193,8 @@ class ClientTests(unittest.TestCase):
                         [sys.executable, str(ROOT / 'src/marionette/session.py'),
                          sys.executable, str(ROOT / 'tests/core/fake_server.py')],
                         stdin=subprocess.PIPE, stdout=output, stderr=subprocess.STDOUT,
-                        text=True, cwd=directory)
+                        text=True, cwd=directory,
+                        env=dict(os.environ, MARIONETTE_WEB='1' if action == 'eof' else '0'))
                     try:
                         process.stdin.write('1\n')
                         process.stdin.flush()
@@ -215,7 +216,11 @@ class ClientTests(unittest.TestCase):
                         self.assertIn('8192 tokens', report)
                         self.assertIn('| Model name | Unverified |', report)
                         self.assertIn('| Discord | Not observed running |', report)
-                        self.assertIn('| Registered tools | list_skills, manage_skill, read_scratchpads, read_skill, update_scratchpad, update_soul |', report)
+                        names = 'list_skills, manage_skill, read_scratchpads, read_skill, update_scratchpad, update_soul'
+                        if action == 'eof':
+                            names += ', web'
+                        self.assertIn(f'| Registered tools | {names} |', report)
+                        self.assertEqual('| Tool: web | Available |' in report, action == 'eof')
                         self.assertIn('| Tool: update_contact_notes | Available |', report)
                         with self.assertRaises(ProcessLookupError):
                             os.kill(pid, 0)

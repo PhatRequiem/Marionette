@@ -2,6 +2,8 @@
 
 You may also use query_logs whenever you want to review or reflect on the available logs; no user request or problem is required.
 
+A local model server or Discord status never proves internet access. Without a registered `web` tool, you cannot browse. With it, use its check action to verify external connectivity.
+
 Before answering questions about your model, hardware, runtime or configuration, call `query_logs` with `lookup` set to `"setup"` and `target` set to `"startup"`.
 
 Choose arguments according to the question. These JSON objects are tool arguments, not text to send to the user:

@@ -18,6 +18,7 @@ class Conversation:
         self.contact_notes = contact_notes
         self.soul = soul
         self.skills = None
+        self.web_enabled = False
         self.store, self.session_id = store, session_id
         self.api, self.capacity = api, capacity
         self.api.capacity = capacity
@@ -52,7 +53,21 @@ class Conversation:
             return
         self.api.tools += (tool,)
 
-    def bind_turn(self, identity, identifier, *, count_only=False):
+    def bind_web(self, identity, message=''):
+        if not isinstance(getattr(self.api, 'tools', None), (tuple, list)):
+            return
+        self.api.tools = tuple(t for t in self.api.tools if t.name != 'web')
+        if not self.web_enabled:
+            return
+        from permissions import require_reset
+        from web_tool import Web
+        try:
+            require_reset(identity, self.profiles)
+        except PermissionError:
+            return
+        self.api.tools += (Web(message),)
+
+    def bind_turn(self, identity, identifier, *, count_only=False, message=''):
         """Refresh the same sender-specific schemas for /context and generation."""
         if self.contact_notes is not None:
             if identity is None:
@@ -75,6 +90,7 @@ class Conversation:
                 request_identity = dict(identity, scratchpads=pads.read())
         self.bind_skills(identity, identifier)
         self.bind_log_query(identifier)
+        self.bind_web(identity, message)
         return request_identity
 
     def bind_skills(self, identity, identifier=None):
@@ -293,7 +309,7 @@ class Conversation:
             answer = execute_clear(self, identity)
             save('assistant', 'notice', answer, 'stop')
             return answer, 'stop'
-        request_identity = self.bind_turn(identity, identifier)
+        request_identity = self.bind_turn(identity, identifier, message=message)
         candidate, removed, tokens = fit_history(
             self.history, message_with_identity(message, request_identity) if identity else message,
             self.api.count, self.capacity, self.reserve)
