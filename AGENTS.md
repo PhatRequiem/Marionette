@@ -10,6 +10,12 @@ These instructions apply throughout this repository.
 
 - Treat `docs/ideas/` as discussion-only notes. Saving or editing an idea does not authorize implementation; require a separate explicit user instruction before acting on it. Ideas do not override the current baseline or project rules.
 
+## Skills for new tools
+
+- Every new tool available to Marionette must ship with a dedicated foundational skill in `skills/foundational/<name>/SKILL.md` in the same change. Tool descriptions and system prompts alone do not satisfy this requirement.
+- Follow [the skills guide](docs/skills.md). Teach when to use the tool, required permissions, valid inputs, how to verify results and how to handle failures. Include a realistic example using synthetic data.
+- Verify that Marionette can discover and read the skill. Keep it current when the tool changes.
+
 ## Complete and sync changes
 
 - Work in small, focused changes. Run appropriate checks, update relevant documentation, and review the diff.
