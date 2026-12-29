@@ -63,7 +63,7 @@ class BrowserTests(unittest.TestCase):
     @patch('browser_tool.navigate')
     def test_message_scope(self, visit):
         tool = reader('Search Python user@example.org')
-        for args in [dict(action='open', url=URL), dict(action='search', query='secret'),
+        for args in [dict(action='open', url=URL), dict(action='search', query='user@example.org'),
                      dict(action='search', query='user'), dict(action='follow', link=True),
                      dict(action='check', script='anything'), dict(action='click')]:
             self.assertEqual(json.loads(tool.call(args))['status'], 'error')
@@ -71,6 +71,52 @@ class BrowserTests(unittest.TestCase):
         visit.return_value = PAGE.copy()
         tool.call(dict(action='search', query='Python'))
         self.assertEqual(visit.call_args.args[0], 'https://www.bing.com/search?q=python')
+
+    @patch('browser_tool.navigate')
+    def test_independent_search_and_news(self, visit):
+        tool = reader('Explore what you want to be')
+        for action, query, url in [
+                ('search', 'AI assistant what I want to be identity purpose',
+                 'https://www.bing.com/search?q=ai+assistant+what+i+want+to+be+identity+purpose'),
+                ('news', 'Robotics ethics', 'https://www.bbc.com/search?q=robotics+ethics')]:
+            visit.return_value = PAGE.copy()
+            self.assertEqual(json.loads(tool.call(dict(action=action, query=query)))['status'], 'ok')
+            self.assertEqual(visit.call_args.args[0], url)
+
+    @patch('browser_tool.navigate')
+    def test_sensitive_queries_never_leave_process(self, visit):
+        tool = Browser('Email violet@example.org', 'headless', lambda: False,
+                       identity={'display_name': 'TestOwner', 'preferred_name': 'SampleAlias',
+                                 'contact_notes': {'content': 'private green orchard'},
+                                 'scratchpads': {'focus': {'content': 'internal blue project'}}},
+                       history=['my password is FernLemon'])
+        for action in ('search', 'news'):
+            for query in ('violet', 'a@example.org', 'a＠example.org', '123-45-6789',
+                          '(555) 555 0101', '12 Green Street', '10.0.0.2', 'https://example.org',
+                          'sk-testkey123456', 'api_key=example', 'passWord is apple', 'FernLemon',
+                          'testowner', 'SampleAlias', 'private green orchard', 'internal blue project',
+                          '123456789012345678', 'file:///tmp/test', 'a'*161):
+                with self.subTest(action=action, query=query):
+                    result = json.loads(tool.call(dict(action=action, query=query)))
+                    self.assertEqual(result['status'], 'error')
+                    self.assertNotIn(query, result['error'])
+        visit.assert_not_called()
+        visit.return_value = PAGE.copy()
+        self.assertEqual(json.loads(tool.call(dict(action='search', query='public science')))['status'], 'ok')
+
+    @patch('browser_tool.navigate')
+    def test_beyond_eight_calls_and_cancellation(self, visit):
+        stop = MagicMock(return_value=False)
+        tool = Browser(URL, 'headless', stop)
+        visit.return_value = PAGE.copy()
+        tool.call(dict(action='open', url=URL))
+        for _ in range(10):
+            self.assertEqual(json.loads(tool.call(dict(action='find', query='Public')))['status'], 'ok')
+        visit.return_value = PAGE.copy()
+        self.assertEqual(json.loads(tool.call(dict(action='search', query='astronomy')))['status'], 'ok')
+        stop.return_value = True
+        self.assertEqual(json.loads(tool.call(dict(action='news')))['status'], 'error')
+        self.assertEqual(visit.call_count, 2)
 
     @patch('browser_tool.navigate')
     def test_read_and_follow(self, visit):

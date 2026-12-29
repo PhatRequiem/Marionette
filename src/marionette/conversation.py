@@ -65,7 +65,9 @@ class Conversation:
             require_reset(identity, self.profiles)
         except PermissionError:
             return
-        self.api.tools += (Browser(message, self.browser_mode, self.api.is_set),)
+        history = (entry['content'] for entry in self.history if entry['role'] == 'user') if message else ()
+        self.api.tools += (Browser(message, self.browser_mode, self.api.is_set,
+                                   identity=identity, history=history),)
 
     def bind_turn(self, identity, identifier, *, count_only=False, message=''):
         """Refresh the same sender-specific schemas for /context and generation."""
@@ -90,7 +92,7 @@ class Conversation:
                 request_identity = dict(identity, scratchpads=pads.read())
         self.bind_skills(identity, identifier)
         self.bind_log_query(identifier)
-        self.bind_browser(identity, message)
+        self.bind_browser(request_identity, message)
         return request_identity
 
     def bind_skills(self, identity, identifier=None):

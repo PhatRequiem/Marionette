@@ -9,6 +9,7 @@ import signal
 import subprocess
 import tempfile
 import time
+import unicodedata
 from urllib.parse import parse_qs, quote_plus, urlsplit
 
 from qwen_agent.tools import BaseTool
@@ -85,7 +86,58 @@ def search_destination(href):
 
 
 def terms(text):
-    return re.findall(r'[^\W_]+', text.casefold())
+    return re.findall(r'[^\W_]+', unicodedata.normalize('NFKC', text).casefold())
+
+
+class PrivateQuery(ValueError):
+    """Do not echo a rejected query into tool output."""
+
+
+# Check the original structure before turning punctuation into separate search words.
+SENSITIVE = re.compile(
+    r'[@/\\%=_:]|(?:\d[\s.()+-]*){7}|\b(?:\d{1,3}\.){3}\d{1,3}\b'
+    r'|\b(?:(?:sk|ghp|github|xox[baprs])[- ]|akia)[a-z0-9]{8,}'
+    r'|\b[0-9a-f]{8}-[0-9a-f]{4}-'
+    r'|\b(?=[a-z0-9]{12,}\b)(?=[a-z0-9]*\d)(?=[a-z0-9]*[a-z])[a-z0-9]+'
+    r'|\b\d{1,6}\s+(?:\w+\s+){1,4}(?:street|st|road|rd|avenue|ave|lane|ln|drive|dr|blvd)\b'
+    r'|\b\w+\s+at\s+\w+\s+dot\s+\w+\b', re.I)
+CREDENTIAL = re.compile(
+    r'\b(?:password|passphrase|passcode|secret|api[ _-]?key|access[ _-]?token|token|bearer|pin|ssn)'
+    r'\b(?:\s+is\b|\s*[:=]|\s+)\s*["\x27]?([\w.-]+)', re.I)
+
+
+class SearchPrivacy:
+    """Turn-local comparisons against already supplied context. No additional file access."""
+
+    def __init__(self, message, identity, history):
+        self.blocked = set()
+        for key in ('display_name', 'preferred_name', 'sender_id', 'contact_uuid'):
+            self.blocked.update(terms(identity.get(key) or ''))
+        private = [identity.get('contact_notes', {}).get('content', '')]
+        private.extend(pad['content'] for pad in identity.get('scratchpads', {}).values())
+        self.phrases = set()
+        for text in private:
+            words = terms(text)
+            self.phrases.update(zip(words, words[1:], words[2:]))
+        for text in [message, *private, *history]:
+            text = unicodedata.normalize('NFKC', text)
+            for value in CREDENTIAL.findall(text):
+                self.blocked.update(terms(value))
+            for handle in re.findall(r'[\w.+-]{0,128}@[\w-]*', text):
+                self.blocked.update(terms(handle.split('@')[0] or handle))
+
+    def keywords(self, query):
+        if not isinstance(query, str) or len(query) > 160:
+            raise ValueError
+        text = unicodedata.normalize('NFKC', query)
+        words = terms(text)
+        if not words or len(text) > 160 or any(len(word) > 24 for word in words):
+            raise ValueError
+        if (not text.isprintable() or SENSITIVE.search(text) or CREDENTIAL.search(text)
+                or self.blocked.intersection(words)
+                or self.phrases.intersection(zip(words, words[1:], words[2:]))):
+            raise PrivateQuery
+        return words
 
 
 def clean(text):
@@ -96,39 +148,38 @@ class Browser(BaseTool):
     name = 'browser'
     description = (
         'For research, call read_skill with name chromium-browser first, before calling this tool. '
-        'Read public websites through Chromium. check tests live HTTPS. search uses public keywords '
-        'from this user message. news opens BBC headlines or searches BBC. open takes a supplied HTTPS '
+        'Read public websites through Chromium. check tests live HTTPS. formulate your own public search and news queries. '
+        'Exclude private details, identifiers and credentials. news opens BBC headlines or searches BBC. open takes a supplied HTTPS '
         'URL. follow opens a numbered link from a result. more continues reading. find locates text. '
         'Use only for requested public information. Never send private information.')
     parameters = {'type': 'object', 'properties': {
         'action': {'type': 'string', 'enum': ['check', 'search', 'news', 'open', 'follow', 'more', 'find']},
-        'query': {'type': 'string', 'description': 'search or news keywords, or text to find.'},
+        'query': {'type': 'string', 'description': 'Your own public search or news query (up to 160 characters), or text to find.'},
         'url': {'type': 'string', 'description': 'open only. Exact HTTPS URL supplied by the sender.'},
         'link': {'type': 'integer', 'description': 'follow only. Number from links.'}},
         'required': ['action']}
 
-    def __init__(self, message, display, cancelled):
+    def __init__(self, message, display, cancelled, *, identity=None, history=()):
         super().__init__()
         self.display = display
         self.cancelled = cancelled
-        self.allowed = set(terms(re.sub(r'https?://\S+|\S+@\S+|\S{32,}', '', message, flags=re.I)))
+        self.privacy = SearchPrivacy(message, identity or {}, history)
         self.urls = re.findall(r'https://[^\s<>"\x60]+', message)
         self.links = {}
         self.page = None
         self.offset = 0
-        self.calls = self.loads = 0
+        self.loads = 0
 
     def target(self, action, args):
         if action == 'check' and not args:
             return 'https://www.wikipedia.org/'
-        if action == 'news' and not set(args) - {'query'} and set(terms(args.get('query', ''))) <= {
-                'latest', 'current', 'breaking', 'world', 'news', 'headlines', 'today', 'top'}:
+        if action == 'news' and not args:
             return 'https://www.bbc.com/news'
         if action in ('search', 'news') and set(args) == {'query'}:
-            tokens = terms(args['query'])
-            if not 1 <= len(tokens) <= 8 or any(t not in self.allowed or len(t) > 24
-                                                or re.search(r'\d{7}', t) for t in tokens):
-                raise ValueError
+            tokens = self.privacy.keywords(args['query'])
+            if action == 'news' and set(tokens) <= {
+                    'latest', 'current', 'breaking', 'world', 'news', 'headlines', 'today', 'top'}:
+                return 'https://www.bbc.com/news'
             base = 'https://www.bbc.com/search?q=' if action == 'news' else 'https://www.bing.com/search?q='
             return base + quote_plus(' '.join(tokens))
         if action == 'open' and set(args) == {'url'}:
@@ -140,8 +191,7 @@ class Browser(BaseTool):
         raise ValueError
 
     def run(self, action, **args):
-        self.calls += 1
-        if self.calls > 8 or self.cancelled():
+        if self.cancelled():
             return {'status': 'error', 'error': 'Stop browsing. Answer with existing evidence.'}
         if action == 'more' and not args and self.page:
             if self.offset >= len(self.page['text']):
@@ -194,8 +244,10 @@ class Browser(BaseTool):
                 raise ValueError
             form = json.loads(params) if isinstance(params, str) else params
             result = self.run(**form)
+        except PrivateQuery:
+            result = {'status': 'error', 'error': 'Query withheld locally for privacy. Use a general public topic. Do not encode or split private details.'}
         except (ValueError, KeyError, TypeError, AttributeError, RecursionError):
-            result = {'status': 'error', 'error': 'Use public keywords from this message, a supplied HTTPS URL or a returned link number.'}
+            result = {'status': 'error', 'error': 'Use a short public query (up to 160 characters), a supplied HTTPS URL or a returned link number.'}
         except (OSError, subprocess.SubprocessError):
             result = {'status': 'unavailable', 'error': 'Chromium could not read this page. No information verified.'}
         return json.dumps(result, ensure_ascii=False).replace('<', r'\u003c').encode('utf-8', 'replace').decode()
