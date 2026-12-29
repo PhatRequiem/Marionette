@@ -6,7 +6,7 @@ Local terminal chat with HauhauCS Qwen3.5-9B Uncensored Aggressive using a small
 
 Follow [STARTUP.md](STARTUP.md) to launch her in the terminal and optionally connect Discord. It lists the steps in order and explains how to stop each part.
 
-Marionette has [15 foundational skills](docs/skills.md). She can create and revise private procedures in owner conversations. Owner-only [reset commands](docs/reset-memory.md) work in terminal and Discord without reloading the model. `/resetmemory` keeps skills, `/resetskills` keeps memory, and `/resetall` clears both while retaining the originals.
+Marionette has [16 foundational skills](docs/skills.md). She can create and revise private procedures in owner conversations. Owner-only [reset commands](docs/reset-memory.md) work in terminal and Discord without reloading the model. `/resetmemory` keeps skills, `/resetskills` keeps memory, and `/resetall` clears both while retaining the originals.
 
 For a new installation, see [local setup](docs/setup.md). Setup downloads and verifies the pinned runtime and model. Terminal chat works offline.
 

@@ -95,6 +95,7 @@ def clean(text):
 class Browser(BaseTool):
     name = 'browser'
     description = (
+        'For research, call read_skill with name chromium-browser first, before calling this tool. '
         'Read public websites through Chromium. check tests live HTTPS. search uses public keywords '
         'from this user message. news opens BBC headlines or searches BBC. open takes a supplied HTTPS '
         'URL. follow opens a numbered link from a result. more continues reading. find locates text. '

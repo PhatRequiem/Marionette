@@ -33,8 +33,26 @@ class SkillsTests(unittest.TestCase):
         self.tool = ManageSkill(self.lib, True, 'synthetic')
         self.create = dict(action='create', name='demo', content='Check once. Check twice.', description='Review: "notes"')
 
+    def test_chromium_skill_discovery_and_browser_examples(self):
+        from browser_tool import Browser
+        from jsonschema import validate
+        import re
+
+        self.assertIn('chromium-browser', self.lib.index)
+        listing = ListSkills(self.lib, True, 'synthetic')
+        found = json.loads(listing.call({'query': 'chromium browser'}))
+        self.assertIn('chromium-browser', [item['name'] for item in found['skills']])
+        reader = ReadSkill(self.lib, True, 'synthetic')
+        skill = json.loads(reader.call({'name': 'chromium-browser'}))
+        self.assertTrue(skill['success'])
+        examples = [json.loads(item) for item in re.findall(r'`({[^}]+})`', skill['content'])]
+        for args in examples:
+            validate(args, Browser.parameters)
+        self.assertEqual({args['action'] for args in examples},
+                         set(Browser.parameters['properties']['action']['enum']))
+
     def test_originals_override_reload_revisions_and_reset(self):
-        self.assertEqual(len(self.lib.listing()['skills']), 15)
+        self.assertEqual(len(self.lib.listing()['skills']), 16)
         original = self.lib.read('problem-solving')
         name = original['name']
         self.lib.save('edit', name, source='test', content='Private version', description='Owner-exclusive marker', revision=1)
@@ -196,7 +214,7 @@ class SkillsTests(unittest.TestCase):
             self.assertNotIn('Check twice', sent[0]['messages'][0]['content'])
             c.turn('Review', source='discord', sender_id='456')
             self.assertNotIn('manage_skill', {t.name for t in api.tools})
-            self.assertEqual(len(json.loads(next(t for t in api.tools if t.name=='list_skills').call('{}'))['skills']), 15)
+            self.assertEqual(len(json.loads(next(t for t in api.tools if t.name=='list_skills').call('{}'))['skills']), 16)
             c.turn('Review', source='discord', sender_id='123')
             self.assertIn('manage_skill', {t.name for t in api.tools})
             histories = c.histories.copy()

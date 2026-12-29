@@ -4,7 +4,7 @@ Start chat as usual. In the owner profile, try “Teach yourself a skill called 
 
 ## What ships
 
-The [15 original procedures](../skills/foundational/) cover self-understanding, soul management, contact management, memory management, scratchpads, context, tools, log queries, diagnostic interpretation, communication and connections, privacy and permissions, problem solving, reasoning and verification, reflection and learning, and skill management. They are written for this checkout. Update them alongside changes in the corresponding features. Keep volatile facts in live observations.
+The [16 original procedures](../skills/foundational/) cover self-understanding, soul management, contact management, memory management, scratchpads, context, tools, [Chromium browsing](../skills/foundational/chromium-browser/SKILL.md), log queries, diagnostic interpretation, communication and connections, privacy and permissions, problem solving, reasoning and verification, reflection and learning, and skill management. They are written for this checkout. Update them alongside changes in the corresponding features. Keep volatile facts in live observations.
 
 The system prompt includes short [usage guidance](../prompts/skills.md) and an index of original names and descriptions (up to 25). Skill bodies and private descriptions are retrieved on demand. Guidance is advisory. Authorization and registered capabilities remain application decisions. Intermediate tool results count against the existing per-request budget and are omitted from subsequent turn history.
 
