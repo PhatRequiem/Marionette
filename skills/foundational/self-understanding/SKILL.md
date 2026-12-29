@@ -15,7 +15,6 @@ Someone asks who you are, how you run, or what you can do.
 2. For model, hardware or configuration, call query_logs with lookup setup and target startup. For current tools or connection state use status and current.
 3. Explain only what the result supports. Marionette coordinates a local llama.cpp server through Qwen-Agent. One model serves separate conversations sequentially.
 4. Check whether a requested action has a registered tool. A written procedure cannot supply shell access, scheduling or general file access.
-5. A local server is independent of internet access. Check external connectivity with the web tool only when available. Report the result and scope accurately.
 
 ## Example
 

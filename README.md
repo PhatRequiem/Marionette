@@ -8,11 +8,9 @@ Follow [STARTUP.md](STARTUP.md) to launch her in the terminal and optionally con
 
 Marionette has [15 foundational skills](docs/skills.md). She can create and revise private procedures in owner conversations. Owner-only [reset commands](docs/reset-memory.md) work in terminal and Discord without reloading the model. `/resetmemory` keeps skills, `/resetskills` keeps memory, and `/resetall` clears both while retaining the originals.
 
-For a new installation, see [local setup](docs/setup.md). Setup downloads and verifies the pinned runtime and model. Chat works offline.
+For a new installation, see [local setup](docs/setup.md). Setup downloads and verifies the pinned runtime and model; subsequent terminal chat runs are offline.
 
-[Public web access](docs/web-access.md) is enabled for the owner in terminal and linked Discord DMs. Ask for a search, news or a public HTTPS page. Search keywords and requested URLs leave the machine. Launch with `MARIONETTE_WEB=0 ./scripts/native-linux/chat.sh` to disable the web tool.
-
-Optional phone access: [Discord DM setup](docs/discord.md). Launch her first, then optionally use `/startdiscord` as the terminal owner or attach Discord in a fifth terminal. It accepts human one-to-one DMs, sends only final answers to Discord, and displays messages and answers in main chat with reasoning and tool summaries in the separate Reasoning window. Discord requires an account and internet access.
+Optional phone access: [Discord DM setup](docs/discord.md). Launch her first, then optionally use `/startdiscord` as the terminal owner or attach Discord in a fifth terminal. It accepts human one-to-one DMs, sends only final answers to Discord, and displays messages and answers in main chat with reasoning and tool summaries in the separate Reasoning window. Discord requires an account and internet access; the terminal mode remains offline.
 
 ## Status and architecture
 
@@ -72,7 +70,7 @@ Start with these files, in order:
 ## Folder map
 
 - `STARTUP.md`: step-by-step launch and stop guide, with optional features clearly marked.
-- `prompts/` contains guidance for [public web access](prompts/web.md), [identity and contact notes](prompts/identity.md), skills and diagnostic tools.
+- `prompts/` contains guidance for [identity and contact notes](prompts/identity.md), skills and diagnostic tools.
 - `src/marionette/`: application code—terminal chat, optional Discord DMs, rollover, and diagnostic log processing.
 - `scripts/native-linux/`: installation, terminal/Discord launchers, log-window launcher, and pinned dependency manifests.
 - `docs/`: setup requirements, operation, and decisions.

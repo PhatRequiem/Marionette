@@ -2,7 +2,7 @@
 
 An optional Discord bot runs on this computer and accepts one-to-one DMs from human users permitted by the DM rules. Server channels, group DMs, and bots are ignored before their content reaches the model or transcript. A memory reset stops pending answer chunks before the next send. Discord may still deliver a chunk already submitted. Failure of a separate length warning leaves a completed answer recorded as delivered. Only final model answers are sent to Discord; reasoning stays in local diagnostic logs. Short status/error notices may also be sent.
 
-The model stays local. Discord is an external, proprietary service requiring an account, a bot application, and internet access. Your messages and final answers pass through Discord. Terminal chat remains available offline without Discord dependencies. Only DMs linked to the owner can use [public web lookups](web-access.md). General DM admission grants no web access.
+The model stays local. Discord is an external, proprietary service requiring an account, a bot application, and internet access. Your messages and final answers pass through Discord. Terminal chat remains available offline without Discord dependencies.
 
 ## One-time setup
 

@@ -93,7 +93,6 @@ def reset_memory(conversation, *, include_skills=False):
             conversation.bind_scratchpads(owner_id)
         conversation.bind_skills(selected)
         conversation.bind_log_query()
-        conversation.bind_web(selected)
         descriptor = root/'session/log-session.json'
         info = json.loads(descriptor.read_text())
         info['generation'] = generation

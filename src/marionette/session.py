@@ -59,8 +59,6 @@ def chat(api, capacity, store=None, session_id=None, *, on_startup=None):
     conversation.discord_access = DiscordAccess(data)
     conversation.bind_scratchpads(selected['uuid'])
     conversation.bind_log_query()
-    conversation.web_enabled = os.environ.get('MARIONETTE_WEB', '1') == '1'
-    conversation.bind_web(selected_identity)
     diagnostics.log(f'Context policy: capacity={capacity}, reply_budget={conversation.reserve}, '
         f'next_message_allowance={min(2048, capacity // 8)}; setup facts available through query_logs.')
     address = os.environ.get('MARIONETTE_SESSION_SOCKET')

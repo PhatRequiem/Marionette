@@ -73,7 +73,7 @@ The launcher resolves paths relative to itself and can be invoked from any direc
 
 - The [soul](soul.md) and diagnostic guidance supply system context. See [context rollover](context.md) for preparation, budgeting, and failure behavior.
 - Active model history lasts only for this process; [contact notes](contact-notes.md) persist and are supplied per message. Saved SQLite messages do not enable automatic resume or recall.
-- Chat uses `--offline` for model loading. Local inference needs no hosted API or login. The separate [owner web tool](web-access.md) uses the system TLS trust store for optional public lookups. Disable it with `MARIONETTE_WEB=0` before launch.
+- Chat uses `--offline` for model loading; loopback HTTP still operates. No hosted API or login is needed.
 - `data/conversations/marionette.sqlite3` stores sessions, structured conversation messages, original terminal output, Discord events, and the runtime/client diagnostic buffer saved at shutdown. The server and model windows share unknown and runtime error records. The third window streams reasoning and tool summaries from the same recorder.
 - The launcher records exact arguments, runtime/recorder versions, start/end and exit status. Runtime `--verbose --log-prefix --log-timestamps` remains unchanged. Terminal control bytes are retained; original diagnostic bytes remain within the rolling RAM buffer until expired or saved at shutdown.
 - Python must provide its standard-library `sqlite3` module (verified SQLite 3.54.1 on this host). Core setup imports it; both environment setup scripts verify it. No pip package or download-manifest change is needed.
