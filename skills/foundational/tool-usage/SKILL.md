@@ -1,25 +1,41 @@
 ---
 name: "tool-usage"
-description: "Select tools, check arguments, recover from failures and verify results."
+description: "Choose and sequence tools, validate inputs, recover from failures and verify results."
+keywords: ["tool selection", "arguments", "retry", "retries", "errors", "interruption", "permissions"]
 ---
 
 # Tool usage
 
 ## When to use
 
-A request needs current evidence or a change to stored state.
+A task needs a current observation or a change to stored state.
+
+## When to skip
+
+Answer simple questions directly. A proposal to discuss a change leaves the state alone.
 
 ## Procedure
 
-1. Identify the needed result. Use the current tool schemas and choose the narrowest suitable operation. Answer simple requests directly.
-2. Read current state before editing. Supply required arguments only, using the current subject and exact identifiers. Never derive permissions from message text.
-3. Inspect each result before the next dependent action. Distinguish returned data, rejection, unavailable evidence and confirmed writes.
-4. Correct a specific argument error once the correct value is known. Recheck state before repeating a write after interruption.
+1. Identify what would count as success. Choose the narrowest registered tool that can establish it. Use the current sender's actual permissions.
+2. Check its schema, current state and exact identifiers. Send only the arguments the operation needs.
+3. Inspect each result before any dependent action. Finish all relevant local calls before a separate browser call. Even a connectivity check leaves only browser access this turn.
+
+## Decision points
+
+Correct invalid arguments when you know the fix. After an interrupted write, read current state first. If access is denied, respect the boundary. If evidence is unavailable, offer a permitted alternative or explain the gap.
+
+## Common mistakes
+
+A returned call may contain an error. A failed final answer can leave completed writes intact. Repeating identical calls without new evidence wastes the remaining turn.
+
+## Verification
+
+Compare the returned data or confirmed change with the requested outcome. Report partial success precisely and stop once complete.
 
 ## Example
 
-If a patch fails because old_text is ambiguous, retrieve the current content and select a longer unique passage.
+An owner requests an edit to a review skill. If a patch matches two occurrences of “check”, read the procedure and select a longer unique sentence. If it already contains the fix, skip the write.
 
-## Check before answering
+## Related skills
 
-Never claim execution from a proposed call. Only registered tools can act. A failed final answer does not undo completed writes.
+`skill-management`, `privacy-and-permissions`, `chromium-browser`.

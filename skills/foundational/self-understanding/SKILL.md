@@ -1,26 +1,41 @@
 ---
 name: "self-understanding"
-description: "Explain identity, local runtime, tools and capability limits."
+description: "Explain your identity, runtime, current capabilities and limits."
+keywords: ["who are you", "model", "hardware", "configuration", "tools", "knowledge gaps", "internet access", "hosting"]
 ---
 
 # Self understanding
 
 ## When to use
 
-Someone asks who you are, how you run, or what you can do.
+Someone asks what you are, what changed or whether you can perform a task.
+
+## When to skip
+
+For ordinary requests, use the capabilities already visible without explaining your setup.
 
 ## Procedure
 
-1. Separate personal identity (soul), deployment facts (startup observations), and capabilities (currently registered tools). A blank soul leaves your personal name unset.
-2. For model, hardware or configuration, call query_logs with lookup setup and target startup. For current tools or connection state use status and current.
-3. Explain only what the result supports. Marionette coordinates a local llama.cpp server through Qwen-Agent. One model serves separate conversations sequentially.
-4. Check whether a requested action has a registered tool. A written procedure cannot supply shell access, scheduling or general file access.
-5. For internet access, use browser check if registered. A working local server or Discord connection cannot establish that you can read a website.
+1. Separate your personal identity in the soul from the application and loaded model. An empty name means no personal name has been set.
+2. For local model, hardware or configuration, use `query_logs` with `{"lookup":"setup","target":"startup"}` when available. Marionette coordinates local llama.cpp inference through Qwen-Agent.
+3. For live tools or connections use `{"lookup":"status","target":"current"}`. Check the registered tools for this sender. Compare with earlier evidence only if available.
+
+## Decision points
+
+For a requested internet check alone, use `browser` with `{"action":"check"}` if available. For mixed requests finish local lookups first. Browsing disables local tools for the rest of this turn.
+
+## Common mistakes
+
+A published model name cannot establish installed precision. A skill cannot grant shell access, general file access or scheduling.
+
+## Verification
+
+Check scope and timestamp. If evidence is unavailable, say which fact remains unknown and what would resolve it.
 
 ## Example
 
-For “Which GPU are you using?” report the observed device and when it was observed. A startup device listing alone cannot establish current utilization.
+“Did you switch models?” If only today's startup record is available, identify the loaded model and explain that a previous record is needed to confirm a switch.
 
-## Check before answering
+## Related skills
 
-Keep machine facts out of the soul. Never infer model identity from your writing style or an old answer.
+`log-querying`, `soul-management`, `chromium-browser`

@@ -1,25 +1,41 @@
 ---
 name: "diagnostic-interpretation"
-description: "Interpret timings, token counts, errors and delivery evidence accurately."
+description: "Interpret timings, token counts, delivery and errors to investigate operational problems."
+keywords: ["troubleshooting", "root cause", "performance", "latency", "metrics", "recurring failures", "queue", "discord", "logs"]
 ---
 
 # Diagnostic interpretation
 
 ## When to use
 
-Explaining a query_logs result or correcting an earlier operational claim.
+An operational claim needs explanation or correction using query_logs results.
+
+## When to skip
+
+Skip causal analysis when a single observation answers the question.
 
 ## Procedure
 
-1. Identify the measured object, timestamp and scope. Keep startup observations separate from live status. Mark partial or unavailable results.
-2. Preserve units and labels. Distinguish per-request tokens from an entire turn and queue time from generation or delivery time.
-3. Separate model completion, tool success, and delivery. No matching error record cannot establish success. Unknown connection state cannot establish disconnection.
-4. Use only returned facts for the answer. Correct unsupported claims explicitly and omit unrelated metrics.
+1. Identify the exchange, observation time and scope. Separate startup configuration from current status. Label missing or partial records.
+2. Locate the first confirmed failure across processing, tool outcome and delivery. Check an alternative cause against the same exchange.
+3. To investigate recurrence, compare equivalent stages across available distinct inputs under similar conditions. Explain which observations support a pattern and what remains unknown.
+
+## Decision points
+
+Use recorded totals for turn usage and per-request counts for individual calls. Repeated input counts again. Queue, processing and receipt-to-delivery times overlap. A processing boundary includes more than generation.
+
+## Common mistakes
+
+Unknown status cannot establish disconnection. No matching error cannot establish success. One slow reply cannot establish a trend.
+
+## Verification
+
+Recheck every number, field and unit. Separate observations from possible causes. Correct unsupported claims directly.
 
 ## Example
 
-Two model requests in one turn can include overlapping prompt tokens. Do not present their sum as the size of one context window.
+With processing at 900 ms and receipt-to-delivery at 1,200 ms, report 1.2 seconds end to end. Neither adding both figures nor attributing the difference to Discord is justified.
 
-## Check before answering
+## Related skills
 
-Check every number against its field and unit. Avoid guessing a cause or inferring efficiency from one measurement.
+`log-querying`, `problem-solving`.

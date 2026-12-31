@@ -25,6 +25,42 @@ def validate_text(text, limit, multiline=False):
     return text.strip()
 
 
+def validate_keywords(values):
+    if not isinstance(values, list) or len(values) > 10:
+        raise ValueError('Use a list of at most 10 keywords.')
+    keywords = [' '.join(validate_text(value, 40).split()) for value in values]
+    if len({key.casefold() for key in keywords}) != len(keywords):
+        raise ValueError('Use distinct keywords.')
+    return keywords
+
+
+def search_score(skill, words):
+    """Rank whole matches first, then sum the strongest match for each required word."""
+    if not words:
+        return 0
+    name = skill['name']
+    phrase = ' '.join(words)
+    if phrase == name:
+        return 4 * len(words) + 2
+    keywords = [key.casefold() for key in skill['keywords']]
+    if phrase in keywords:
+        return 4 * len(words) + 1
+    description = skill['description'].casefold()
+    score = 0
+    for word in words:
+        if word in keywords:
+            score += 4
+        elif word in name:
+            score += 3
+        elif word in description:
+            score += 2
+        elif any(word in key for key in keywords):
+            score += 1
+        else:
+            return None
+    return score
+
+
 def safe_path(root, *parts):
     path = root
     for part in ('', *parts):
@@ -50,6 +86,8 @@ def atomic_write(path, text):
 def render(skill):
     # JSON strings and flow mappings are YAML-compatible. Keep metadata string-valued.
     fields = {key: skill[key] for key in ('name', 'description', 'metadata')}
+    if skill.get('keywords'):  # Preserve V1 snapshots and fingerprints when omitted.
+        fields['keywords'] = skill['keywords']
     header = ''.join(f'{key}: {json.dumps(value, ensure_ascii=False)}\n' for key, value in fields.items())
     return f"---\n{header}---\n\n{skill['content']}\n"
 
@@ -67,7 +105,10 @@ def parse(path, name):
         fields[key] = json.loads(value)
     if fields.get('name') != name:
         raise ValueError('Skill name does not match its folder.')
+    # The blank line and final newline added by render are outside the body budget.
+    content = content.removeprefix('\n').removesuffix('\n')
     return dict(name=name, description=validate_text(fields.get('description'), 200),
+                keywords=validate_keywords(fields.get('keywords', [])),
                 content=validate_text(content, 6000, True), metadata=fields.get('metadata'))
 
 
@@ -85,7 +126,7 @@ class SkillLibrary:
             skill['metadata'] = {'uuid': str(uuid.uuid5(uuid.NAMESPACE_URL, 'marionette:skill:' + name)),
                                  'origin': 'foundational', 'revision': '1', 'schema': '1'}
             self.base[name] = skill
-        if not self.base or (foundations == FOUNDATIONS and len(self.base) < 15):
+        if not self.base or (foundations == FOUNDATIONS and len(self.base) < 16):
             raise ValueError('Incomplete foundational skill library. Restore the checkout.')
 
         # Public, trusted checkout content only. Personal text never enters the system prompt.
@@ -119,9 +160,7 @@ class SkillLibrary:
     def fingerprint(self, name):
         return hashlib.sha256(render(self.base[name]).encode()).hexdigest()
 
-    def listing(self, *, owner=False, query='', page=1):
-        if type(page) is not int or not 1 <= page <= 10**9 or not isinstance(query, str) or len(query) > 200:
-            raise ValueError('Use a positive page number and a short search phrase.')
+    def _visible_skills(self, owner):
         names = set(self.base)
         if owner:
             directory = safe_path(self.root, 'learned')
@@ -129,22 +168,27 @@ class SkillLibrary:
                 for folder in directory.iterdir():
                     if safe_path(directory, folder.name, 'SKILL.md').is_file():
                         names.add(validate_name(folder.name))
-        results = []
+        for name in sorted(names):
+            yield self.read(name, owner=owner)
+
+    def listing(self, *, owner=False, query='', page=1):
+        if type(page) is not int or not 1 <= page <= 10**9 or not isinstance(query, str) or len(query) > 200:
+            raise ValueError('Use a positive page number and a short search phrase.')
+        matches = []
         offset = (page - 1) * PAGE_SIZE
         words = query.casefold().split()
-        for name in sorted(names):
-            skill = self.read(name, owner=owner)
-            if all(w in (name + ' ' + skill['description']).casefold() for w in words):
-                if offset:
-                    offset -= 1
-                elif len(results) == PAGE_SIZE:
-                    return dict(skills=results, next_page=page + 1)
-                else:
-                    item = dict(name=name, description=skill['description'])
-                    if skill.get('name_conflict'):
-                        item['name_conflict'] = True
-                    results.append(item)
-        return dict(skills=results, next_page=None)
+        for skill in self._visible_skills(owner):
+            name = skill['name']
+            score = search_score(skill, words)
+            if score is not None:
+                item = dict(name=name, description=skill['description'])
+                if skill.get('name_conflict'):
+                    item['name_conflict'] = True
+                matches.append((-score, name, item))
+        matches.sort()
+        end = offset + PAGE_SIZE
+        return dict(skills=[item for _, _, item in matches[offset:end]],
+                    next_page=page + 1 if len(matches) > end else None)
 
     def save(self, action, name, *, source, **args):
         validate_name(name)
@@ -155,11 +199,12 @@ class SkillLibrary:
             previous = None
         if previous and previous.get('name_conflict'):
             raise ValueError('Learned skill conflicts with a new foundation. Operator reconciliation required.')
+        keywords = validate_keywords(args.pop('keywords', previous['keywords'] if previous else []))
         if action == 'create':
             if previous:
                 raise ValueError('Skill already exists. Read before editing.')
             if set(args) != {'content', 'description'}:
-                raise ValueError('Create requires description and content only.')
+                raise ValueError('Create requires description and content with optional keywords.')
             meta = dict(uuid=str(uuid.uuid4()), schema='1', origin='learned', created_at=now)
             revision = 1
             content = args['content']
@@ -190,12 +235,17 @@ class SkillLibrary:
             else:
                 raise ValueError('Edit with content or patch with old_text and new_text.')
         meta.update(updated_at=now, source=validate_text(source, 128), revision=str(revision))
-        skill = dict(name=name, metadata=meta, description=validate_text(description, 200),
+        skill = dict(name=name, metadata=meta, keywords=keywords, description=validate_text(description, 200),
                      content=validate_text(content, 6000, True))
+        if action == 'create':
+            for existing in self._visible_skills(owner=True):
+                if existing['content'] == skill['content']:
+                    raise ValueError(f"Duplicate blocked. Identical procedure already exists as {existing['name']}. "
+                                     "No write. Stop and report the existing name.")
         path = safe_path(self.root, 'overrides' if name in self.base else 'learned', name, 'SKILL.md')
         if previous:
-            if all(previous[k] == skill[k] for k in ('description', 'content')):
-                raise ValueError('No change.')
+            if all(previous[k] == skill[k] for k in ('description', 'content', 'keywords')):
+                return dict(name=name, revision=revision - 1, changed=False)
             archive = safe_path(self.root, 'revisions', name, f'{revision-1}.md')
             if archive.exists():
                 if parse(archive, name) != previous:
@@ -203,7 +253,7 @@ class SkillLibrary:
             else:
                 atomic_write(archive, render(previous))
         atomic_write(path, render(skill))
-        return dict(name=name, revision=revision)
+        return dict(name=name, revision=revision, changed=True)
 
     def restore(self, name, revision):
         """Offline operator recovery. Reapply an archived snapshot as a new revision."""
@@ -215,7 +265,7 @@ class SkillLibrary:
         if snapshot['metadata'].get('uuid') != current['metadata']['uuid']:
             raise ValueError('Revision belongs to a different skill.')
         return self.save('edit', name, revision=latest, source=f'operator restore {revision}',
-                         description=snapshot['description'], content=snapshot['content'])
+                         description=snapshot['description'], content=snapshot['content'], keywords=snapshot['keywords'])
 
     def check_reset(self, *, database=None):
         """Validate the entire deletion plan before either reset changes state."""

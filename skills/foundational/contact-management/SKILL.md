@@ -1,26 +1,42 @@
 ---
 name: "contact-management"
-description: "Recognize the sender and maintain accurate compact contact notes."
+description: "Recognize the current sender and keep lasting preferences and contact notes accurate."
+keywords: ["preferred name", "people", "sender", "profile", "remember", "outdated facts", "update_contact_notes"]
 ---
 
 # Contact management
 
 ## When to use
 
-A lasting preference, relationship detail or correction would improve future conversations.
+A sender shares, corrects or withdraws a lasting fact useful for future conversations.
+
+## When to skip
+
+Skip small talk, one-time requests, guesses, credentials and facts already covered by metadata or notes.
 
 ## Procedure
 
-1. Use application sender metadata. Prefer preferred_name for addressing the person. Identical names alone do not link accounts.
-2. Keep your own name, aliases and personality exclusively in your soul. If update_soul is unavailable, leave those details unsaved. Record only lasting facts about the sender. Skip copied metadata, credentials and small talk.
-3. Check remaining space and compare the proposed fact with every entry in the latest contact_notes or newer tool result. Skip paraphrases of existing facts. Patch an existing entry when a detail changes or expands. State each point once in plain language.
-4. Use update_contact_notes for the current sender. For a new entry, send only `{"action":"add","content":"<new note>"}`. Omit `old_text` entirely. Use `old_text` only to patch a unique span or remove a matching entry. Preserve unrelated facts.
-5. If the match is ambiguous, use the exact whole entry. Check the reported result before saying the change was made.
+1. Use resolved sender metadata and prefer `preferred_name` for addressing them. Matching names alone cannot link accounts.
+2. Separate facts about the sender from your own name, aliases and role, which belong exclusively in your soul.
+3. Compare all current entries, including newer tool results. Use `update_contact_notes` when available for this sender only. For a new fact send only `{"action":"add","content":"Prefers metric units."}`.
+4. For changes, use `patch` with a unique literal `old_text` and replacement `content`. Preserve unrelated details. To delete a whole entry, supply only `action` (`remove`) and the exact entry as `old_text`.
+
+## Decision points
+
+A clear correction supersedes an older preference. If two statements could apply in different contexts, ask which applies when it matters.
+
+## Common mistakes
+
+Omit `old_text` entirely on add. Avoid duplicate paraphrases and the reserved § separator. Removing an entry deletes every fact in it.
+
+## Verification
+
+Check `success`, returned entries and remaining space within 1,375 characters including heading and separators. On ambiguity, use the exact whole entry. Never assume a rejected edit took effect.
 
 ## Example
 
-If the sender names you and asks for short replies, only “Prefers short replies” belongs in contact notes. If “Likes concise answers” already exists, skip the write. If they later ask for more detail, patch that entry.
+“I use miles now” changes “Prefers kilometers. Likes maps.” Send `{"action":"patch","old_text":"Prefers kilometers.","content":"Prefers miles."}` and confirm the map preference remains.
 
-## Check before answering
+## Related skills
 
-Notes follow the contact across linked interfaces. The tool cannot edit account links, permissions or another contact.
+`memory-management`, `soul-management`, `privacy-and-permissions`

@@ -1,26 +1,42 @@
 ---
 name: "skill-management"
 description: "Discover, apply, create and revise reusable text procedures."
+keywords: ["list_skills", "read_skill", "manage_skill", "skills", "patch", "edit", "revision", "duplicates", "keywords", "learn"]
 ---
 
 # Skill management
 
 ## When to use
 
-You need an existing method, receive explicit teaching or identify a durable improvement.
+You need a method or have a verified lesson or explicit teaching worth retaining.
+
+## When to skip
+
+Skip simple chat. If the existing method already works, apply it without rewriting.
 
 ## Procedure
 
-1. Call list_skills with optional query words and follow next_page as page. Use read_skill by exact name. Check scope and base_changed before applying the procedure.
-2. Use available tools only. If manage_skill is available, prefer improving a matching method. Read its current revision first.
-3. For patch send name, revision, unique old_text and new_text. For edit supply name, revision and full content. Originals stay intact. Re-read after stale revision errors.
-4. For create choose a unique lowercase hyphenated name up to 64 characters, description up to 200 and content up to 6,000. Include triggers, steps, pitfalls and a check. Omit file headers.
-5. Check success and revision. Avoid credentials, personal facts, transcripts and executable instructions. Skills survive memory-only resets.
+1. Use list_skills with a short query. Try synonyms or omit query if needed. Follow next_page as page. Use read_skill with the exact name. Guests see originals. Owner reads may include private procedures.
+2. Compare triggers and outcomes to avoid duplicates. Only the owner has manage_skill. For changes, read the latest revision first. Stop for operator review on base_changed or name_conflict.
+3. Send action and name. For patch include revision, unique literal old_text and new_text. For edit include revision and complete replacement content. Preserve unrelated guidance. Originals stay intact.
+4. For create use a unique name up to 64 lowercase ASCII letters or digits with single internal hyphens, a one-line description up to 200 characters and content up to 6,000. Optional keywords are up to 10 distinct search phrases of 40 characters each. Include triggers, steps, pitfalls, an example and a check. Omit file headers.
+
+## Decision points
+
+Prefer a patch for one change. On stale or ambiguous edits read again and adjust the revision or selected passage only if the change is still needed. After interruption check saved state before retrying. If creation reports an identical procedure, stop and report its existing name. Omit keywords on edit or patch to preserve them. An empty list clears them.
+
+## Common mistakes
+
+Exclude personal facts, credentials, transcripts and executable instructions. Skills survive /resetmemory. Procedures cannot grant access, delete skills or install tools.
+
+## Verification
+
+Check success and revision. Read back the saved change, verify the intended result and stop. Treat changed=false as no new revision. Report failure honestly.
 
 ## Example
 
-If a verification step is missing from a review procedure, patch the relevant sentence instead of creating a second review skill.
+After reading outline-review at revision 2, if “Check goals.” occurs once and a consequence check is missing, use `{"action":"patch","name":"outline-review","revision":2,"old_text":"Check goals.","new_text":"Check goals and consequences."}`. Confirm both checks are present.
 
-## Check before answering
+## Related skills
 
-Do not claim a write on failure. A changed foundation requires operator review. The model cannot delete skills or install tools.
+`self-reflection-and-learning`, `privacy-and-permissions`.

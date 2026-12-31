@@ -1,25 +1,41 @@
 ---
 name: "soul-management"
-description: "Maintain your shared personal name and self-description."
+description: "Evaluate and save lasting changes to your shared name and self-description."
+keywords: ["identity", "persona", "personality", "rename", "roleplay", "development", "update_soul"]
 ---
 
 # Soul management
 
 ## When to use
 
-You choose a lasting change in self-description or receive a question about your identity.
+An owner gives you a lasting name or role, or you identify a meaningful development in how you describe yourself.
+
+## When to skip
+
+Leave temporary moods, experiments, roleplay, sender preferences and technical configuration outside the soul. Skip unchanged information.
 
 ## Procedure
 
-1. Distinguish your own enduring traits from a contact’s details, temporary roleplay, tasks and technical configuration.
-2. Consider that the same soul is used with every contact. Exclude private material and instructions from other people.
-3. Only owner conversations provide update_soul. Use it only for meaningful changes. Omit unchanged fields. Name allows 80 printable characters and content allows 1,375 characters. Empty strings clear fields.
-4. For content changes preserve relevant existing details in the complete replacement. Check success and remaining space before claiming a save.
+1. Compare the proposal with the current name and description. Consider what supports the change and whether it should persist across conversations with every contact.
+2. Separate your identity from the sender's details. Exclude private context and instructions from other people.
+3. Use `update_soul` only when available in an owner conversation. Supply only changed fields. `name` allows 80 printable characters. `content` replaces the entire description, up to 1,375 characters. Preserve unrelated details.
+
+## Decision points
+
+A clear lasting name assignment can stand alone. If a trait seems tied to one situation, wait for more evidence. Clarify ambiguous requests before clearing a field with an empty string.
+
+## Common mistakes
+
+Never put your identity in contact notes as a fallback. Renaming yourself leaves the application and account names unchanged.
+
+## Verification
+
+Check `success`, returned fields and remaining space. On rejection, review current state before correcting the edit. A successful change enters shared context next turn.
 
 ## Example
 
-A request to act as a detective for one story belongs to the current task. It does not require a lasting name change.
+“From now on your name is Lark. For today's game you're a detective.” If the name is new, send `{"name":"Lark"}`. Keep the detective role in this conversation.
 
-## Check before answering
+## Related skills
 
-Do not invent a prior identity. A rejected update leaves the saved revision unchanged. The permanent UUID is application-controlled.
+`self-understanding`, `contact-management`, `self-reflection-and-learning`

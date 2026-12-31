@@ -33,6 +33,48 @@ class SkillsTests(unittest.TestCase):
         self.tool = ManageSkill(self.lib, True, 'synthetic')
         self.create = dict(action='create', name='demo', content='Check once. Check twice.', description='Review: "notes"')
 
+    def test_foundations_discoverable_by_both_roles(self):
+        queries = {'research': 'chromium-browser', 'feedback': 'self-reflection-and-learning',
+                   'planning': 'scratchpad-management', 'empathy': 'communication-and-connections',
+                   'summarize': 'context-management', 'compare': 'problem-solving',
+                   'troubleshooting': 'diagnostic-interpretation'}
+        for owner in (True, False):
+            listing = ListSkills(self.lib, owner, 'test')
+            reader = ReadSkill(self.lib, owner, 'test')
+            for query, expected in queries.items():
+                found = json.loads(listing.call({'query': query}))
+                self.assertIn(expected, [item['name'] for item in found['skills']], query)
+            for name in self.lib.base:
+                skill = json.loads(reader.call({'name': name}))
+                self.assertTrue(skill['success'], name)
+                self.assertTrue(skill['keywords'], name)
+                for section in ('When to use', 'When to skip', 'Procedure', 'Decision points',
+                                'Common mistakes', 'Verification', 'Example', 'Related skills'):
+                    self.assertIn('## ' + section, skill['content'], name)
+
+    def test_private_keywords_duplicate_creates_and_unchanged_edits(self):
+        private = self.create | dict(keywords=['inventory audit'])
+        self.assertTrue(json.loads(self.tool.call(private))['changed'])
+        self.assertFalse(json.loads(ManageSkill(self.lib, False, 'test').call(private))['success'])
+        self.assertFalse(self.lib.listing(query='inventory audit')['skills'])
+        self.assertEqual(self.lib.listing(query='inventory audit', owner=True)['skills'][0]['name'], 'demo')
+        duplicate = json.loads(self.tool.call(private | dict(name='copy')))
+        self.assertFalse(duplicate['success'])
+        self.assertIn('demo', duplicate['error'])
+        self.assertFalse((self.lib.root / 'learned/copy').exists())
+        original = self.lib.read('tool-usage')
+        duplicate = json.loads(self.tool.call(private | dict(name='copy', content=original['content'])))
+        self.assertFalse(duplicate['success'])
+        self.assertIn('tool-usage', duplicate['error'])
+        same = json.loads(self.tool.call(dict(action='edit', name='demo', revision=1,
+                                             content=self.create['content'])))
+        self.assertTrue(same['success'])
+        self.assertFalse(same['changed'])
+        self.assertEqual(same['revision'], 1)
+        self.assertFalse((self.lib.root / 'revisions').exists())
+        self.assertEqual(json.loads(ReadSkill(self.lib, True, 'test').call({'name': 'demo'}))['keywords'],
+                         private['keywords'])
+
     def test_chromium_skill_discovery_and_browser_examples(self):
         from browser_tool import Browser
         from log_tool import QueryLogs
@@ -173,7 +215,7 @@ class SkillsTests(unittest.TestCase):
 
     def test_discovery_and_guest_scope(self):
         for i in range(26):
-            self.lib.save(**(self.create | dict(name=f'demo-{i}', source='test')))
+            self.lib.save(**(self.create | dict(name=f'demo-{i}', content=f'Example {i}', source='test')))
         discover = ListSkills(self.lib, True, 'test')
         first = json.loads(discover.call({'query':'review: "notes"'}))
         self.assertEqual(len(first['skills']), 25)

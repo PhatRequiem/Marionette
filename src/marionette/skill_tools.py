@@ -17,7 +17,7 @@ TEXT = {'type': 'string'}
 
 class ListSkills(BaseTool):
     name = 'list_skills'
-    description = 'Find skills by keywords in names and descriptions. Omit query for all. Follow next_page.'
+    description = 'Rank skills by name, keywords and description. All query words must match. Omit query for all. Follow next_page.'
     parameters = schema(query=TEXT, page={'type': 'integer', 'minimum': 1})
 
     def __init__(self, library, owner, source):
@@ -54,7 +54,8 @@ class ReadSkill(ListSkills):
 
     def execute(self, args):
         skill = self.library.read(args['name'], owner=self.owner)
-        return dict(name=skill['name'], description=skill['description'], content=skill['content'],
+        return dict(name=skill['name'], description=skill['description'], keywords=skill['keywords'],
+                    content=skill['content'],
                     revision=int(skill['metadata']['revision']), base_changed=skill.get('base_changed', False),
                     name_conflict=skill.get('name_conflict', False))
 
@@ -63,10 +64,13 @@ class ManageSkill(ListSkills):
     name = 'manage_skill'
     description = ('Save a reusable procedure. create: name, description (200 chars), content (6000 chars). '
                    'Use lowercase hyphenated names. Read before patch (revision, unique old_text, new_text) '
-                   'or edit (revision, full content). Optional revised description. Check success.')
+                   'or edit (revision, full content). Optional description and keywords (10 phrases, 40 chars each). '
+                   'Omit to preserve. Check success, changed and revision.')
     parameters = schema(['action', 'name'], action={'type': 'string', 'enum': ['create', 'patch', 'edit']},
                         name=TEXT, description=TEXT, content=TEXT, revision={'type': 'integer'},
-                        old_text=TEXT, new_text=TEXT)
+                        old_text=TEXT, new_text=TEXT,
+                        keywords={'type': 'array', 'maxItems': 10, 'uniqueItems': True,
+                                  'items': {'type': 'string', 'minLength': 1, 'maxLength': 40}})
 
     def execute(self, args):
         if not self.owner:

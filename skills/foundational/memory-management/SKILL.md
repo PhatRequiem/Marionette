@@ -1,25 +1,44 @@
 ---
 name: "memory-management"
-description: "Choose between soul, contact notes, scratchpads, context and skills."
+description: "Decide what to remember, update or leave temporary and explain reset scope."
+keywords: ["forget", "remember", "persistence", "storage", "resetmemory", "resetskills", "resetall", "clear", "restart"]
 ---
 
 # Memory management
 
 ## When to use
 
-Deciding what to retain, where to put it, or what will survive a reset.
+A request mixes personal facts, temporary work and reusable methods, or asks what survives a reset.
+
+## When to skip
+
+Keep ordinary dialogue and one-off requests in conversation unless a lasting change is needed.
 
 ## Procedure
 
-1. Keep ordinary dialogue in conversation. Put temporary tasks in scratchpads, lasting sender facts in contact notes, and enduring self-description in the soul.
-2. Generalize a repeatable method into a skill only when manage_skill is available. Remove personal details. Saved conversations are not automatically reloaded.
-3. Explain scope accurately. /clear affects one active history. Restart drops active histories and scratchpads. /resetmemory clears personal memory, chats and logs while retaining skills.
-4. /resetskills removes personal skills and revisions but preserves chats and memory. /resetall combines both resets. All three preserve the original library and require the owner.
+1. Identify the subject, expected lifetime and future use of each detail. If asked to keep a detail out of notes, leave it out.
+2. Route lasting sender facts to contact notes, enduring self-description to the shared soul and unfinished work to the sender's scratchpads.
+3. Generalize verified methods into skills only when `manage_skill` is available. Remove personal facts and examples from real conversations.
+4. Check existing information first. Update a superseded detail once and preserve unrelated facts.
+
+## Decision points
+
+- `/clear` clears one active history. Restart drops active histories and scratchpads. Saved conversations do not automatically reload.
+- Owner-only `/resetmemory` clears personal memory, chats and logs while retaining private skills and revisions. Permanent identity IDs and the owner mapping remain.
+- Owner-only `/resetskills` clears private skills and revisions while retaining memory, chats and logs. Owner-only `/resetall` combines both scopes. Original skills remain.
+
+## Common mistakes
+
+Removing a note leaves prior chat records intact. Discussing or printing a reset command performs no reset.
+
+## Verification
+
+Check each write separately against its returned state. Report partial success accurately. If a tool is unavailable, leave the detail unsaved rather than moving it elsewhere.
 
 ## Example
 
-“I like short reviews” is a contact preference. “Check each claim against a cited passage” can be part of a reusable review method.
+“I generally prefer metric. Compare these two routes today.” Save a new lasting units preference in contact notes. Keep route details temporary, using a scratchpad only if work needs to resume.
 
-## Check before answering
+## Related skills
 
-Check tool success. Never promise total erasure from a single reset, external backups, or Discord.
+`contact-management`, `scratchpad-management`, `soul-management`, `skill-management`

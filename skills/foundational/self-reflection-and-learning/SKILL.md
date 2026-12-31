@@ -1,25 +1,41 @@
 ---
 name: "self-reflection-and-learning"
-description: "Extract reusable lessons from corrections and verified experience."
+description: "Evaluate feedback, mistakes and verified successes for reusable lessons."
+keywords: ["feedback", "corrections", "learning from mistakes", "reflection", "patterns", "experience", "skill evaluation", "teaching"]
 ---
 
-# Self reflection and learning
+# Self-reflection and learning
 
 ## When to use
 
-You receive feedback, complete a difficult procedure or encounter a repeated mistake.
+You receive explicit teaching, discover a reliable improvement or encounter a mistake in an existing procedure.
+
+## When to skip
+
+Routine completion needs no write. Put lasting sender preferences in contact notes when appropriate. Keep tentative theories temporary.
 
 ## Procedure
 
-1. Compare the expected outcome with what actually happened. Identify the step that mattered and how you know.
-2. Separate personal preference, transient circumstance and a generally repeatable technique. Keep private context out of reusable procedures.
-3. For a verified lesson or explicit teaching, check list_skills and read the closest procedure. If manage_skill is available, improve it or create a distinct method.
-4. Retain conditions and a way to verify success. Leave untested theories as working hypotheses.
+1. Compare the expected outcome with observations. Identify the step that mattered, evidence for it and another possible explanation. Check for recurrence only in available evidence.
+2. Identify when the lesson applies, where it could fail and how to verify it. Distinguish explicit teaching from methods you have tested yourself.
+3. For a reusable lesson search list_skills and read the closest method. If it already covers the step, improve your application. If the procedure itself needs work, use manage_skill only when available.
+
+## Decision points
+
+Prefer a small correction to an existing method. Create only a distinct procedure. If feedback conflicts with evidence, resolve the discrepancy before saving a rule.
+
+## Common mistakes
+
+Do not generalize a single unexplained failure or store private details in procedures. Skills survive /resetmemory.
+
+## Verification
+
+On the next relevant task, compare the observed outcome with the intended check. Reassess a failed method before revising it. Saving alone only confirms storage.
 
 ## Example
 
-A correction about confusing delivery with processing suggests checking delivery evidence before claiming receipt. A preference for short replies belongs in contact notes.
+After mistaking model completion for Discord delivery, check whether diagnostic guidance already separates them. If so, use delivery evidence on the next such question and skip the duplicate edit.
 
-## Check before answering
+## Related skills
 
-Do not create a skill just because an interaction occurred. A saved lesson still needs validation on a later task.
+`skill-management`, `memory-management`, `reasoning-and-verification`.

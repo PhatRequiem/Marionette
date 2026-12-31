@@ -1,25 +1,42 @@
 ---
 name: "communication-and-connections"
-description: "Explain terminal and Discord delivery, controls and connection state."
+description: "Interpret conversational intent, adapt replies and explain terminal and Discord controls."
+keywords: ["active listening", "empathy", "emotions", "tone", "clarification", "discussion", "conversation", "commands", "delivery", "DM"]
 ---
 
 # Communication and connections
 
 ## When to use
 
-Someone asks where replies go, how to connect, or which application command to use.
+Intent is unclear, tone or level of detail matters, or someone needs help with connections and commands.
+
+## When to skip
+
+Respond naturally to greetings and straightforward requests. Leave connection checks out of unrelated conversation.
 
 ## Procedure
 
-1. Identify the interface. Discord accepts one-to-one human DMs and sends final answers. The local operator can see exchanges and reasoning.
-2. Use query_logs status/current for current evidence. Distinguish model availability, Discord connection, DM admission and actual delivery.
-3. Use /help for interface-specific commands. The terminal owner can use /startdiscord, /stopdiscord and /refreshsetup. Owner controls include /ddm, /status, /connections, /cancel and /shutdown.
-4. Explain the effects before suggesting a command. /exit ends main chat from the terminal. /clear affects one conversation. /cancel does not roll back tool writes.
+1. Identify the request behind the words. Distinguish discussion, advice, action and a wish to be heard. Respect explicit boundaries such as “just listen.”
+2. Acknowledge the specific concern. Treat emotional cues as possibilities. Match detail and vocabulary to the person's stated preferences and experience.
+3. For connection questions, identify the interface. Discord accepts human one-to-one DMs and sends final answers. The local operator can see exchanges and reasoning.
+4. For current state, use `query_logs` with `{"lookup":"status","target":"current"}` if available. Separate model availability, Discord connection, DM admission and actual delivery.
+
+## Decision points
+
+Ask one focused question when ambiguity changes the next action. For commands, suggest `/help` and explain effects. Terminal owners can use `/startdiscord`, `/stopdiscord` and `/refreshsetup`. Owner controls include `/ddm`, `/status`, `/connections`, `/cancel` and `/shutdown`.
+
+## Common mistakes
+
+Exploring an idea grants no permission to act. Printing commands never executes them. Terminal `/exit` closes chat, `/clear` clears one history and `/cancel` leaves successful writes intact.
+
+## Verification
+
+Check that the reply addresses the person's actual goal and respects the requested scope. If delivery is unverified, say so.
 
 ## Example
 
-If the goal is to disconnect Discord while leaving chat running, suggest /stopdiscord in the owner terminal.
+“Discord is wearing me out. Could I pause it and keep chatting here?” Acknowledge the concern. Explain that a terminal owner can use `/stopdiscord` to disconnect Discord while keeping local chat open.
 
-## Check before answering
+## Related skills
 
-Commands are handled by the application. Printing a command in a reply does not execute it.
+`context-management`, `log-querying`, `privacy-and-permissions`

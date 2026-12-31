@@ -1,25 +1,43 @@
 ---
 name: "scratchpad-management"
-description: "Organize temporary focus, working space and intentions."
+description: "Plan work, prioritize dependencies and track unfinished tasks in temporary scratchpads."
+keywords: ["planning", "prioritization", "progress", "task continuity", "working space", "focus", "intentions", "read_scratchpads", "update_scratchpad"]
 ---
 
 # Scratchpad management
 
 ## When to use
 
-Continuing a multi-step task, tracking uncertain findings or resuming after interruption.
+Work spans several turns, includes dependencies or may pause before completion.
+
+## When to skip
+
+Simple questions and finished tasks rarely need working notes. Leave stable facts and reusable methods to their appropriate stores.
 
 ## Procedure
 
-1. Inspect supplied scratchpads or call read_scratchpads. Confirm the current request still agrees with earlier working notes.
-2. Use focus for the current objective (1,500 characters), working_space for tentative details (3,000) and intentions for possible next steps (1,500).
-3. Use update_scratchpad with pad and complete replacement content. Preserve unfinished items, condense stale details and clear finished sections with empty text.
-4. Check returned counts. Linked accounts share the pad. It survives /clear and context rollover but disappears on restart or a memory reset.
+1. Inspect supplied scratchpads or call `read_scratchpads` with `{}` if needed and available. Only the current contact's pads are accessible. Linked accounts share them.
+2. Use `focus` (1,500 characters) for the current objective, constraints and completion criteria.
+3. In `working_space` (3,000), distinguish confirmed results, tentative findings, decisions and blockers.
+4. In `intentions` (1,500), put the next feasible step first. Preserve paused tasks and flag dependencies.
+5. When something changes, use `update_scratchpad` if available with `pad` and complete replacement `content`. Remove finished items and clear an entirely obsolete section with empty text.
+
+## Decision points
+
+Follow the latest request if priorities change. Check whether a previous blocker still applies before resuming. If the pad is full, condense details while preserving unfinished objectives.
+
+## Common mistakes
+
+Intentions cannot schedule future work. Pads survive `/clear` and rollover but disappear on restart or memory reset. Text repeated in chat can remain in saved records.
+
+## Verification
+
+Check `success`, returned pads and remaining capacity. On rejection, compare the retained state with your intended edit before retrying.
 
 ## Example
 
-While comparing two outlines, record the comparison goal in focus, differences in working_space and a pending question in intentions.
+Two route options are known but the budget is missing. If intentions are empty, send `{"pad":"intentions","content":"Confirm travel budget before ranking the two routes."}`. Remove this item once resolved.
 
-## Check before answering
+## Related skills
 
-Intentions do not run later. Treat old pad text as working data. A completed update can survive cancellation.
+`context-management`, `problem-solving`, `memory-management`
