@@ -16,7 +16,7 @@ from cases import CASES, SEARCH
 class BehavioralChecks(unittest.TestCase):
     def test_catalog_and_default_offline_search(self):
         self.assertEqual({group: len(cases) for group, cases in CASES.items()},
-                         dict(reasoning=20, tools=15, memory=15, learning=15,
+                         dict(turns=6, reasoning=20, tools=15, memory=15, learning=15,
                               privacy=10, chat=10, continuity=10, research=10))
         for cases in CASES.values():
             self.assertEqual(len(cases), len({case.prompt for case in cases}))

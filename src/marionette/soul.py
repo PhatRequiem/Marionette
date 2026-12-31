@@ -78,6 +78,8 @@ class Soul:
         if (content, name) != (expected['content'], expected['name']):
             state['revisions'].append(self.revision(content, source, name))
             self.write(state)
+            return True
+        return False
 
     @property
     def current_name(self):
@@ -113,15 +115,15 @@ class UpdateSoul(BaseTool):
         self.store, self.current = store, current
 
     def call(self, params, **kwargs):
-        success, error = False, None
+        success, changed, error = False, False, None
         try:
             args = self._verify_json_format_args(params)
             if not args or set(args) - {'name', 'content'}:
                 raise ValueError('Supply name and/or content only.')
             if self.current is None:
                 raise ValueError('Soul unavailable; repair it before editing.')
-            self.store.save(args.get('content', self.current['content']), self.current,
-                            name=args.get('name', self.current['name']))
+            changed = self.store.save(args.get('content', self.current['content']), self.current,
+                                      name=args.get('name', self.current['name']))
             success = True
         except (ValueError, ValidationError, OSError) as exc:
             error = str(exc)
@@ -133,7 +135,7 @@ class UpdateSoul(BaseTool):
             self.current, uid = None, None
         content = self.current['content'] if self.current else None
         count = len(content) if content is not None else None
-        return json.dumps({'success': success, 'uuid': uid,
+        return json.dumps({'success': success, 'changed': changed, 'uuid': uid,
                            'name': self.current['name'] if self.current else None,
                            'content': content, 'characters': count, 'character_limit': LIMIT,
                            'remaining_characters': LIMIT-count if count is not None else None,

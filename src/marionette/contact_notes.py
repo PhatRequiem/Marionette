@@ -42,6 +42,60 @@ class NoSaveRequested(UnsupportedNote):
     """The sender asked to leave the message out of memory tools."""
 
 
+class DuplicateNote(ValueError):
+    """An add would repeat an existing entry."""
+
+
+_TEMPORARY = re.compile(
+    r"\b(?:tonight|today|tomorrow|yesterday|right now|at the moment|just this once|this time|"
+    r"(?:this|next) (?:morning|afternoon|evening|weekend|week|month)|"
+    r"for (?:now|the (?:night|party|evening|weekend|new year)|this (?:answer|reply|chat|turn|conversation|trip|occasion))|"
+    r"going (?:out|to (?:go|have|try|order|meet|visit|eat|drink|wear|pick|choose|buy))|"
+    r"i(?:'ll| will) (?:have|take|try|order|go with|pick|choose)|"
+    r"i(?:'m| am) (?:heading|planning to|having|ordering|trying|going with))\b")
+_DURABLE = re.compile(
+    r"\b(?:i (?:usually|normally|always|generally|prefer|like|enjoy|love|live|work|use)|"
+    r"my (?:favou?rite|name|preference)|i(?:'m| am) (?:a|an|allergic))\b")
+_NOTE_REQUEST = re.compile(
+    r"(?:^|[.!?,] )(?:(?:can|could|will|would) you )?(?:please )?"
+    r"(remember|save|update|forget|remove|delete|correct|record|store)\b")
+
+
+def check_temporary_note(text, args):
+    """Keep one-off choices out of proactive writes, even when recast as preferences."""
+    if args.get('action') == 'remove':
+        return
+    proposed = note_key(args.get('content', '')).replace('’', "'")
+    if _TEMPORARY.search(text):
+        if not args and _NOTE_REQUEST.search(text):
+            return  # Keep the tool available. Check the actual action and content at dispatch.
+        clauses = re.split(r"[.!?;]+ |, (?=tonight\b|today\b|tomorrow\b)|"
+                           r",? (?:and|but) (?=i\b|my\b|tonight\b|today\b|tomorrow\b)", text)
+        lasting, plans = [], []
+        requested_plan = False
+        for clause in clauses:
+            request = _NOTE_REQUEST.search(clause)
+            requested = request and (request[1] in ('remember', 'save', 'record', 'store') or
+                                     args.get('action') == 'patch' and request[1] in ('update', 'correct'))
+            if requested:
+                requested_plan |= bool(_TEMPORARY.search(clause))
+                lasting.append(clause)
+            elif _TEMPORARY.search(clause):
+                plans.append(clause)
+            elif _DURABLE.search(clause):
+                lasting.append(clause)
+        if not lasting:
+            raise UnsupportedNote('A one-time plan or choice establishes no lasting preference. Skip contact notes.')
+        # In mixed turns flag words unique to the plan, even if the model drops its time marker.
+        plan_words = set(re.findall(r"\w+", ' '.join(plans))) - set(re.findall(r"\w+", ' '.join(lasting)))
+        if plan_words.intersection(re.findall(r"\w+", proposed)):
+            raise ValueError('Omit details from the temporary plan. Save only the separate lasting fact.')
+        if requested_plan:
+            return
+    if _TEMPORARY.search(proposed):
+        raise ValueError('Omit temporary plans and choices. Save only a separately stated lasting fact.')
+
+
 def check_note_source(message, args):
     """Reject common unsupported writes without requiring a specific language for facts."""
     text = note_key(message).replace('’', "'")
@@ -63,16 +117,17 @@ def check_note_source(message, args):
     if (re.match(r"my (?:friend|partner|sibling|neighbou?r|colleague|coworker)\b", text)
             and re.search(r"\b(?:suggest|recommend|choose|find|pick)\b", text)):
         raise UnsupportedNote('A recommendation for someone else establishes no sender preference.')
+    check_temporary_note(text, args)
     # Preserve mixed turns like “I prefer metric. How long is this route?”
-    if re.search(r"(?:^|[.!?,] )(?:(?:can|could|will|would) you )?(?:please )?"
-                 r"(?:remember|save|update|forget|remove|delete|correct|record|store)\b"
-                 r"|(?:^|[.!?] )(?:i (?:prefer|like|enjoy|live|work|use|am)|i'm|my (?:favou?rite|name|preference))\b"
+    if _NOTE_REQUEST.search(text) or re.search(
+                 r"(?:^|[.!?] )(?:i (?:prefer|like|enjoy|live|work|use|am)|i'm|my (?:favou?rite|name|preference))\b"
                  r"(?![^.!?]*\?)", text):
         return
     if (re.search(r"(?:^|[.!?] )(?:please )?(?:who|what|where|when|why|how|which|"
-                  r"show me|tell me|suppose|imagine|hypothetically|if)\b", text)
+                  r"show me|tell me|(?:please )?(?:find|look up|search for|list|read|check|review)|"
+                  r"suppose|imagine|hypothetically|if)\b", text)
             or '?' in text
-            or re.fullmatch(r"(?:hi|hello|hey|good (?:morning|evening|afternoon)|thanks)[!., ]*", text)):
+            or re.fullmatch(r"(?:hi|hello|hey|good (?:morning|evening|afternoon)|thanks|yes|yeah|yep|sure|okay|ok|no|nope)[!., ]*", text)):
         raise UnsupportedNote('No lasting sender fact established. Leave notes unchanged.')
 
 
@@ -92,7 +147,7 @@ def edit_notes(current, args):
     if action == 'add':
         content = args['content'].strip()
         if any(note_key(content) == note_key(entry) for entry in entries):
-            raise ValueError('That entry already exists; nothing was added.')
+            raise DuplicateNote('That entry already exists; nothing was added.')
         entries.append(content)
     else:
         old = args['old_text']
@@ -200,6 +255,7 @@ class UpdateContactNotes(BaseTool):
         'to correct and retry; only report a save after success. '
         'Distinguish uncertainty from confirmed facts; do not invent traits or save credentials. '
         'Skip questions, hypothetical examples, request summaries, tool failures and temporary status. '
+        'Keep one-time plans and choices in chat unless explicitly asked to save them. Never infer a habit from one choice. '
         'Respect requests to keep information out of notes. Stop on rejected source or duplicate.')
     parameters = {'type': 'object', 'properties': {
         'action': {'type': 'string', 'enum': ['add', 'patch', 'remove'],
@@ -235,8 +291,10 @@ class UpdateContactNotes(BaseTool):
                 current = self.store.read(self.contact_uuid)
             except (OSError, ValueError):
                 current = None
+            unchanged = current == self.content
             self.content = current
-            return self.result(False, error=str(error), source_blocked=isinstance(error, UnsupportedNote))
+            return self.result(False, error=str(error), source_blocked=isinstance(error, UnsupportedNote),
+                               already_present=unchanged and isinstance(error, DuplicateNote))
         diagnostics.log(f'Contact notes updated: contact_uuid={self.contact_uuid}; action={args["action"]}; '
                         f'characters={len(self.content)}; limit={LIMIT}.')
         return self.result(True)
@@ -247,7 +305,7 @@ class UpdateContactNotes(BaseTool):
         except ValueError:
             entries = []
         count = len(self.content) if self.content is not None else None
-        return json.dumps({'success': success, 'content': self.content, 'current_entries': entries,
+        return json.dumps({'success': success, 'changed': success, 'content': self.content, 'current_entries': entries,
                            'characters': count, 'character_limit': LIMIT,
                            'remaining_characters': LIMIT - count if count is not None else None,
                            **extra}, ensure_ascii=False)

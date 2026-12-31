@@ -19,7 +19,7 @@ Skip simple chat. If the existing method already works, apply it without rewriti
 1. Use list_skills with a short query. Try synonyms or omit query if needed. Follow next_page as page. Use read_skill with the exact name. Guests see originals. Owner reads may include private procedures.
 2. Compare triggers and outcomes to avoid duplicates. For a proposed procedure use list_skills with compare_content to check possible_overlaps. Read close matches before deciding. A partial_match indicates weaker search results. If a warning reports damaged files, leave them untouched and tell the owner. Only the owner has manage_skill. For changes, read the latest revision first. Stop for operator review on base_changed or name_conflict.
 3. Send action and name. For patch include revision, unique literal old_text and new_text. For edit include revision and complete replacement content. Preserve unrelated guidance. Originals stay intact.
-4. For create use a unique name up to 64 lowercase ASCII letters or digits with single internal hyphens, a one-line description up to 200 characters and content up to 6,000. Optional keywords are up to 10 distinct search phrases of 40 characters each. Include triggers, steps, pitfalls, an example and a check. Omit file headers.
+4. For create use a unique name up to 64 lowercase ASCII letters or digits with single internal hyphens, a one-line description up to 200 characters and content up to 6,000. Optional keywords are up to 10 distinct search phrases of 40 characters each. Copy an exact supplied body verbatim, without headings or additions. Only when drafting your own procedure, include triggers, steps, pitfalls, an example and a check. Omit file headers.
 
 ## Decision points
 
@@ -31,7 +31,7 @@ Exclude personal facts, credentials, transcripts and executable instructions. Sk
 
 ## Verification
 
-Check success and revision. Read back the saved change, verify the intended result and stop. Treat changed=false as no new revision. Report failure honestly.
+Report keyword phrases directly from the returned keywords list. Keep them separate from procedure content. Check success and revision. Read back the saved change, verify the intended result and stop. Treat changed=false as no new revision. Report failure honestly.
 
 ## Example
 

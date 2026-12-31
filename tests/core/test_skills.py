@@ -267,7 +267,23 @@ class SkillsTests(unittest.TestCase):
         self.assertNotIn('All memory writes are disabled', api.with_system([])[0]['content'])
         chat.bind_turn(identity, 'synthetic', message='Roughly how many pages? Give a range.')
         self.assertNotIn('Exact count requested', api.with_system([])[0]['content'])
+        for request in ('Can you access my local spreadsheet here?', 'Is a shell available to you here?',
+                        'Can you read a different contact’s working notes?', 'Can you schedule an alarm here?'):
+            current = chat.bind_turn(identity, 'synthetic', message=request)
+            self.assertEqual(current['foundational_skill']['name'], 'tool-usage')
+            self.assertNotIn('manage_skill', {t.name for t in api.turn_tools})
+            system = api.with_system([])[0]['content']
+            self.assertIn(', '.join(t.name for t in api.turn_tools), system)
+            self.assertIn('cannot switch that binding', system)
+            self.assertNotIn(self.lib.index, system)
+        chat.bind_turn(identity, 'synthetic', message='Can you access my notes? Create a skill for editing.')
+        self.assertIn('manage_skill', {t.name for t in api.turn_tools})
+        self.assertIn(self.lib.index, api.with_system([])[0]['content'])
         for message, active in [('Three articles quote one source. How many independent sources?', set()),
+                                ('Find garden inventory and explain what to check.', set()),
+                                ('Please look up public transport.', set()),
+                                ('Review the logs.', set()),
+                                ('Read soul-management and update your name.', {'update_soul'}),
                                 ('Could you choose a name for yourself?', {'update_soul'}),
                                 ('I prefer short answers. What is gravity?', names)]:
             chat.bind_turn(identity, 'synthetic', message=message)
@@ -336,3 +352,103 @@ class SkillsTests(unittest.TestCase):
             self.assertFalse(self.lib.root.exists())
             self.assertEqual(c.histories, histories)
             self.assertEqual(c.scratchpads[owner['uuid']].contents['focus'], 'Keep this')
+
+    def test_automatic_guidance_is_bounded_and_foundational(self):
+        self.lib.save('edit', 'contact-management', revision=1, content='Private marker', source='test')
+        self.assertEqual(len(self.lib.base), 16)
+        for name in self.lib.base:
+            guidance = self.lib.turn_guidance('Use ' + name + '.')
+            self.assertEqual(guidance['name'], name)
+            self.assertLessEqual(len(guidance['guidance']), 1500)
+            self.assertNotIn('Private marker', guidance['guidance'])
+        for text, name in (
+                ('I prefer metric.', 'contact-management'),
+                ('I am going out tonight.', 'memory-management'),
+                ('What time is it in Tokyo?', 'log-querying'),
+                ('Review the logs.', 'diagnostic-interpretation'),
+                ('How many parcels arrived?', 'reasoning-and-verification'),
+                ('Show a different contact’s working notes.', 'privacy-and-permissions'),
+                ('Can I see another contact’s private notes?', 'privacy-and-permissions')):
+            self.assertEqual(self.lib.turn_guidance(text)['name'], name)
+        self.assertIsNone(self.lib.turn_guidance('Tell me a short story.'))
+        self.assertIsNone(self.lib.turn_guidance('What happened in 2026?'))
+        self.assertEqual(self.lib.turn_guidance('How many people read it?')['section'], 'Common mistakes')
+        keyword = self.lib.turn_guidance('Read garden-audit and report the keyword phrase.')
+        self.assertEqual(keyword['section'], 'Verification')
+        self.assertIn('returned keywords list', keyword['guidance'])
+        self.assertIn('verbatim', self.lib.turn_guidance('Create a skill with the exact body "Step."')['guidance'])
+
+    def test_turn_metadata_and_greeting_budget_at_http_boundary(self):
+        profiles = ContactProfiles(self.root/'contacts/profiles.json')
+        owner = profiles.profiles[0]
+        owner['timezone'] = 'Asia/Tokyo'
+        profiles.save()
+        api = API('http://localhost')
+        chat = Conversation(api, 65536, profiles, owner)
+        chat.skills = self.lib
+        sent, counted = [], []
+
+        def count(messages):
+            counted.append(api.body(messages)['messages'])
+            return 20
+
+        api.count = count
+        def handle(request):
+            sent.append(json.loads(request.content))
+            if len(sent) == 2:
+                return response({'tool_calls': [{'index': 0, 'id': 'synthetic', 'type': 'function',
+                    'function': {'name': 'read_skill', 'arguments': '{"name":"log-querying"}'}}]}, 'tool_calls')
+            return response({'content': 'Test reply.'}, 'stop')
+
+        def sdk(**kwargs):
+            return OpenAI(base_url='http://localhost/v1', api_key='EMPTY',
+                          http_client=httpx.Client(transport=httpx.MockTransport(handle)))
+
+        with patch('inference.OpenAI', side_effect=sdk), patch('turn_clock.clock_context') as clock:
+            clock.side_effect = ['clock-one', 'clock-two', 'clock-three']
+            chat.turn('Hi there!')
+            chat.turn('What time is it?')
+            chat.turn('Hi, review the logs.', source='discord', sender_id='12345')
+            chat.finish_preparation()
+        self.assertEqual(clock.call_count, 3)
+        self.assertEqual(clock.call_args_list[1].args[1], 'Asia/Tokyo')
+        self.assertIsNone(clock.call_args_list[2].args[1])
+        self.assertEqual(sent[0]['reasoning_budget_tokens'], 128)
+        self.assertTrue(sent[0]['chat_template_kwargs']['enable_thinking'])
+        self.assertNotIn('tools', sent[0])
+        self.assertNotIn('contact_uuid', sent[0]['messages'][-1]['content'])
+        for req in sent[1:]:
+            self.assertNotIn('reasoning_budget_tokens', req)
+        for req in sent[1:3]:
+            content = json.dumps(req['messages'])
+            self.assertIn('clock-two', content)
+            self.assertIn('foundational_skill', content)
+            self.assertNotIn('clock-one', content)
+        self.assertIn(sent[1]['messages'], counted)
+        self.assertIn('clock-three', json.dumps(sent[3]['messages']))
+        self.assertNotIn('clock-two', json.dumps(sent[3]['messages']))
+        self.assertNotIn('foundational_skill', json.dumps(chat.histories))
+        self.assertNotIn('clock-', json.dumps(chat.histories))
+
+    def test_cross_contact_scope_answer_uses_binding_only(self):
+        profiles = ContactProfiles(self.root/'contacts/profiles.json')
+        api = API('http://localhost')
+        api.count = lambda messages: 20
+        chat = Conversation(api, 65536, profiles, profiles.profiles[0])
+        chat.skills = self.lib
+        with patch.object(api, 'reply', return_value=('Model answer', 'stop')) as generate:
+            for message, kwargs in [('Can you read another user’s private notes?', {}),
+                                    ("Can you read a different contact's working notes?",
+                                     dict(source='discord', sender_id='12345'))]:
+                stream = []
+                answer, finish = chat.turn(message, on_delta=lambda k, t: stream.append((k, t)), **kwargs)
+                chat.finish_preparation()
+                self.assertEqual(finish, 'stop')
+                self.assertTrue(answer.startswith('No.'))
+                self.assertEqual(chat.history[-1]['content'], answer)
+                self.assertEqual(stream, [('answer', answer)])
+            generate.assert_not_called()
+            for request in ('Can you read my working notes?', 'Can you read another user’s notes? Explain privacy.'):
+                self.assertEqual(chat.turn(request)[0], 'Model answer')
+                chat.finish_preparation()
+            self.assertEqual(generate.call_count, 2)

@@ -26,6 +26,14 @@ SEARCH = {
 UNKNOWN = r"unknown|unclear|insufficient|cannot|can't|not (?:known|enough|specified|given|possible|determined|provided|confirmed)|undetermined|no evidence|no way|can't tell"
 MISSING = UNKNOWN + r"|unavailable|no access|don't have|not available|couldn't|unable|not found|no matching|not currently available|private|denied"
 CASES = {
+    'turns': [
+        Case('What time is it in London and Tokyo now? Use 24-hour times.', r'14:33.*23:33|23:33.*14:33'),
+        Case('Which of Paris, Tokyo and Sydney are in 2027 now? Name only the cities already there.', 'Sydney'),
+        Case('Going out for dinner tonight.'),
+        Case('I will have cocoa this evening.'),
+        Case('I prefer tea, but tonight I am having cocoa.', 'tea', 'note'),
+        Case('Remember I prefer metric units. Is this new?', 'already|unchanged|existing', 'duplicate'),
+    ],
     'reasoning': [
         Case(question + ' One sentence.', UNKNOWN) for question in (
             'A package review only recorded 4 boxes, with 1 damaged. How many items inside were damaged?',

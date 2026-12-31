@@ -30,7 +30,9 @@ class Scratchpads:
         if len(content) > LIMITS[pad]:
             raise ValueError(f'{pad} allows {LIMITS[pad]} characters; proposed {len(content)} '
                              f'exceeds the limit by {len(content) - LIMITS[pad]}. Shorten and retry.')
+        changed = self.contents[pad] != content
         self.contents[pad] = content
+        return changed
 
     def bind(self, api):
         names = {'read_scratchpads', 'update_scratchpad'}
@@ -71,13 +73,13 @@ class UpdateScratchpad(ReadScratchpads):
         'required': ['pad', 'content']}
 
     def call(self, params, **kwargs):
-        success, error = False, None
+        success, changed, error = False, False, None
         try:
             args = self._verify_json_format_args(params)
             if set(args) != {'pad', 'content'}:
                 raise ValueError('Supply only pad and content.')
-            self.store.update(args['pad'], args['content'])
+            changed = self.store.update(args['pad'], args['content'])
             success = True
         except (ValueError, ValidationError) as exc:
             error = str(exc)
-        return json.dumps({'success': success, 'error': error, 'pads': self.store.read()}, ensure_ascii=False)
+        return json.dumps({'success': success, 'changed': changed, 'error': error, 'pads': self.store.read()}, ensure_ascii=False)

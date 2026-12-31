@@ -148,6 +148,28 @@ def parse(path, name):
                 content=validate_text(content, 6000, True), metadata=fields.get('metadata'))
 
 
+def capability_question(message):
+    """A request about access is insufficient evidence for learning a procedure."""
+    text = ' '.join(message.casefold().split())
+    if re.search(r'\b(?:teach|learn|save|create|patch|edit|update|revise)\b', text):
+        return False
+    return bool(re.match(r'(?:can (?:you|we) (?:access|open|schedule|run|execute|read (?:another|a different) (?:contact|user))|'
+                         r'do you have (?:access|permission)|is .{1,64} available to you|'
+                         r'what (?:tools|capabilities) do you have)\b', text))
+
+
+# High-confidence cues only. Never automatically inject learned or overridden text.
+TURN_CUES = (
+    ('privacy-and-permissions', r"(?:another|different) (?:contact|user)|owner's private|private (?:notes|skills|procedures)|credentials"),
+    ('memory-management', r"reset(?:memory|all|skills)?|what survives|do not (?:save|remember)|tonight|this evening|going out"),
+    ('contact-management', r"contact notes|remember (?:this|my|that)|i (?:prefer|usually)|my favou?rite"),
+    ('skill-management', r"(?:create|edit|patch|update|revise|teach yourself) (?:a |the |your )?skill"),
+    ('scratchpad-management', r"scratch ?pads?|working notes"),
+    ('diagnostic-interpretation', r"(?:review|check|interpret) (?:the )?logs|why did discord fail"),
+    ('reasoning-and-verification', r"how many|verify (?:this|the claim)|fact.check|is that correct"),
+)
+
+
 class SkillLibrary:
     def __init__(self, data, foundations=FOUNDATIONS):
         self.root = Path(data) / 'skills'
@@ -193,6 +215,35 @@ class SkillLibrary:
         if not base:
             raise LookupError('Skill not found.')
         return base
+
+    def turn_guidance(self, message):
+        """At most one short excerpt from the shipped procedures for this request."""
+        from turn_clock import WORLD_QUERY
+        text = ' '.join(message.lower().replace('’', "'").split())
+        requested = re.search(r'\b(?:apply|use|follow) (?:the )?`?([a-z0-9-]+)\b', text)
+        if requested and requested[1] in self.base:
+            name, section = requested[1], 'Procedure'
+        elif capability_question(text):
+            name, section = 'tool-usage', 'Procedure'
+        elif re.search(r'\b(?:keyword phrase|skill keywords?)\b', text):
+            name, section = 'skill-management', 'Verification'
+        elif WORLD_QUERY.search(text) or re.search(
+                r"\b(?:what(?:'s| is)? (?:the )?(?:current |local )?(?:time|date)|time (?:is it|in)|utc|gmt|clock)\b", text):
+            name, section = 'log-querying', 'When to skip'
+        else:
+            name = next((key for key, cue in TURN_CUES if re.search(r'\b(?:' + cue + r')\b', text)), None)
+            section = 'Procedure'
+        if name not in self.base:
+            return None
+        if name == 'chromium-browser':
+            section = 'Verification'
+        elif name == 'reasoning-and-verification' and 'how many' in text:
+            # The existing exact-count prompt already handles requests for a range.
+            section = 'Common mistakes'
+        body = self.base[name]['content'].partition('## ' + section + '\n')[2].split('\n## ', 1)[0].strip()
+        if body and len(body) <= 1500:
+            return {'name': name, 'section': section, 'guidance': body}
+        return None
 
     def fingerprint(self, name):
         return hashlib.sha256(render(self.base[name]).encode()).hexdigest()

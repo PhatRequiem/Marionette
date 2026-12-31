@@ -77,6 +77,13 @@ class ProgressTests(unittest.TestCase):
         self.assertIn('Access limited', answer)
         self.assertEqual(self.answers, [('answer', answer)])
 
+    def test_stalled_guest_echoed_instruction_yields_access_notice(self):
+        from inference import ACCESS_INSTRUCTION, ACCESS_NOTICE
+        missing = ('read_skill', {'name': 'unavailable'})
+        result = self.turn([[missing]] * 3, answer=ACCESS_INSTRUCTION + '\nFinal answer: unavailable')
+        self.assertEqual(result, (ACCESS_NOTICE, 'stop'))
+        self.assertEqual(self.answers, [('answer', ACCESS_NOTICE)])
+
     def test_unsupported_note_blocks_more_notes_but_leaves_other_tools(self):
         store = ContactNotes(self.library.root.parent / 'notes')
         identity = dict(contact_uuid='00000000-0000-4000-8000-000000000001', display_name='Synthetic')

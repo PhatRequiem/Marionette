@@ -39,6 +39,8 @@ def tool_outcome(name, result):
         if name in ('update_soul', 'update_contact_notes', 'update_scratchpad', 'read_scratchpads',
                     'list_skills', 'read_skill', 'manage_skill'):
             if data.get('success') is True:
+                if name in WRITE_TOOLS and data.get('changed') is False:
+                    return 'Unchanged'
                 return 'Success'
             if data.get('success') is False:
                 return 'Failed'
@@ -59,6 +61,26 @@ def _object(value):
     except ValueError:
         return {}
     return obj if isinstance(obj, dict) else {}
+
+
+def write_feedback(name, result):
+    """Give the model a verdict for this call, separate from any returned current state."""
+    data = _object(result)
+    if data.get('success') is False:
+        verdict = 'rejected'
+        if name == 'update_contact_notes' and data.get('already_present') is True:
+            report = 'Already in notes. No new save. Do not retry or claim a new save.'
+        else:
+            report = 'Do not claim this change. If requested, explain the failure unless resolved.'
+    elif data.get('success') is True and data.get('changed') is False:
+        verdict, report = 'unchanged', 'Already current. No new change or revision.'
+    elif data.get('success') is True and data.get('changed') is True:
+        verdict = 'changed'
+        report = ('Temporary working notes updated only.' if name == 'update_scratchpad'
+                  else 'Only this change is confirmed.')
+    else:
+        verdict, report = 'unverified', 'No confirmation. Verify current state before retrying.'
+    return json.dumps({**data, 'write_outcome': verdict, 'reporting': report}, ensure_ascii=False)
 
 
 class TurnProgress:
@@ -101,9 +123,11 @@ class TurnProgress:
         if ((lookup and (failure or empty) and not getattr(tool, 'owner', False))
                 or (failure and str(data.get('error')).casefold() == 'access denied')):
             self.read_only = True
-        progress = not (failure or empty or data.get('changed') is False)
-        if write and progress:
-            self.writes[target] = signature
+        progress = not (failure or empty)
+        if write:
+            progress = data.get('success') is True and data.get('changed') is True
+            if progress:
+                self.writes[target] = signature
         elif progress:
             if name == 'list_skills':
                 # Narrowing or reordering familiar results supplies no new procedures.
@@ -196,4 +220,4 @@ class Coordinator(FnCallAgent):
             if tool_name == 'query_logs':
                 self.log_result_received = True
             diagnostics.log(f'Tool returned: {tool_name}.')
-            return result
+            return write_feedback(tool_name, result) if tool_name in WRITE_TOOLS else result

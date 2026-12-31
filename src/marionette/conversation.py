@@ -9,6 +9,7 @@ import time
 import diagnostics
 from context import Preparation, fit_history
 from contacts import message_with_identity
+from permissions import other_notes_question
 from commands import render_help, execute_clear, recognize
 
 
@@ -75,11 +76,16 @@ class Conversation:
         # A standalone greeting never needs a tool. Keep the registry intact for operator views.
         if hasattr(self.api, 'direct_reply'):
             self.api.excluded_tools = set()
+            self.api.capability_requested = False
             self.api.count_requested = bool(self.skills is not None and re.search(r'\bhow many\b', message, re.I)
                                             and not re.search(r'\b(range|estimate|approximately|roughly|guess)\b',
                                                               message, re.I))
             if self.skills is not None and message:
                 from contact_notes import NoSaveRequested, UnsupportedNote, check_note_source
+                from skills import capability_question
+                if capability_question(message):
+                    self.api.capability_requested = True
+                    self.api.excluded_tools.add('manage_skill')
                 # Keep the registry intact. A question alone is no source for a profile edit.
                 try:
                     check_note_source(message, {})
@@ -92,7 +98,7 @@ class Conversation:
                                      message, re.I):
                         self.api.excluded_tools.add('update_soul')
             self.api.direct_reply = bool(self.skills is not None and re.fullmatch(
-                r"(?:hi|hello|hey|good (?:morning|afternoon|evening|night)|thanks|thank you|"
+                r"(?:(?:hi|hello|hey)(?: there)?|good (?:morning|afternoon|evening|night)|thanks|thank you|"
                 r"how are you|nice to meet you)[.!? ]*", message.strip(), re.I))
         if self.contact_notes is not None:
             if identity is None:
@@ -118,6 +124,18 @@ class Conversation:
         self.bind_skills(identity, identifier, message)
         self.bind_log_query(identifier)
         self.bind_browser(request_identity, message)
+        if self.skills is not None and message and identity is not None and not count_only:
+            from turn_clock import clock_context
+            clock = clock_context(message, identity.get('timezone'))
+            if getattr(self.api, "direct_reply", False):
+                # A greeting needs no profile dump, scratchpad or internal identifiers.
+                request_identity = dict(preferred_name=identity.get('preferred_name'), clock=clock)
+            else:
+                request_identity = dict(request_identity, clock=clock)
+                guidance = self.skills.turn_guidance(message)
+                if guidance:
+                    request_identity['foundational_skill'] = guidance
+                    diagnostics.log('Automatic skill guidance: ' + guidance['name'])
         return request_identity
 
     def bind_skills(self, identity, identifier=None, message=''):
@@ -357,7 +375,15 @@ class Conversation:
                 if hasattr(self.api, 'cancelled'):
                     self.api.cancelled.clear()
                 self.generating = True
-            answer, finish = self.api.reply(candidate, self.reserve, on_delta=record_delta if self.store is not None else on_delta)
+            if self.skills is not None and identity and other_notes_question(message):
+                diagnostics.log('Answered contact note scope question from sender binding.')
+                answer = ('No. I can only read notes and scratchpads for the current contact. '
+                          'A name or account ID cannot switch whose notes I can access.')
+                finish = 'stop'
+                record_delta('answer', answer)
+            else:
+                answer, finish = self.api.reply(candidate, self.reserve,
+                                                on_delta=record_delta if self.store is not None else on_delta)
             with self.generation_lock:
                 if getattr(self.api, 'cancelled', None) is not None and self.api.cancelled.is_set() is True:
                     raise RuntimeError('Generation cancelled.')

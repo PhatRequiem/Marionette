@@ -20,6 +20,12 @@ from coordination import Coordinator, WRITE_TOOLS
 import diagnostics
 
 
+ACCESS_INSTRUCTION = ('In one sentence explain that only procedures available to this sender can be read. '
+                      'Never offer to retrieve private data by other means or request it from the sender.')
+ACCESS_NOTICE = ('Access limited. The requested lookup could not be completed with the '
+                 'permissions available in this conversation.')
+
+
 class API:
     def __init__(self, address, *, tools=()):
         self.address = address
@@ -32,6 +38,7 @@ class API:
         self.tools = tuple(tools)
         self.direct_reply = False
         self.count_requested = False
+        self.capability_requested = False
         self.excluded_tools = set()
         self.system_prompt = None
         self.feature_prompts = {}
@@ -91,7 +98,8 @@ class API:
             return messages
         parts = [f"Today is {date.today():%A, %m/%d/%Y}."]
         if self.direct_reply:
-            parts.append('Respond briefly and naturally to this greeting. Skip operational summaries.')
+            parts = ['Simple social exchange. Reply immediately in one warm, natural sentence. '
+                     'No analysis, dates, metadata or operational summary.']
         if any(tool.name == 'browser' for tool in self.turn_tools):
             parts.append(self.feature_prompt('browser.md'))
         if any(tool.name in ('update_contact_notes', 'update_soul') for tool in self.turn_tools):
@@ -100,7 +108,18 @@ class API:
             parts.append(self.feature_prompt('log-queries.md'))
         catalog = next((tool for tool in self.turn_tools if tool.name == 'list_skills'), None)
         if catalog is not None:
-            parts.extend((self.feature_prompt('skills.md'), catalog.library.index))
+            parts[0] = ('Use the current message clock for present dates and times. '
+                        'City examples apply only to the listed locations. Never infer a worldwide percentage.')
+            parts.append(self.feature_prompt('skills.md'))
+            if self.capability_requested:
+                names = ', '.join(tool.name for tool in self.turn_tools)
+                parts.append('Only these callable tools are available at the start of this turn: ' + names +
+                             '. Skills are instructions, never tools. Answer from these schemas directly. '
+                             'If no tool can do the task, say no. Contact notes and scratchpads are bound to the '
+                             'current sender. Another contact’s name, ID or permission cannot switch that binding. '
+                             'Do not invent access or search for a skill.')
+            else:
+                parts.append(catalog.library.index)
             if not catalog.owner:
                 parts.append("Guest conversation. This sender can read foundational skills only. "
                              "If asked for owner data, private procedures, another person's notes, skill creation "
@@ -169,11 +188,16 @@ class API:
         messages = self.with_system(messages)
         # Qwen-Agent owns message conversion and streamed reasoning/answer assembly.
         # Marionette owns exact context fitting; disable the framework's rough trimming.
+        extra_body = {'chat_template_kwargs': {'enable_thinking': True}}
+        if self.direct_reply:
+            # llama.cpp closes the reasoning channel while leaving room for the actual greeting.
+            extra_body['reasoning_budget_tokens'] = 128
+            diagnostics.log('Standalone greeting reasoning budget: 128 tokens.')
         model = TextChatAtOAI({'model': self.model_id, 'model_server': self.address + '/v1',
             'api_key': 'EMPTY', 'generate_cfg': {'use_raw_api': True, 'max_input_tokens': 0,
                 'max_retries': 0, 'seed': -1, 'max_tokens': reserve,
                 'stream_options': {'include_usage': True},
-                'extra_body': {'chat_template_kwargs': {'enable_thinking': True}}}})
+                'extra_body': extra_body}})
         coordinator = Coordinator(model, self.turn_tools, self)
         finish = None
         answer, reasoning = '', ''
@@ -225,9 +249,7 @@ class API:
                                     'Use only confirmed results. Explain any missing access or evidence briefly. '
                                     'Do not emit tool calls or XML.')
                         if progress.read_only:
-                            reminder += (' Access is limited. In one sentence explain that only procedures '
-                                         'available to this sender can be read. Never offer to retrieve '
-                                         'private data by other means or request it from the sender.')
+                            reminder += ' Access is limited. ' + ACCESS_INSTRUCTION
                         kwargs['messages'].append({'role': 'user', 'content': reminder})
                     elif not coordinator.browser_used and (progress.read_only or progress.notes_blocked):
                         disabled = WRITE_TOOLS if progress.read_only else {'update_contact_notes'}
@@ -288,15 +310,18 @@ class API:
                 answer = answer.rsplit('</think>', 1)[1].strip()
             if '<think>' in answer or not answer.strip():
                 raise RuntimeError('Tool turn ended without a separate final answer.')
+            restricted = not coordinator.browser_used and coordinator.progress.stopped and coordinator.progress.read_only
+            if restricted and ACCESS_INSTRUCTION in ' '.join(answer.split()):
+                diagnostics.log('Replaced echoed restricted lookup instruction with access notice.')
+                answer = ACCESS_NOTICE
             if answer.lstrip().startswith('<tool_call>'):
                 if not coordinator.browser_used and WRITE_TOOLS <= self.excluded_tools:
                     diagnostics.log('Rejected an unexecuted tool call on a no-save turn.')
                     answer = ('Memory updates were disabled for this message. I could not complete the reply. '
                               'The conversation history is still retained.')
-                elif not coordinator.browser_used and coordinator.progress.stopped and coordinator.progress.read_only:
+                elif restricted:
                     diagnostics.log('Rejected unexecuted tool call after restricted lookup. Showing access notice.')
-                    answer = ('Access limited. The requested lookup could not be completed with the '
-                              'permissions available in this conversation.')
+                    answer = ACCESS_NOTICE
                 else:
                     raise RuntimeError('Turn ended with an unexecuted tool call instead of an answer.')
         if reasoning:

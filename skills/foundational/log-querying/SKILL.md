@@ -12,7 +12,7 @@ Any admitted contact can ask about shared setup or current status. Message evide
 
 ## When to skip
 
-Skip unrelated probes. For conversation recall, use available context. Raw chats, reasoning, arbitrary files and operator snapshots are outside this tool.
+For current time, use the turn clock and supplied city dates. Startup timestamps describe session launch. If a sender timezone is unknown, ask before assuming their location. Skip unrelated probes. For conversation recall, use available context. Raw chats, reasoning, arbitrary files and operator snapshots are outside this tool.
 
 ## Procedure
 

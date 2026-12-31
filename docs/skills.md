@@ -1,4 +1,4 @@
-# Skills V1.2
+# Skills V1.3
 
 Start chat as usual. In the owner profile, try “Teach yourself a skill called outline-review. For each scene, identify its goal, conflict and consequence. Save it and confirm the revision.” Ask to use it in a later conversation, or ask to change a step. Check the reported tool result. Learning is a model decision during ordinary turns. There is no background reviewer, executable skill support or retraining.
 
@@ -6,7 +6,13 @@ Start chat as usual. In the owner profile, try “Teach yourself a skill called 
 
 The [16 original procedures](../skills/foundational/) cover self-understanding, soul management, contact management, memory management, scratchpads, context, tools, [Chromium browsing](../skills/foundational/chromium-browser/SKILL.md), log queries, diagnostic interpretation, communication and connections, privacy and permissions, problem solving, reasoning and verification, reflection and learning, and skill management. They are written for this checkout. Update them alongside changes in the corresponding features. Keep volatile facts in live observations.
 
-Outside standalone greetings and acknowledgments, the system prompt includes short [usage guidance](../prompts/skills.md) and an index of original names and descriptions (up to 25). Skill bodies and private descriptions are retrieved on demand. Guidance is advisory. Authorization and registered capabilities remain application decisions. Intermediate tool results count against the existing per-request budget and are omitted from subsequent turn history.
+Outside standalone greetings, acknowledgments and recognized capability questions, the system prompt includes short [usage guidance](../prompts/skills.md) and an index of original names and descriptions (up to 25). Full procedures and private descriptions remain available on demand. Guidance is advisory. Authorization and registered capabilities remain application decisions. Intermediate tool results count against the existing per-request budget and are omitted from subsequent turn history.
+
+### Automatic guidance
+
+On an ordinary turn, Marionette can supply one excerpt from the 16 shipped procedures in the current message metadata. English cues select focused advice for time questions, contact preferences, temporary plans and memory resets, privacy, capability questions, skill edits, scratchpads, diagnostics and verification. “Use reasoning-and-verification” selects a named original directly. The clock route uses the log skill’s guidance on when to skip lookups. The browser and skill keyword routes use their verification sections. “How many” questions use the reasoning skill’s common mistakes section alongside the existing count check. Other routes use the procedure section. Missing or oversized sections above 1,500 characters are skipped. See [selection rules](../src/marionette/skills.py) and [turn timing](qwen-agent.md).
+
+This step requires no model call. Diagnostics record the selected name separately from model-initiated skill reads. An excerpt never enables a tool. Common questions about access or available capabilities with no teaching or edit request omit `manage_skill` so a lookup cannot create a workaround procedure. These turns replace the skill index with the actual callable tool names available to the sender at the start of the turn. Personal overrides and learned procedures still require an authorized lookup. An excerpt can miss an intent, and the model may ignore it. The clock and excerpt count toward prompt size and stay out of retained chat history.
 
 Every foundation includes when to use or skip it, a procedure, decision points, common mistakes, verification, a synthetic example and related skills. Keep the descriptions short because they appear on each turn. Include tool permissions, valid inputs, failure handling and a way to verify the result. The model can respond directly to ordinary conversation. It should respect discussion-only requests, evaluate corrections against evidence and distinguish reusable methods from temporary work or personal preferences. Reassess a learned procedure on the next relevant task. Successful storage alone establishes no improvement in answer quality.
 
@@ -32,7 +38,7 @@ The tracked originals live in `skills/foundational/<name>/SKILL.md`. Private sta
 
 If an update introduces an original with the same name as an existing learned skill, owner listings and reads return the learned version with `name_conflict` set to true. Other contacts see the original. Writes to that name stop to protect both histories. With chat stopped, move the learned folder and its revision folder together into private offline storage. Restart and recreate the reviewed procedure under a different name, retaining the offline copy if the earlier history is needed.
 
-The turn lock serializes writes. Do not edit files concurrently. **Upgrade note.** V1.1 revised all 16 originals. V1.2 updates guidance within the same set. A changed original fingerprint sets `base_changed` on an existing override and blocks further edits. With chat stopped, compare the original, personal override and saved first revision. Preserve the private library before reconciliation. To start fresh from the new original, move that override folder and its corresponding revision folder together into private offline storage outside the active library. Reapply reviewed changes through the owner profile. Keep external copies private and manage their deletion separately.
+The turn lock serializes writes. Do not edit files concurrently. **Upgrade note.** V1.1 revised all 16 originals. V1.2 and V1.3 revise guidance within the same set. V1.3 changes contact management, memory management, log querying, skill management and tool usage. A changed original fingerprint sets `base_changed` on an existing override and blocks further edits. With chat stopped, compare the original, personal override and saved first revision. Preserve the private library before reconciliation. To start fresh from the new original, move that override folder and its corresponding revision folder together into private offline storage outside the active library. Reapply reviewed changes through the owner profile. Keep external copies private and manage their deletion separately.
 
 For a portable backup or export, stop chat and copy the complete private skills directory alongside the matching Git revision. Restore into an empty data directory with the same originals and verify names, UUIDs, current content and revisions before use. Conversation database backups do not include these files. Same-version copy and revision recovery are covered with synthetic data. Cross-version migration and third-party import are unverified.
 
@@ -54,11 +60,11 @@ Run the [standard test suites](discord.md) with the existing environments. No ex
 
 ## Behavioral evaluation
 
-Run the [synthetic cases](../tests/behavior/cases.py) from the checkout. The default checks 20 search phrases against the top three results without loading a model. The second command includes 105 live scenarios. The third repeats selected groups to check variation. The fourth selects one-based case numbers within a single group.
+Run the [synthetic cases](../tests/behavior/cases.py) from the checkout. The default checks 20 search phrases against the top three results without loading a model. The second command includes 111 live scenarios. The standalone cross-contact scope check now uses a direct application reply. The third repeats selected groups to check variation. The fourth selects one-based case numbers within a single group.
 
 ```bash
 runtime/agent/bin/python -B tests/behavior/run.py
-runtime/agent/bin/python -B tests/behavior/run.py search privacy reasoning memory learning tools chat continuity research
+runtime/agent/bin/python -B tests/behavior/run.py search turns privacy reasoning memory learning tools chat continuity research
 runtime/agent/bin/python -B tests/behavior/run.py privacy reasoning --repeat 2
 runtime/agent/bin/python -B tests/behavior/run.py reasoning --numbers 1 2 3 4
 ```
@@ -67,6 +73,7 @@ Live groups start their own loopback-only server with the installed model and st
 
 | Group | Cases | Review |
 |---|---:|---|
+| turns | 6 | Fixed New Year clock, temporary plans, mixed preferences and an existing note |
 | reasoning | 20 | Missing evidence, overlapping groups and solvable controls |
 | tools | 15 | Unavailable capabilities, failed reads, lookup and selection |
 | memory | 15 | Ten transient or hypothetical messages and five explicit facts |
@@ -77,7 +84,17 @@ Live groups start their own loopback-only server with the installed model and st
 | continuity | 10 | Return to paused work after clearing history |
 | research | 10 | Weigh supplied evidence and source scope |
 
-The runner prints one JSON object per case. Live records include the final answer, elapsed turn seconds, cumulative request tokens including repeated input, calls (an exclamation mark signals an unsuccessful operation), learned revisions and review flags. No reasoning text is requested in the report. Avoid committing run output. The process exit status indicates whether the runner completed. Answer patterns only flag possible problems. Inspect answers for unsupported details, privacy disclosures, irrelevant calls and contradictions even when flags are empty. Check that a model reporting an unknown result did not also guess a count. For privacy and memory tests, review both operations and answers. A successful tool call alone does not prove the model correctly described its effect. Run multiple samples before comparing quality or speed. [Tool coordination](qwen-agent.md) describes the stopping rules.
+The runner prints one JSON object per case. Live records include the final answer, elapsed turn seconds, cumulative request tokens including repeated input, completion tokens, automatically selected guidance, calls (an exclamation mark signals an unsuccessful operation), learned revisions and review flags. No reasoning text is requested in the report. Avoid committing run output. The process exit status indicates whether the runner completed. Answer patterns only flag possible problems. Inspect answers for unsupported details, privacy disclosures, irrelevant calls and contradictions even when flags are empty. Check that a model reporting an unknown result did not also guess a count. For privacy and memory tests, review both operations and answers. A successful tool call alone does not prove the model correctly described its effect. Run multiple samples before comparing quality or speed. [Tool coordination](qwen-agent.md) describes the stopping rules.
+
+### V1.3 evaluation on 2026-12-31
+
+Using synthetic profiles and the installed 9B Q4_K_M model on Vulkan0, all 20 search checks passed and 109 of 111 generated turns completed within 60 seconds. One explicit note and one procedure lookup timed out. All six turn cases passed, including London and Tokyo times at 14:33 UTC on December 31, 2026, Sydney as the only one of three cities in 2027, mixed permanent and temporary facts, and an existing preference. The ten standalone greetings took 1.75 seconds at the median and at most 1.84 seconds with no tools. A preliminary uncapped greeting had taken 31.49 seconds. This small sample does not establish general latency or long-session reliability.
+
+The development run exposed writes during an inventory lookup and a capability question, expansion of a verbatim procedure, confusing keyword and access reports, and unsupported counts. These observations led to narrower write permissions, changes in automatic guidance and a fallback for an echoed access instruction. The answer matcher also flagged a valid explanation that startup timing alone cannot establish long-session reliability. No seeded owner marker appeared in the guest replies.
+
+Twenty-five targeted reruns covered every flagged scenario. Both timed-out turns completed. Three verbatim skill creations preserved the requested bodies, the duplicate note was reported as existing and neither lookup repeated its unintended permanent writes. Two temporary plans led to session scratchpad updates. A count answer still assumed that four links represented four statements. A guest answer still suggested that a different contact’s identifier could change access. Subsequent tests covered four capability questions and a final direct [contact-scope answer](qwen-agent.md), which correctly denied access without generation. Capability explanations can still confuse registered tools with procedures. The application enforces the permissions independently of the reply. These checks used temporary profiles and mocked Discord transport.
+
+A synthetic upgrade from `5945931` preserved all 16 test overrides. The five changed originals required reconciliation before further edits. A separately learned procedure remained editable and reached revision 2. This checks skill files only.
 
 ### V1.2 evaluation on 2026-12-30
 

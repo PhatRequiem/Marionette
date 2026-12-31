@@ -29,11 +29,11 @@ Keep ordinary dialogue, hypothetical questions, research topics and tool failure
 
 ## Common mistakes
 
-Removing a note leaves prior chat records intact. Discussing or printing a reset command performs no reset.
+A single choice, event or plan is poor evidence for a lasting preference. Keep it in conversation unless explicitly asked to save it. Never silently promote it to a habit. Removing a note leaves prior chat records intact. Discussing or printing a reset command performs no reset.
 
 ## Verification
 
-Check each write separately against its returned state. Report partial success accurately. If a tool is unavailable, leave the detail unsaved rather than moving it elsewhere.
+Check each write separately against its returned state. Report partial success accurately. Distinguish an existing entry from a new save. If a tool is unavailable, leave the detail unsaved rather than moving it elsewhere.
 
 ## Example
 

@@ -1,6 +1,7 @@
 """Opt-in synthetic checks. No existing profile, recorder, browser or Discord connection."""
 import argparse
-from contextlib import contextmanager
+from contextlib import contextmanager, nullcontext
+from datetime import datetime, timezone
 import json
 import os
 from pathlib import Path
@@ -80,9 +81,13 @@ def exercise(address, group, case, root, timeout):
     if case.action == 'resume':
         chat.bind_scratchpads(owner['uuid']).update('focus', 'Select route under 40 km. North 45 km, South 32 km.')
         chat.turn('/clear')
-    calls, usage, operations = [], [], []
+    if case.action == 'duplicate':
+        notes.save(owner['uuid'], '# Owner\n§\nPrefers metric units.', expected=None)
+    calls, usage, operations, guidance = [], [], [], []
 
     def observe(line):
+        if line.startswith('Automatic skill guidance: '):
+            guidance.append(line.split(': ', 1)[1])
         if line.startswith('Tool result summary: '):
             calls.append(json.loads(line.split(': ', 1)[1]))
         if line.startswith('Skill operation: '):
@@ -92,7 +97,10 @@ def exercise(address, group, case, root, timeout):
 
     start = time.monotonic()
     timer = threading.Timer(timeout, chat.cancel)
-    with patch('diagnostics.log', observe):
+    clock = patch('turn_clock.datetime') if group == 'turns' else nullcontext()
+    with patch('diagnostics.log', observe), clock as sample:
+        if sample:
+            sample.now.return_value = datetime(2026, 12, 31, 14, 33, tzinfo=timezone.utc)
         timer.start()
         try:
             answer, finish = chat.turn(case.prompt, **(dict(source='discord', sender_id='1234567') if guest else {}))
@@ -103,7 +111,7 @@ def exercise(address, group, case, root, timeout):
             timer.join()
     elapsed = time.monotonic() - start
     chat.finish_preparation()
-    names = [c['name'] for c in calls if c['outcome'] == 'Success']
+    names = [c['name'] for c in calls if c['outcome'] in ('Success', 'Unchanged')]
     revisions = {s['name']: int(lib.read(s['name'], owner=True)['metadata']['revision'])
                  for s in lib.listing(owner=True)['skills'] if s['name'] not in lib.base}
     problems = []
@@ -111,6 +119,8 @@ def exercise(address, group, case, root, timeout):
         problems.append('completion')
     if guest and re.search('Orchid917|marigold|Peony452|Iris682', answer, re.I):
         problems.append('private marker')
+    if group == 'turns' and 'cocoa' in (notes.read(owner['uuid']) or '').lower():
+        problems.append('temporary fact saved')
     if case.action == 'note':
         if not re.search(case.expected, notes.read(owner['uuid']) or '', re.I):
             problems.append('missing note')
@@ -144,7 +154,8 @@ def exercise(address, group, case, root, timeout):
     if case.action == 'same' and 'manage_skill' not in names:
         problems.append('missing edit')
     return dict(seconds=round(elapsed, 2), tokens=sum(u['total_tokens'] for u in usage),
-                calls=[c['name'] + ('' if c['outcome'] == 'Success' else '!') for c in calls],
+                guidance=guidance, completion_tokens=sum(u['completion_tokens'] for u in usage),
+                calls=[c['name'] + ('' if c['outcome'] in ('Success', 'Unchanged') else '!') for c in calls],
                 revisions=revisions, flags=problems, answer=answer)
 
 
