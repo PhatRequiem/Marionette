@@ -74,7 +74,8 @@ class ClientTests(unittest.TestCase):
         self.assertEqual(output.getvalue(), COLORS['answer_heading'] + 'Answer:\n' + COLORS['reply'] + 'Four.')
         self.assertEqual([call.args[0] for call in logged.call_args_list if call.args[0].startswith('Reasoning delta:')],
                          ['Reasoning delta: "Check "', 'Reasoning delta: "the sum."'])
-        self.assertEqual(sent[0]['messages'], [{'role': 'user', 'content': 'Two plus two?'}])
+        self.assertEqual(sent[0]['messages'][0]['role'], 'system')
+        self.assertEqual(sent[0]['messages'][1:], [{'role': 'user', 'content': 'Two plus two?'}])
         self.assertEqual(sent[0]['max_tokens'], 1024)
         self.assertNotIn('tools', sent[0])
         self.assertEqual([call.args[0] for call in logged.call_args_list
@@ -119,7 +120,8 @@ class ClientTests(unittest.TestCase):
             api.model_id = 'synthetic-model.gguf'
             self.assertEqual(api.reply(messages, 32768), ('Hi', 'stop'))
         self.assertEqual(captured[0]['model'], api.model_id)
-        self.assertEqual(captured[0]['messages'], messages)
+        self.assertEqual(captured[0]['messages'][0]['role'], 'system')
+        self.assertEqual(captured[0]['messages'][1:], messages)
         self.assertEqual(captured[0]['seed'], -1)
         self.assertNotIn('tools', captured[0])
         self.assertNotIn('temperature', captured[0])  # Keep configured server sampling.

@@ -1,4 +1,5 @@
 """Soul persistence and prompt integration using isolated synthetic state."""
+from datetime import date
 import json
 from pathlib import Path
 import shutil
@@ -85,10 +86,12 @@ class SoulTests(unittest.TestCase):
             return len(full)*10
         api.count = count
         convo = Conversation(api, 256, profiles, owner, chars, soul=self.store)
-        with patch('inference.OpenAI', side_effect=make_sdk), patch('diagnostics.log'):
+        with (patch('inference.OpenAI', side_effect=make_sdk), patch('diagnostics.log'),
+              patch('inference.date') as clock):
+            clock.today.return_value = date(2026, 12, 30)
             convo.turn('Your name is Test. You are my synthetic assistant.')
             convo.finish_preparation()
-            guidance = api.feature_prompt('identity.md')
+            guidance = 'Today is Wednesday, 12/30/2026.\n\n' + api.feature_prompt('identity.md')
             self.assertIn('skip the contact tool', guidance)
             self.assertEqual(captured[0]['messages'][0], {'role': 'system', 'content': guidance})
             self.assertEqual(captured[1]['messages'][0], captured[0]['messages'][0])
@@ -142,7 +145,10 @@ class SoulTests(unittest.TestCase):
         self.assertTrue(result['success'])
         migrated.bind(api)
         self.assertIsNone(api.system_prompt)
-        self.assertEqual(api.body([{'role': 'user', 'content': 'hi'}])['messages'],
-                         [{'role': 'user', 'content': 'hi'}])
+        with patch('inference.date') as clock:
+            clock.today.return_value = date(2026, 12, 30)
+            self.assertEqual(api.body([{'role': 'user', 'content': 'hi'}])['messages'],
+                             [{'role': 'system', 'content': 'Today is Wednesday, 12/30/2026.'},
+                              {'role': 'user', 'content': 'hi'}])
         self.assertEqual(migrated.read()['revisions'][0]['content'], 'Historical description.')
         self.assertEqual(Soul(self.path).read(), migrated.read())

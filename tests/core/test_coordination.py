@@ -1,4 +1,5 @@
 """Real Qwen-Agent tool orchestration over synthetic local HTTP responses."""
+from datetime import date
 import io
 import json
 import tempfile
@@ -40,6 +41,19 @@ def response(delta, finish):
 
 
 class CoordinationTests(unittest.TestCase):
+    def test_local_date_refreshes_between_turns_and_stays_stable_within_turn(self):
+        api = API('http://localhost')
+        history = [{'role': 'user', 'content': 'What day is it?'}]
+        with patch('inference.date') as clock:
+            clock.today.side_effect = [date(2026, 12, 30), date(2026, 12, 31), date(2027, 1, 1)]
+            first = api.body(history)['messages']
+            self.assertEqual(first[0], {'role': 'system', 'content': 'Today is Wednesday, 12/30/2026.'})
+            self.assertEqual(api.body(first)['messages'], first)
+            self.assertEqual(api.with_system(history)[0]['content'], 'Today is Thursday, 12/31/2026.')
+            self.assertEqual(api.with_system(history)[0]['content'], 'Today is Friday, 01/01/2027.')
+        self.assertEqual(history, [{'role': 'user', 'content': 'What day is it?'}])
+        self.assertIsNone(api.system_prompt)
+
     def run_turn(self, *, name='synthetic_echo', finish='tool_calls', budget_failure=False, exhausted=False):
         tool = EchoTool()
         api = API('http://localhost', tools=[tool])
@@ -79,7 +93,8 @@ class CoordinationTests(unittest.TestCase):
                 self.assertEqual(sent[1]['messages'][-1],
                     {'role': 'tool', 'content': 'tool result: test', 'tool_call_id': 'call_1'})
                 self.assertEqual(sent[0]['tools'][0]['function']['name'], tool.name)
-                self.assertFalse(any(m['role'] == 'system' for m in sent[0]['messages']))
+                self.assertEqual(sent[0]['messages'][0]['role'], 'system')
+                self.assertEqual(sent[1]['messages'][0], sent[0]['messages'][0])
                 self.assertEqual(tool.calls, ['test'])
         return tool, sent
 

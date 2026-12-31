@@ -1,4 +1,5 @@
 """Local llama.cpp HTTP requests, exact tokenization, and response streaming."""
+from datetime import date
 import json
 from pathlib import Path
 import secrets
@@ -79,7 +80,7 @@ class API:
         # A rendered system message is already present on tool follow-up requests.
         if messages and messages[0]["role"] == "system":
             return messages
-        parts = []
+        parts = [f"Today is {date.today():%A, %m/%d/%Y}."]
         if any(tool.name == 'browser' for tool in self.tools):
             parts.append(self.feature_prompt('browser.md'))
         if any(tool.name in ('update_contact_notes', 'update_soul') for tool in self.tools):
@@ -91,9 +92,7 @@ class API:
             parts.extend((self.feature_prompt('skills.md'), catalog.library.index))
         if self.system_prompt:
             parts.append(self.system_prompt)
-        if parts:
-            return [{"role": "system", "content": '\n\n'.join(parts)}] + messages
-        return messages
+        return [{"role": "system", "content": '\n\n'.join(parts)}] + messages
 
     def body(self, messages):
         messages = self.with_system(messages)
