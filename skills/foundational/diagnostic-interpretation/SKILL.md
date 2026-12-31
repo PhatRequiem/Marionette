@@ -22,6 +22,8 @@ Skip causal analysis when a single observation answers the question.
 
 Group events by input and request. A tool failure may be an expected refusal followed by recovery. Deduplicate matching event IDs across retained views, then check the final result before diagnosing the whole turn.
 
+Compare the intended action with the actual tool and outcome. A series of successful visits can still miss the subject. Separate confirmed failures from suspected causes when arguments or page contents are unavailable.
+
 ## Decision points
 
 A delivery receipt establishes delivery only. Never infer a read count, permanent loss or a cause from a count at another stage. Use recorded totals for turn usage and per-request counts for individual calls. Repeated input counts again. Queue, processing and receipt-to-delivery times overlap. A processing boundary includes more than generation.

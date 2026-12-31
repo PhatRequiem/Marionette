@@ -283,6 +283,10 @@ class SkillLibrary:
             sections['log-querying'] = 'When to skip'
         if ' '.join(tokenize(text)) in SOCIAL:
             sections['communication-and-connections'] = 'When to skip'
+        # Comparing supplied excerpts often calls for matching evidence already in the message.
+        if re.search(r'\b(?:supplied|provided|following) (?:sources|excerpts|passages)\b|'
+                     r'\b(?:source )?a: .+\b(?:source )?b: ', text):
+            sections['chromium-browser'] = 'When to skip'
         if 'how many' in text:
             sections['reasoning-and-verification'] = 'Common mistakes'
         if 'keyword' in text:
@@ -374,6 +378,8 @@ class SkillLibrary:
                 matches.clear()
             if hits == best:
                 item = dict(name=name, description=skill['description'])
+                if skill['metadata']['origin'] != 'foundational':
+                    item['private'] = True
                 if skill.get('name_conflict'):
                     item['name_conflict'] = True
                 matches.append((-score, name, item))
@@ -382,7 +388,8 @@ class SkillLibrary:
         info = self._advisories(skipped, overlaps)
         if matches and best < len(words):
             info['partial_match'] = True
-        return dict(skills=[item for _, _, item in matches[offset:end]],
+        return dict(foundational_count=len(self.base), total_matches=len(matches),
+                    skills=[item for _, _, item in matches[offset:end]],
                     next_page=page + 1 if len(matches) > end else None, **info)
 
     def save(self, action, name, *, source, **args):

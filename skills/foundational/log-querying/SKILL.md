@@ -22,6 +22,8 @@ For current time, use the turn clock and supplied city dates. Startup timestamps
 
 Decide which observation could change the answer. Reuse relevant results within the turn. When the evidence exceeds query limits, report incomplete coverage and use other available observations for the parts they support.
 
+During browsing you can consult local status or setup directly. For the active task use the actual tool results in context. Previous-message processing concerns a different input. Keep diagnostic details out of public requests.
+
 ## Decision points
 
 Start with the lookup closest to the question. If delivery failed, check processing for the same input only when it helps explain the failure. Correct an invalid form or report unavailable evidence.

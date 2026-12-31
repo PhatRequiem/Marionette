@@ -23,6 +23,8 @@ Give a direct answer for a simple known fact. Keep discussion at the proposal st
 
 Before another action, name the uncertainty it would reduce or the change it would achieve. Revisit the plan when new evidence undermines an assumption. Carry verified progress into the revised plan.
 
+When a route stalls, preserve what worked. If an opened page resolves only one of several questions, pursue a remaining question independently. Reconsider the route when the initial assumption changes.
+
 ## Decision points
 
 If the test fails, use the new evidence to choose another approach. When blocked, identify the missing capability or observation. Keep a working summary for interrupted tasks.

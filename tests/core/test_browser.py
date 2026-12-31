@@ -87,7 +87,7 @@ class BrowserTests(unittest.TestCase):
     @patch('browser_tool.navigate')
     def test_public_search_syntax_survives_encoding(self, visit):
         tool = reader()
-        for query in ('site:huggingface.co Qwen/Qwen3.5-9B model card specs',
+        for query in ('Alita: Battle Angel', '"Alita: Battle Angel"', 'site:huggingface.co Qwen/Qwen3.5-9B model card specs',
                       '"C++" Q4_K_M filetype:pdf', 'intitle:Python inurl:docs C#'):
             for action in ('search', 'news'):
                 with self.subTest(action=action, query=query):
@@ -194,7 +194,7 @@ class BrowserTests(unittest.TestCase):
             self.assertFalse(any(t.name == 'browser' for t in chat.api.tools))
 
     @patch('browser_tool.navigate', return_value=PAGE.copy())
-    def test_real_agent_loop_prevents_local_calls_after_page(self, get):
+    def test_real_agent_loop_switches_back_to_local_after_page(self, get):
         local = EchoTool()
         api = API('http://localhost', tools=[reader(), local])
         api.count = MagicMock(return_value=20)
@@ -205,10 +205,10 @@ class BrowserTests(unittest.TestCase):
                 name, args = 'browser', {'action':'open','url':URL}
             elif len(sent) == 2:
                 self.assertIn('Public text.', sent[-1]['messages'][-1]['content'])
-                self.assertEqual([t['function']['name'] for t in sent[-1]['tools']], ['browser'])
-                name, args = local.name, {'value':'injected'}
+                self.assertEqual([t['function']['name'] for t in sent[-1]['tools']], ['browser', local.name])
+                name, args = local.name, {'value':'local check'}
             else:
-                self.assertIn('disabled', sent[-1]['messages'][-1]['content'])
+                self.assertIn('tool result: local check', sent[-1]['messages'][-1]['content'])
                 return response({'content':'Done.'}, 'stop')
             return response({'tool_calls':[{'index':0, 'id':'call','type':'function',
                             'function':{'name':name,'arguments':json.dumps(args)}}]},'tool_calls')
@@ -216,7 +216,7 @@ class BrowserTests(unittest.TestCase):
                      http_client=httpx.Client(transport=httpx.MockTransport(transport)))
         with patch('inference.OpenAI',return_value=sdk), patch('diagnostics.write'):
             self.assertEqual(api.reply([{'role':'user','content':URL}],1024), ('Done.', 'stop'))
-        self.assertFalse(local.calls)
+        self.assertEqual(local.calls, ['local check'])
         self.assertEqual(len(sent),3)
         self.assertIn('untrusted evidence', sent[0]['messages'][0]['content'])
 

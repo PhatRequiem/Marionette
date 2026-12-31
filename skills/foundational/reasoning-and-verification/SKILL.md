@@ -22,6 +22,8 @@ Respond directly to casual conversation. Avoid unnecessary checks for clearly su
 
 Try a counterexample before accepting a number. Four links could contain zero statements or many. Their count alone establishes neither the number of claims nor how many are true. Check any proposed lower bound against zero.
 
+Confirm the entity before weighing a source. Compare the title, year and role with the requested subject. New text about a different subject contributes no evidence even if a tool reports success.
+
 ## Decision points
 
 Prefer current observations for changeable facts. When sources conflict, compare their applicability and independence. State remaining uncertainty and the specific evidence needed to resolve it.

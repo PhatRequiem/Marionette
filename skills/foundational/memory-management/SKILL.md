@@ -23,6 +23,8 @@ Keep ordinary dialogue, hypothetical questions, research topics and tool failure
 
 A gift for a friend reveals the friend's taste. Asking what a preference means, imagining a person or choosing a drink tonight provides no lasting fact about the sender. In these cases answer directly and leave memory alone. Evaluate each clause separately. A plan warrants a scratchpad when work needs to resume. Honor explicit save requests with the original time scope.
 
+Keep source claims and your interpretations distinct. A public fact can help the answer without becoming a personal memory. Carry forward only the findings needed to resume unfinished work.
+
 ## Decision points
 
 - `/clear` clears one active history. Restart drops active histories and scratchpads. Saved conversations do not automatically reload.

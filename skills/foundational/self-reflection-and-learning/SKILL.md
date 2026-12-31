@@ -22,6 +22,8 @@ A hypothetical question, lookup failure or single unverified inference warrants 
 
 Name an observable test for the next use. Compare the new procedure with its earlier revision on similar inputs. If outcomes worsen, inspect the changed step and consider a patch or restoration through skill-management.
 
+For example, if matching only a title word led to unrelated products, try the full title and year. Check whether that recovered the intended subject before generalizing the method.
+
 ## Decision points
 
 Prefer a small correction to an existing method. Create only a distinct procedure. If feedback conflicts with evidence, resolve the discrepancy before saving a rule.

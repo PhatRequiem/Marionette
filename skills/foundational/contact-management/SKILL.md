@@ -23,6 +23,8 @@ Skip greetings, hypotheticals, one-time requests, guesses, credentials and facts
 
 Resolve corrections in context. “I said green” could correct a one-off order or a lasting preference. Check what the person was correcting before changing their profile.
 
+Distinguish the person requesting research from the people being studied. A request to explore a character’s interests supplies no evidence of the sender’s own preferences.
+
 ## Decision points
 
 A choice for one occasion establishes no habit. Keep plans in chat unless the sender explicitly asks to save them. Preserve the stated time scope on a requested save. A clear correction supersedes an older preference. If two statements could apply in different contexts, ask which applies when it matters.

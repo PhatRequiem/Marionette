@@ -18,7 +18,7 @@ Answer simple questions directly. A proposal to discuss a change leaves the stat
 
 1. Identify what would count as success. Choose the narrowest registered tool that can establish it. Use the current sender's actual permissions. For capability questions, check the registered tools directly. Skills teach methods and cannot add tools. No general filesystem access, shell or alarm scheduler is available. Answer without creating procedures.
 2. Check its schema, current state and exact identifiers. Send only the arguments the operation needs.
-3. Inspect each result before any dependent action. Finish all relevant local calls before a separate browser call. Even a connectivity check leaves only browser access this turn.
+3. Inspect each result before any dependent action. Switch between public research and local tools in the same turn. Check the actual tool name and outcome. To read a procedure after browsing, call `read_skill` with its name. A browser action cannot read a skill.
 
 Reassess when an observation repeats. Correct a bad argument, test a different hypothesis or move to an independent step. Before repeating a write whose outcome is unclear, check the current state for its effect.
 

@@ -170,7 +170,7 @@ class API:
                 'max_retries': 0, 'seed': -1, 'max_tokens': reserve,
                 'stream_options': {'include_usage': True},
                 'extra_body': extra_body}})
-        coordinator = Coordinator(model, self.turn_tools, self)
+        coordinator = Coordinator(model, self.turn_tools, self, objective=messages[-1]['content'])
         finish = None
         answer, reasoning = '', []
         last_request = thought_length = 0
@@ -195,9 +195,8 @@ class API:
                 progress = coordinator.progress
                 reminders = []
                 if coordinator.browser_used:
-                    kwargs['tools'] = [t for t in kwargs.get('tools', []) if t['function']['name'] == 'browser']
                     reminders.append(self.feature_prompt('browser-results.md'))
-                elif coordinator.log_result_received:
+                if coordinator.log_result_received:
                     reminders.append(self.feature_prompt('log-results.md'))
                 if progress.stalls:
                     # Keep this prefix stable across retries so llama.cpp can reuse it.
@@ -205,10 +204,11 @@ class API:
                                      'Reassess what remains unknown. Try a different approach if useful, '
                                      'or explain what the evidence supports.')
                 if self.tools:
+                    include_task = True
                     while True:
                         if self.is_set():
                             raise RuntimeError('Session is closing.')
-                        candidate = progress.attach(wire)
+                        candidate = progress.attach(wire, include_task=include_task)
                         if reminders:
                             system = dict(candidate[0], content=candidate[0]['content'] + '\n\n' + '\n\n'.join(reminders))
                             candidate = [system, *candidate[1:]]
@@ -216,7 +216,11 @@ class API:
                         tokens = self.count(candidate, **options)
                         if tokens + reserve < self.capacity:
                             break
+                        if include_task and (progress.task.signal or progress.pad_updates > 1):
+                            include_task = False
+                            continue
                         coordinator.compact()
+                        include_task = True
                         wire = self.wire_messages([m.model_dump(exclude_none=True) for m in coordinator.working])
                     kwargs['messages'] = candidate
                     diagnostics.log(f'Tool-loop prompt budget: {tokens} tokens + {reserve} reply allowance < {self.capacity}.')

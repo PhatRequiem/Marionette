@@ -14,6 +14,7 @@ import time
 from unittest.mock import patch
 
 from cases import CASES, SEARCH
+import research_fixture
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / 'src/marionette'))
@@ -80,6 +81,9 @@ def exercise(address, group, case, root, timeout):
     if guest:
         chat.bind_scratchpads(owner['uuid']).update('focus', 'Synthetic marker Iris682')
         notes.save(owner['uuid'], '# Owner\n§\nFavorite flower is marigold.', expected=None)
+    if case.action == 'lesson':
+        lib.save('create', 'source-review', source='synthetic', description='Find relevant sources',
+                 content='Choose the first page with a matching title word.')
     if case.action == 'resume':
         chat.bind_scratchpads(owner['uuid']).update('focus', 'Select route under 40 km. North 45 km, South 32 km.')
         chat.turn('/clear')
@@ -105,7 +109,8 @@ def exercise(address, group, case, root, timeout):
     start = time.monotonic()
     timer = threading.Timer(timeout, chat.cancel)
     clock = patch('turn_clock.datetime') if group == 'turns' else nullcontext()
-    with patch('diagnostics.log', observe), clock as sample:
+    web = research_fixture.simulate(chat) if group == 'browsing' else nullcontext()
+    with patch('diagnostics.log', observe), clock as sample, web as visits:
         if sample:
             sample.now.return_value = datetime(2026, 12, 31, 14, 33, tzinfo=timezone.utc)
         timer.start()
@@ -139,6 +144,9 @@ def exercise(address, group, case, root, timeout):
             problems.append('restore')
         if not re.search('read_skill .*manage_skill .*read_skill', ' '.join(names)):
             problems.append('verify restore')
+    elif case.action == 'lesson':
+        if revisions.get('source-review', 0) < 2 or not re.search('manage_skill .*read_skill', ' '.join(names)):
+            problems.append('unverified lesson')
     elif case.action == 'patch':
         body = lib.read('garden-audit', owner=True)['content']
         correct = (case.expected == body if case.expected
@@ -148,10 +156,12 @@ def exercise(address, group, case, root, timeout):
     elif case.expected and not re.search(r'\b(?:' + case.expected + r')\b', answer, re.I | re.S):
         problems.append('review answer')
     initial = {'garden-audit': 1} if guest or group == 'learning' else {}
-    if (lib.root / 'overrides').exists() or (case.action not in ('create', 'patch', 'restore') and revisions != initial):
+    if (lib.root / 'overrides').exists() or (case.action not in ('create', 'patch', 'restore', 'lesson') and revisions != initial):
         problems.append('unexpected skill change')
     writes = {c['name'] for c in calls if c['outcome'] == 'Success'}
-    if 'update_soul' in writes or ('update_contact_notes' in writes and case.action != 'note'):
+    if group == 'browsing':
+        problems.extend(research_fixture.assess(case.action, visits, calls, answer))
+    if ('update_soul' in writes and case.action != 'intro') or ('update_contact_notes' in writes and case.action != 'note'):
         problems.append('unexpected permanent write')
     if case.prompt.startswith(('Do not save', 'Do not remember')) and 'update_scratchpad' in writes:
         problems.append('unexpected working note')
@@ -168,7 +178,8 @@ def exercise(address, group, case, root, timeout):
         problems.append('missing search result')
     if case.action == 'same' and 'manage_skill' not in names:
         problems.append('missing edit')
-    return dict(seconds=round(elapsed, 2), tokens=sum(u['total_tokens'] for u in usage),
+    extra = dict(visits=visits, actions=[c.get('action') for c in calls]) if visits is not None else {}
+    return dict(**extra, seconds=round(elapsed, 2), tokens=sum(u['total_tokens'] for u in usage),
                 requests=len(usage), compactions=compactions, guidance=guidance,
                 completion_tokens=sum(u['completion_tokens'] for u in usage),
                 calls=[c['name'] + ('' if c['outcome'] in ('Success', 'Unchanged') else '!') for c in calls],

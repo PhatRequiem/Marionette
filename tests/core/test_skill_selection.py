@@ -38,6 +38,12 @@ class SelectionTests(unittest.TestCase):
                               ['diagnostic-interpretation', 'log-querying'])
         self.assertIn('tool-usage', self.names('Which tools can you use?'))
 
+    def test_comparing_supplied_sources_surfaces_direct_answer_advice(self):
+        guidance = self.lib.turn_guidance('Which source covers Mars? A: Mars has moons. B: Venus has none.')
+        self.assertIn(('chromium-browser', 'When to skip'), [(g['name'], g['section']) for g in guidance])
+        online = self.lib.turn_guidance('Research Mars using online sources.')
+        self.assertIn(('chromium-browser', 'Verification'), [(g['name'], g['section']) for g in online])
+
     def test_memory_guidance_distinguishes_subject_and_duration(self):
         for text in ('My friend collects maps. Recommend a gift.', 'Tonight I will try coffee.',
                      'If someone prefers trains, where could they travel?'):

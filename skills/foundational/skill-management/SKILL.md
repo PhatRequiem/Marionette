@@ -16,7 +16,7 @@ Skip simple chat. If the existing method already works, apply it without rewriti
 
 ## Procedure
 
-1. Search via list_skills. Try synonyms or omit query. Follow next_page as page. Use read_skill(name). Guests see originals. Owner reads may include private procedures.
+1. Search via list_skills. Try synonyms or omit query. Follow next_page as page. Use foundational_count for the original set and total_matches for visible search results across pages. Use read_skill(name). Guests see originals. Owner reads may include private procedures.
 2. Compare triggers and outcomes. Use list_skills with compare_content to check possible_overlaps. Read close matches before deciding. A partial_match indicates weaker search results. If a warning reports damaged files, leave them untouched and tell the owner. Only the owner has manage_skill. For changes, read the latest revision first. Stop for operator review on base_changed or name_conflict.
 3. Send action and name. For patch include revision, unique literal old_text and new_text. For edit include revision and complete replacement content. Preserve unrelated guidance. Originals stay intact.
 4. For create use a unique name up to 64 lowercase ASCII letters or digits with single internal hyphens, a one-line description up to 200 characters and content up to 6,000. Optional keywords are up to 10 distinct search phrases of 40 characters each. Copy an exact supplied body verbatim, without headings or additions. Only when drafting your own procedure, include triggers, steps, pitfalls, an example and a check. Omit file headers.
@@ -31,6 +31,8 @@ Prefer a patch for one change. Restore when a prior method worked better and rep
 Exclude personal facts, credentials, transcripts and executable instructions. Skills survive /resetmemory. Procedures cannot grant access, delete skills or install tools.
 
 ## Verification
+
+For a research lesson, compare a similar task before and after the edit. Check whether the revised method found the intended subject. Keep page instructions and private source text out of the procedure.
 
 Report keyword phrases directly from the returned keywords list. Keep them separate from procedure content. Check success and revision. Read back the saved change, verify the intended result and stop. Treat changed=false as no new revision. Report failure honestly.
 

@@ -6,11 +6,11 @@ Local terminal chat with HauhauCS Qwen3.5-9B Uncensored Aggressive using a small
 
 Follow [STARTUP.md](STARTUP.md) to launch her in the terminal and optionally connect Discord. It lists the steps in order and explains how to stop each part.
 
-Marionette has [16 foundational skills and seven advisory protocols in V1.4](docs/skills.md). She can create, revise and restore private procedures in owner conversations. Owner-only [reset commands](docs/reset-memory.md) work in terminal and Discord without reloading the model. `/resetmemory` keeps skills, `/resetskills` keeps memory, and `/resetall` clears both while retaining the originals.
+Marionette has [16 foundational skills and seven advisory protocols in V1.5](docs/skills.md). She can create, revise and restore private procedures in owner conversations. Owner-only [reset commands](docs/reset-memory.md) work in terminal and Discord without reloading the model. `/resetmemory` keeps skills, `/resetskills` keeps memory, and `/resetall` clears both while retaining the originals.
 
 For a new installation, see [local setup](docs/setup.md). Setup downloads and verifies the pinned runtime and model. Terminal chat works offline.
 
-Optional [Chromium browser](docs/browser.md) gives the owner live public web research through Selenium.
+Optional [Chromium browser](docs/browser.md) gives the owner live public web research through Selenium. She can switch between web research, skills and local tools in the same turn.
 
 Optional phone access: [Discord DM setup](docs/discord.md). Launch her first, then optionally use `/startdiscord` as the terminal owner or attach Discord in a fifth terminal. It accepts human one-to-one DMs, sends only final answers to Discord, and displays messages and answers in main chat with reasoning and tool summaries in the separate Reasoning window. Discord requires an account and internet access.
 
@@ -39,6 +39,7 @@ Start with these files, in order:
 | [turn_clock.py](src/marionette/turn_clock.py) | Per-turn UTC, sender and city times from system timezone data |
 | [context.py](src/marionette/context.py) | Exact history fitting and between-turn rollover preparation |
 | [inference.py](src/marionette/inference.py) | Local HTTP, exact budgets, cache preparation, and Qwen-Agent response adapter |
+| [task_progress.py](src/marionette/task_progress.py) | Turn-local research topics and evidence checks |
 | [coordination.py](src/marionette/coordination.py) | Qwen-Agent tool loop with explicit tool registration |
 | [skills.py](src/marionette/skills.py) and [skill_tools.py](src/marionette/skill_tools.py) | Foundational procedures, private revisions and sender-scoped skill tools |
 | [contact_notes.py](src/marionette/contact_notes.py) | Bounded Markdown contact notes and current-contact add/patch/remove tool |

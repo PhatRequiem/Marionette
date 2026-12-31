@@ -8,6 +8,7 @@ from qwen_agent.llm.schema import Message
 from qwen_agent.tools import BaseTool
 
 import diagnostics
+from task_progress import TaskProgress
 
 
 def tool_action(name, arguments):
@@ -19,7 +20,7 @@ def tool_action(name, arguments):
     if not isinstance(args, dict):
         return None
     key, allowed = {
-        'browser': ('action', ('check', 'search', 'news', 'open', 'follow', 'more', 'find')),
+        'browser': ('action', ('check', 'search', 'news', 'open', 'follow', 'more', 'find', 'history', 'revisit')),
         'query_logs': ('lookup', ('setup', 'status', 'processing', 'delivery', 'errors')),
         'manage_skill': ('action', ('create', 'patch', 'edit', 'restore')),
         'update_scratchpad': ('pad', ('focus', 'working_space', 'intentions')),
@@ -95,7 +96,8 @@ def write_feedback(name, result, *, pad_updates=0):
 
 class TurnProgress:
     """One model turn only. Keep observations and write signatures out of history."""
-    def __init__(self):
+    def __init__(self, objective=''):
+        self.task = TaskProgress(objective)
         self.observed = deque(maxlen=128)
         self.writes = {}
         self.stalls = 0
@@ -104,7 +106,7 @@ class TurnProgress:
         self.excerpts = deque(maxlen=8)
         self.omitted = 0
 
-    def observe(self, name, result):
+    def observe(self, name, result, args=None):
         data = _object(result)
         changed = name in WRITE_TOOLS and data.get('success') is True and data.get('changed') is True
         if changed:
@@ -114,7 +116,9 @@ class TurnProgress:
         elif name not in ('read_scratchpads', 'update_scratchpad'):
             self.pad_updates = 0
         signature = (name, sha256(str(result).encode()).digest())
-        failed = tool_outcome(name, result) in ('Failed', 'Unavailable', 'No matches')
+        outcome = tool_outcome(name, result)
+        self.task.observe(name, _object(args), data, outcome)
+        failed = outcome in ('Failed', 'Unavailable', 'No matches')
         repeated = signature in self.observed or (name == 'list_skills' and not data.get('skills'))
         self.observed.append(signature)
         self.stalls = self.stalls + 1 if failed or repeated or data.get('changed') is False else 0
@@ -146,7 +150,22 @@ class TurnProgress:
         self.excerpts.append(item)
         self.omitted += 1
 
-    def attach(self, wire):
+    def attach(self, wire, *, include_task=True):
+        wire = self._attach_digest(wire)
+        report = self.task.report() if include_task else {}
+        if include_task and self.pad_updates > 1:
+            report['working_note_updates'] = self.pad_updates
+            report['reassessment'] = ('What is still needed for the user’s answer? Check the supplied facts '
+                                      'before doing more bookkeeping. A scratchpad edit is invisible to the user.')
+        if report and wire[-1]['role'] == 'tool':
+            # Keep all variable observations at tool trust level and off the cached system prefix.
+            last = wire[-1]
+            content = _object(last['content']) or {'current_result': last['content']}
+            payload = json.dumps({**content, 'task_progress': report}, ensure_ascii=False)
+            wire = [*wire[:-1], dict(last, content=payload.replace('<', r'\u003c'))]
+        return wire
+
+    def _attach_digest(self, wire):
         if not self.omitted:
             return wire
         # The digest stays in a tool result, separate from both the request and current evidence.
@@ -157,14 +176,14 @@ class TurnProgress:
                                'Recheck missing details before relying on them or repeating writes.',
             'condensed_results': self.omitted, 'confirmed_writes_this_turn': self.changed,
             'earlier_excerpts': list(self.excerpts), 'current_result': wire[i]['content']},
-            ensure_ascii=False))
+            ensure_ascii=False).replace('<', r'\u003c'))
         return wire
 
 
 class Coordinator(Agent):
-    def __init__(self, model, tools, closing):
+    def __init__(self, model, tools, closing, *, objective=''):
         self.closing = closing
-        self.progress = TurnProgress()
+        self.progress = TurnProgress(objective)
         self.request_number = 0
         self.tool_number = 0
         self.log_result_received = False
@@ -202,10 +221,24 @@ class Coordinator(Agent):
                                          extra={'function_id': self.protocol_tool_id}))
             if not batch:
                 return
+            # The final successful pad result carries every current pad. Replaying
+            # obsolete plans as examples of what to do next can reinforce a loop.
+            if self.rounds and self.pad_snapshot(batch):
+                previous = messages[-self.rounds[-1]:]
+                if self.pad_snapshot([m for m in previous if m.role == 'function']):
+                    size = self.rounds.pop()
+                    del messages[-size:]
             messages.extend(current)
             messages.extend(batch)
             self.rounds.append(len(current) + len(batch))
         raise RuntimeError('Session is closing.')
+
+    @staticmethod
+    def pad_snapshot(batch):
+        if not batch or any(m.name != 'update_scratchpad' for m in batch):
+            return False
+        results = [_object(m.content) for m in batch]
+        return bool(results[-1].get('pads')) and all(r.get('success') is True for r in results)
 
     def compact(self):
         """Keep the objective, system context and newest tool batch structurally intact."""
@@ -227,9 +260,11 @@ class Coordinator(Agent):
                     self.progress.remember(message)
                     excerpt = self.progress.excerpts.pop()
                     message.content = json.dumps({'truncated': True, **excerpt}, ensure_ascii=False)
+                    message.content = message.content.replace('<', r'\u003c')
                     if len(message.content) > 1024:
                         message.content = json.dumps({'truncated': True, 'outcome': excerpt['outcome'],
                                                       'excerpt': excerpt['excerpt'][:120]}, ensure_ascii=False)
+                        message.content = message.content.replace('<', r'\u003c')
                     break
             else:
                 raise ValueError('Objective and latest tool exchange exceed context budget; history is unchanged.')
@@ -253,22 +288,24 @@ class Coordinator(Agent):
                 if tool_name not in self.function_map:
                     raise RuntimeError(f'Tool is not enabled: {tool_name}')
                 diagnostics.log(f'Tool started: {tool_name}.')
-                if self.browser_used and tool_name != 'browser':
-                    result = json.dumps({'success': False, 'status': 'error',
-                                         'error': 'Local tools are disabled after browser access for this turn.'})
-                elif tool_name == 'browser':
+                if tool_name == 'browser':
                     self.browser_used = True
                     result = Agent._call_tool(self, tool_name, tool_args, **kwargs)
                 else:
                     result = self.progress.local_call(
                         tool_name, tool_args,
                         lambda: Agent._call_tool(self, tool_name, tool_args, **kwargs))
+                    # Update the same turn's outbound comparisons before the next call,
+                    # including a browser call later in this batch.
+                    browser = self.function_map.get('browser')
+                    if browser is not None:
+                        browser.privacy.observe_local(tool_name, _object(tool_args), _object(result))
             except Exception:
                 diagnostics.log('Tool result summary: ' + json.dumps({**summary, 'outcome': 'Failed'}, ensure_ascii=True))
                 raise
             diagnostics.log('Tool result summary: ' + json.dumps(
                 {**summary, 'outcome': tool_outcome(tool_name, result)}, ensure_ascii=True))
-            self.progress.observe(tool_name, result)
+            self.progress.observe(tool_name, result, tool_args)
             # The framework can return an error as text. "Returned" describes
             # execution flow, not whether a tool's domain operation succeeded.
             if tool_name == 'query_logs':

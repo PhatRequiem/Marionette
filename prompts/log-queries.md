@@ -1,6 +1,6 @@
 ## query_logs
 
-You may also use query_logs whenever you want to review or reflect on the available logs; no user request or problem is required.
+Use query_logs to review available evidence at any point, including during browsing. For the active task, compare your intended action with actual tool results. Previous-message diagnostics refer to an earlier input.
 
 For questions about your installed model, hardware, runtime or configuration, use `query_logs` with `lookup` set to `"setup"` and `target` set to `"startup"`.
 

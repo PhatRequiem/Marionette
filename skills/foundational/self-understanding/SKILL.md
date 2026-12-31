@@ -24,7 +24,7 @@ When exploring your capabilities, match actual tool schemas to the goals they su
 
 ## Decision points
 
-For a requested internet check alone, use `browser` with `{"action":"check"}` if available. For mixed requests finish local lookups first. Browsing disables local tools for the rest of this turn.
+For a requested internet check alone, use `browser` with `{"action":"check"}` if available. When combining public research with self-discovery, switch to local tools for actual capabilities. Consider which traits inspire you and explain your choices separately from the research.
 
 ## Common mistakes
 

@@ -153,8 +153,25 @@ class ProgressTests(unittest.TestCase):
         self.assertNotIn('original question', report(1))
         self.assertIn('2 scratchpad updates', report(3))
         self.assertIn('3 scratchpad updates', report(4))
+        progress = json.loads(self.sent[4]['messages'][-1]['content'])['task_progress']
+        self.assertEqual(progress['working_note_updates'], 3)
         self.assertNotIn('original question', report(6))
         self.assertEqual(self.pads.contents['focus'], '4')
+
+    def test_successive_pad_snapshots_replace_only_obsolete_pad_batches(self):
+        def edit(pad, content):
+            return ('update_scratchpad', dict(pad=pad, content=content))
+        self.turn([[('read_skill', dict(name='tool-usage'))],
+                   [edit('focus', 'Plan A'), edit('intentions', 'Keep this intention')],
+                   [edit('focus', 'Plan B')], [edit('focus', 'Plan C')]])
+        wire = self.sent[-1]['messages']
+        ids = [m['tool_call_id'] for m in wire if m['role'] == 'tool']
+        self.assertEqual(ids, ['call_1_0', 'call_4_0'])
+        self.assertEqual(ids, [c['id'] for m in wire for c in m.get('tool_calls', [])])
+        latest = json.loads(wire[-1]['content'])
+        self.assertEqual(latest['pads']['focus']['content'], 'Plan C')
+        self.assertEqual(latest['pads']['intentions']['content'], 'Keep this intention')
+        self.assertEqual(latest['task_progress']['working_note_updates'], 4)
 
     def test_buffered_answer_never_streams_reasoning_prefix(self):
         self.assertEqual(self.turn([], answer='Private</think> Final'), ('Final', 'stop'))

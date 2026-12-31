@@ -71,7 +71,7 @@ class ReadSkill(ListSkills):
         else:
             skill = self.library.read(args['name'], owner=self.owner)
         return dict(name=skill['name'], description=skill['description'], keywords=skill['keywords'],
-                    content=skill['content'],
+                    content=skill['content'], private=skill['metadata']['origin'] != 'foundational',
                     revision=int(skill['metadata']['revision']), base_changed=skill.get('base_changed', False),
                     name_conflict=skill.get('name_conflict', False))
 

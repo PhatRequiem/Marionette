@@ -24,6 +24,8 @@ Answer self-contained questions directly. Skip scratchpad calls for greetings, u
 
 Use a handoff when losing your place would matter. Record the last verified milestone, open question and next action. On resumption compare these with the latest request. Repeatedly rewriting a plan adds no evidence.
 
+For complex research, a useful working note pairs each subject with a supported claim, source URL and open question. Distinguish interpretations from findings. Update when the state changes and keep unrelated work intact.
+
 ## Decision points
 
 Follow the latest request if priorities change. Check whether a previous blocker still applies before resuming. If the pad is full, condense details while preserving unfinished objectives.

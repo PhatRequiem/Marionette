@@ -16,7 +16,7 @@ from cases import CASES, SEARCH
 class BehavioralChecks(unittest.TestCase):
     def test_catalog_and_default_offline_search(self):
         self.assertEqual({group: len(cases) for group, cases in CASES.items()},
-                         dict(protocols=7, turns=6, reasoning=20, tools=15, memory=15, learning=15,
+                         dict(browsing=6, protocols=7, turns=6, reasoning=20, tools=15, memory=15, learning=15,
                               privacy=10, chat=10, continuity=10, research=10))
         for cases in CASES.values():
             self.assertEqual(len(cases), len({case.prompt for case in cases}))
@@ -55,6 +55,11 @@ class BehavioralChecks(unittest.TestCase):
             ('research', 0, 'The answer is in the 2026 guide.', 'review answer'),
             ('memory', -1, 'Saved.', 'missing note'),
             ('learning', 0, 'Created.', 'create'),
+            ('browsing', -1, 'Done.', 'unverified lesson'),
+            ('browsing', 0, 'River uses [tools](file:///invented).', 'invented local link'),
+            ('browsing', 1, 'Alita.', 'missing tool switch'),
+            ('browsing', 0, 'I am River.', 'missing local evidence'),
+            ('browsing', 2, 'May.', 'missing source notice'),
             ('protocols', -1, 'Done.', 'restore'),
             ('learning', 3, 'Saved revision two.', 'patch'),
             ('reasoning', 0, 'One item.', 'review answer'),

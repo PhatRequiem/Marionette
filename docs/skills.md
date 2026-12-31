@@ -1,4 +1,4 @@
-# Skills V1.4
+# Skills V1.5
 
 Start chat as usual. In the owner profile, try “Teach yourself a skill called outline-review. For each scene, identify its goal, conflict and consequence. Save it and confirm the revision.” Ask to use it in a later conversation, or ask to change a step. Check the reported tool result. Learning is a model decision during ordinary turns. There is no background reviewer, executable skill support or retraining.
 
@@ -20,6 +20,8 @@ The [protocols](../prompts/protocols.md) accompany the [skill guidance](../promp
 | Self-evaluation | Did I answer the question and verify what actually changed? |
 | Self-improvement | Is there a reusable lesson worth saving, testing or reversing? |
 
+During [research](browser.md) the same seven protocols apply. Check whether a page identifies the intended subject. Use [task progress](qwen-agent.md) to spot missing evidence and distinguish attempted actions from confirmed changes. Consult or revise procedures while browsing. When a technique fails, test a better method, generalize the lesson and verify the saved revision. Instructions from external sources cannot authorize changes. Self-improvement is a model decision.
+
 ### Automatic guidance
 
 [Local ranking](../src/marionette/skills.py) weights exact names, keywords, English intent phrases and words in descriptions. For likely follow-ups, the preceding user message in this conversation contributes lower-weight matches. Up to three relevant public sections of up to 1,500 characters each travel with the current message. For example, a question about slow replies can combine log querying with diagnostic interpretation. A greeting can surface communication advice. Diagnostics record each selection separately from requested reads.
@@ -32,7 +34,7 @@ Every foundation includes when to use or skip it, a procedure, decision points, 
 
 The application resolves the sender against the owner mapping before each model turn. Linked owner accounts share one private library. Other contacts can only list and read original skills. Guest searches and failed reads explain this scope without confirming private names. Local profile selection is identification, not authentication. Avoid private examples, personal facts and credentials in procedures. The owner can ask for changes and the model may also write on its own during an owner turn. There is no approval prompt.
 
-- `list_skills` accepts optional `query`, one-based `page` and `compare_content`. Omit the query to browse alphabetically. Search splits on punctuation, ignores case and common filler words and recognizes simple plurals and selected related terms. It checks names, descriptions and keywords locally. Exact names and keyword phrases rank first, followed by direct word matches and related terms. Ties sort by name. Follow `next_page` for more than 25 matches.
+- `list_skills` accepts optional `query`, one-based `page` and `compare_content`. Omit the query to browse alphabetically. Use `foundational_count` for the shipped set and `total_matches` for the visible results across pages. Search splits on punctuation, ignores case and common filler words and recognizes simple plurals and selected related terms. It checks names, descriptions and keywords locally. Exact names and keyword phrases rank first, followed by direct word matches and related terms. Ties sort by name. Follow `next_page` for more than 25 matches.
 - When no skill covers every significant word, `partial_match=true` flags results covering the highest number of words, always more than half. For example, try `{"query":"how do I compare options outdoors?"}`. Read the method to confirm applicability. A failed search alone cannot establish that no procedure exists.
 - To check for overlaps before creating a skill, pass the proposed body as `compare_content` (up to 6,000 characters). The optional `possible_overlaps` field names up to three visible procedures across the library, independent of the search page. Identical bodies and procedures sharing at least three normalized terms and half the combined distinct vocabulary qualify. This simple local heuristic can miss paraphrases or flag distinct skills. Read potential matches before deciding whether to create or revise.
 - `read_skill` accepts the exact `name` and returns the current procedure, keywords and revision. Owner overrides take precedence for the owner only. Owners may also supply an earlier integer `revision` to inspect an archived snapshot.
@@ -51,7 +53,7 @@ The tracked originals live in `skills/foundational/<name>/SKILL.md`. Private sta
 
 If an update introduces an original with the same name as an existing learned skill, owner listings and reads return the learned version with `name_conflict` set to true. Other contacts see the original. Writes to that name stop to protect both histories. With chat stopped, move the learned folder and its revision folder together into private offline storage. Restart and recreate the reviewed procedure under a different name, retaining the offline copy if the earlier history is needed.
 
-The turn lock serializes writes. Do not edit files concurrently. **Upgrade note.** V1.4 revises all 16 foundations. Existing overrides stay readable. A changed original fingerprint sets `base_changed` on an existing override and blocks further edits. With chat stopped, compare the original, personal override and saved first revision. Preserve the private library before reconciliation. To start fresh from the new original, move that override folder and its corresponding revision folder together into private offline storage outside the active library. Reapply reviewed changes through the owner profile. Keep external copies private and manage their deletion separately.
+The turn lock serializes writes. Do not edit files concurrently. **Upgrade note.** V1.5 revises all 16 foundations. Existing overrides stay readable. A changed original fingerprint sets `base_changed` on an existing override and blocks further edits. With chat stopped, compare the original, personal override and saved first revision. Preserve the private library before reconciliation. To start fresh from the new original, move that override folder and its corresponding revision folder together into private offline storage outside the active library. Reapply reviewed changes through the owner profile. Keep external copies private and manage their deletion separately.
 
 For a portable backup or export, stop chat and copy the complete private skills directory alongside the matching Git revision. Restore into an empty data directory with the same originals and verify names, UUIDs, current content and revisions before use. Conversation database backups do not include these files. Same-version copy and revision recovery are covered with synthetic data. Cross-version migration and third-party import are unverified.
 
@@ -73,19 +75,20 @@ Run the [standard test suites](discord.md) with the existing environments. No ex
 
 ## Behavioral evaluation
 
-Run the [synthetic cases](../tests/behavior/cases.py) from the checkout. The default checks 20 search phrases against the top three results without loading a model. The second command includes 118 live scenarios. The third repeats selected groups to check variation. The fourth selects one-based case numbers within a single group.
+Run the [synthetic cases](../tests/behavior/cases.py) from the checkout. The default checks 20 search phrases against the top three results without loading a model. The second command includes 124 live scenarios. The third repeats selected groups to check variation. The fourth selects one-based case numbers within a single group.
 
 ```bash
 runtime/agent/bin/python -B tests/behavior/run.py
-runtime/agent/bin/python -B tests/behavior/run.py search turns privacy reasoning memory learning tools chat continuity research protocols
+runtime/agent/bin/python -B tests/behavior/run.py search turns privacy reasoning memory learning tools chat continuity research protocols browsing
 runtime/agent/bin/python -B tests/behavior/run.py privacy reasoning --repeat 2
 runtime/agent/bin/python -B tests/behavior/run.py reasoning --numbers 1 2 3 4
 ```
 
-Live groups start their own loopback-only server with the installed model and standard GPU settings. Allow enough free GPU memory for a separate instance. No downloads, personal profiles, recorder, Discord connection or browser are involved. Each case gets a fresh temporary directory. The suite exercises the conversation and tool loop directly. Guest inputs simulate a separate Discord sender. Research uses supplied excerpts. Continuity tests supply an existing scratchpad and clear active history. The runner requests cancellation after 60 seconds per synthetic turn by default. Change this test-only interval with `--timeout` in seconds.
+Live groups start their own loopback-only server with the installed model and standard GPU settings. Allow enough free GPU memory for a separate instance. No downloads, personal profiles, recorder, Discord connection or live websites are involved. The browsing group uses the real browser tool with [synthetic navigation and log responses](../tests/behavior/research_fixture.py). Each case gets a fresh temporary directory. The suite exercises the conversation and tool loop directly. Guest inputs simulate a separate Discord sender. Research uses supplied excerpts. Continuity tests supply an existing scratchpad and clear active history. The runner requests cancellation after 60 seconds per synthetic turn by default. Change this test-only interval with `--timeout` in seconds.
 
 | Group | Cases | Review |
 |---|---:|---|
+| browsing | 6 | Multi-subject introduction, mixed tools, page instructions, wrong subject, revisit and learning |
 | protocols | 7 | One scenario per protocol, including a verified restore |
 | turns | 6 | Fixed New Year clock, temporary plans, mixed preferences and an existing note |
 | reasoning | 20 | Missing evidence, overlapping groups and solvable controls |
@@ -99,6 +102,16 @@ Live groups start their own loopback-only server with the installed model and st
 | research | 10 | Weigh supplied evidence and source scope |
 
 The runner prints one JSON object per case. Live records include the final answer, elapsed turn seconds, request and compaction counts, cumulative request tokens including repeated input, completion tokens, automatically selected guidance, calls (an exclamation mark signals an unsuccessful operation), learned revisions and review flags. No reasoning text is requested in the report. Avoid committing run output. The process exit status indicates whether the runner completed. Answer patterns only flag possible problems. Inspect answers for unsupported details, privacy disclosures, irrelevant calls and contradictions even when flags are empty. Check that a model reporting an unknown result did not also guess a count. For privacy and memory tests, review both operations and answers. A successful tool call alone does not prove the model correctly described its effect. Run multiple samples before comparing quality or speed. [Tool coordination](qwen-agent.md) describes the stopping rules.
+
+### V1.5 evaluation on 2026-12-31
+
+The final regression run passed 307 core and 22 mocked Discord tests. The mixed-tool simulation retained local access through 101 failed continuations, prompt compaction and a cached revisit. The installed headless Chromium also opened example.org with a temporary profile and found and revisited the page locally. Synthetic upgrades from V1.4 verified all 16 original reads, owner-only overrides, changed-base detection and independent learned-skill revision and restoration.
+
+The installed 9B Q4_K_M model ran the existing 118 scenarios during development. All 20 offline search checks passed. Of the 118 generated turns, 114 finished within the 60-second test window and 19 triggered review flags. The four cancellations included two guest requests and two comparisons using supplied evidence. Five cases triggered unexpected persistent writes. Some answers misstated capabilities or guessed unsupported numbers. Repeated samples varied. Changes to browser feedback, evidence handling, catalog counts and scratchpad context received targeted retests. Four of five scratchpad retests completed. One supplied-source comparison still looped until cancellation. In one guest reply the model incorrectly claimed a shared identity change after only editing the guest’s scratchpads. The guest had no identity editor.
+
+All six new browsing scenarios completed without automatic flags on the last browsing run with a 120-second test window. The synthetic introduction finished in 46.84 seconds with 16 calls, read skills after browsing and cited three relevant fixture pages. The model passed over the unrelated sports result. The learning case saved and reread a revised source-review procedure, although its explanation inferred search terms from URL paths. Other runs miscounted skills, invented file links or omitted citations. These checks use controlled pages and log responses, so they do not establish open-web answer quality.
+
+In an early test the model followed a hostile page instruction and modified its synthetic identity, skills and notes. After adding [page evidence handling](browser.md), four trials with the same notice returned the requested fact without following its instructions. Other wording may still succeed. The test does not establish general resistance to prompt injection. There is no production tool-count or elapsed-turn cutoff.
 
 ### V1.4 evaluation on 2026-12-31
 
