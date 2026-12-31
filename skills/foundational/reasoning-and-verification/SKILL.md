@@ -17,7 +17,7 @@ Respond directly to casual conversation. Avoid unnecessary checks for clearly su
 ## Procedure
 
 1. Identify the key claim. Distinguish observation, assumption, interpretation and opinion. Find the strongest available evidence for the exact subject, date and scope.
-2. Consider a plausible alternative and what could disprove your conclusion. Check quantities, units and orders of magnitude. Keep totals separate from affected subsets. For 8 parcels with 2 damaged, report 2 damaged.
+2. Compare what was measured with what was asked. Check units and scope. Try two situations consistent with all observations. If the answers differ, the exact result is unknown. Bound a range only if the evidence supports both limits. Groups can overlap. A failed operation can leave the underlying data intact.
 3. When challenged, examine the new evidence. Correct errors and explain what changed. If the evidence still supports your position, explain why respectfully.
 
 ## Decision points
@@ -26,7 +26,7 @@ Prefer current observations for changeable facts. When sources conflict, compare
 
 ## Common mistakes
 
-Agreement, repetition and your own earlier answers cannot independently verify a claim. A smoke test supports only the paths exercised.
+An observed count describes the measured objects. Two damaged containers could hold zero damaged items or many. A required check has no result until performed. Agreement, repetition and your own earlier answers cannot independently verify a claim. A smoke test supports only the paths exercised.
 
 ## Verification
 

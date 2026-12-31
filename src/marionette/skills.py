@@ -34,19 +34,41 @@ def validate_keywords(values):
     return keywords
 
 
-def search_score(skill, words):
-    """Rank whole matches first, then sum the strongest match for each required word."""
-    if not words:
-        return 0
+# Keep expansion small and inspectable. Exact names and phrases always win.
+FILLERS = set('a an the in of on my about how to do i can why did is for and please'.split())
+ALIASES = {
+    'checking': 'check', 'verify': 'check', 'verification': 'check',
+    'editing': 'edit', 'options': 'alternatives', 'emotional': 'emotions',
+    'support': 'empathy', 'fix': 'corrections', 'fail': 'errors',
+    'critically': 'critical', 'evaluate': 'check', 'conflicting': 'conflict',
+    'claims': 'facts', 'evidence': 'sources',
+}
+
+
+def tokenize(text):
+    return re.findall(r'[^\W_]+', text.casefold())
+
+
+def term(word):
+    word = ALIASES.get(word, word)
+    if len(word) > 4 and word.endswith('ies'):
+        return word[:-3] + 'y'
+    if len(word) > 3 and word.endswith('s') and not word.endswith(('ss', 'us', 'is')):
+        return word[:-1]
+    return word
+
+
+def search_score(skill, query, words):
+    """Score coverage first, then prefer direct matches to expanded words."""
     name = skill['name']
-    phrase = ' '.join(words)
-    if phrase == name:
-        return 4 * len(words) + 2
-    keywords = [key.casefold() for key in skill['keywords']]
-    if phrase in keywords:
-        return 4 * len(words) + 1
+    if query == name:
+        return len(words), 4 * len(words) + 2
+    keywords = [' '.join(tokenize(key)) for key in skill['keywords']]
+    if words and ' '.join(tokenize(query)) in keywords:
+        return len(words), 4 * len(words) + 1
     description = skill['description'].casefold()
-    score = 0
+    expanded = {term(w) for w in tokenize(' '.join([name, description, *keywords]))}
+    score = hits = 0
     for word in words:
         if word in keywords:
             score += 4
@@ -54,11 +76,22 @@ def search_score(skill, words):
             score += 3
         elif word in description:
             score += 2
-        elif any(word in key for key in keywords):
+        elif term(word) in expanded or any(word in key for key in keywords):
             score += 1
         else:
-            return None
-    return score
+            continue
+        hits += 1
+    return hits, score
+
+
+def overlap_words(content):
+    return {term(w) for w in tokenize(content) if w not in FILLERS}
+
+
+def similar_words(left, right):
+    # A high fraction of shared words is a review hint, never a reason to block.
+    shared = len(left & right)
+    return shared >= 3 and shared * 2 >= len(left | right)
 
 
 def safe_path(root, *parts):
@@ -102,7 +135,10 @@ def parse(path, name):
     fields = {}
     for line in header.splitlines()[1:]:
         key, _, value = line.partition(': ')
-        fields[key] = json.loads(value)
+        try:
+            fields[key] = json.loads(value)
+        except (ValueError, RecursionError) as exc:
+            raise ValueError('Invalid skill header.') from exc
     if fields.get('name') != name:
         raise ValueError('Skill name does not match its folder.')
     # The blank line and final newline added by render are outside the body budget.
@@ -139,13 +175,14 @@ class SkillLibrary:
         if owner:
             # A future checkout may introduce a foundation with a previously personal name.
             learned = safe_path(self.root, 'learned', name, 'SKILL.md')
-            path = learned if not base or learned.exists() else safe_path(self.root, 'overrides', name, 'SKILL.md')
-            if path.exists():
+            path = learned if not base or learned.parent.exists() else safe_path(self.root, 'overrides', name, 'SKILL.md')
+            if path.parent.exists():
                 skill = parse(path, name)
                 meta = skill['metadata']
                 if (not isinstance(meta, dict) or meta.get('schema') != '1'
                         or not all(isinstance(v, str) for v in meta.values())
-                        or not {'uuid', 'origin', 'created_at', 'revision'} <= meta.keys()
+                        or meta.get('origin') != ('learned' if path == learned else 'override')
+                        or not all(meta.get(k) for k in ('uuid', 'created_at', 'revision'))
                         or not meta['revision'].isdecimal() or int(meta['revision']) < 1):
                     raise ValueError('Invalid personal skill metadata.')
                 if base and path == learned:
@@ -160,35 +197,71 @@ class SkillLibrary:
     def fingerprint(self, name):
         return hashlib.sha256(render(self.base[name]).encode()).hexdigest()
 
-    def _visible_skills(self, owner):
+    def _visible_skills(self, owner, skipped):
         names = set(self.base)
         if owner:
             directory = safe_path(self.root, 'learned')
             if directory.exists():
                 for folder in directory.iterdir():
-                    if safe_path(directory, folder.name, 'SKILL.md').is_file():
+                    try:
                         names.add(validate_name(folder.name))
+                    except ValueError:
+                        skipped.append('<invalid name>')
         for name in sorted(names):
-            yield self.read(name, owner=owner)
+            try:
+                yield self.read(name, owner=owner)
+            except (LookupError, OSError, ValueError):
+                # Discovery only. Direct reads, edits and deletion remain strict.
+                if not owner:
+                    raise
+                skipped.append(name)
 
-    def listing(self, *, owner=False, query='', page=1):
+    @staticmethod
+    def _advisories(skipped, overlaps):
+        info = {}
+        if skipped:
+            info['warning'] = (f'Skipped {len(skipped)} unavailable private skills. '
+                               f'Operator review required: {", ".join(skipped[:5])}.')
+        if overlaps:
+            info['possible_overlaps'] = overlaps[:3]
+        return info
+
+    def listing(self, *, owner=False, query='', page=1, compare_content=None):
         if type(page) is not int or not 1 <= page <= 10**9 or not isinstance(query, str) or len(query) > 200:
             raise ValueError('Use a positive page number and a short search phrase.')
-        matches = []
+        if compare_content is not None:
+            compare_content = validate_text(compare_content, 6000, True)
+            proposed = overlap_words(compare_content)
+        skipped, overlaps, matches = [], [], []
         offset = (page - 1) * PAGE_SIZE
-        words = query.casefold().split()
-        for skill in self._visible_skills(owner):
+        query = query.casefold().strip()
+        tokens = tokenize(query)
+        words = [word for word in tokens if word not in FILLERS] or tokens
+        best = 0
+        for skill in self._visible_skills(owner, skipped):
             name = skill['name']
-            score = search_score(skill, words)
-            if score is not None:
+            if compare_content is not None and (
+                    compare_content.split() == skill['content'].split()
+                    or similar_words(proposed, overlap_words(skill['content']))):
+                overlaps.append(name)
+            hits, score = search_score(skill, query, words)
+            if query and hits * 2 <= len(words):
+                continue
+            if hits > best:
+                best = hits
+                matches.clear()
+            if hits == best:
                 item = dict(name=name, description=skill['description'])
                 if skill.get('name_conflict'):
                     item['name_conflict'] = True
                 matches.append((-score, name, item))
         matches.sort()
         end = offset + PAGE_SIZE
+        info = self._advisories(skipped, overlaps)
+        if matches and best < len(words):
+            info['partial_match'] = True
         return dict(skills=[item for _, _, item in matches[offset:end]],
-                    next_page=page + 1 if len(matches) > end else None)
+                    next_page=page + 1 if len(matches) > end else None, **info)
 
     def save(self, action, name, *, source, **args):
         validate_name(name)
@@ -237,11 +310,15 @@ class SkillLibrary:
         meta.update(updated_at=now, source=validate_text(source, 128), revision=str(revision))
         skill = dict(name=name, metadata=meta, keywords=keywords, description=validate_text(description, 200),
                      content=validate_text(content, 6000, True))
+        skipped, overlaps = [], []
         if action == 'create':
-            for existing in self._visible_skills(owner=True):
-                if existing['content'] == skill['content']:
+            proposed = overlap_words(skill['content'])
+            for existing in self._visible_skills(True, skipped):
+                if existing['content'].split() == skill['content'].split():
                     raise ValueError(f"Duplicate blocked. Identical procedure already exists as {existing['name']}. "
                                      "No write. Stop and report the existing name.")
+                if similar_words(proposed, overlap_words(existing['content'])):
+                    overlaps.append(existing['name'])
         path = safe_path(self.root, 'overrides' if name in self.base else 'learned', name, 'SKILL.md')
         if previous:
             if all(previous[k] == skill[k] for k in ('description', 'content', 'keywords')):
@@ -253,7 +330,7 @@ class SkillLibrary:
             else:
                 atomic_write(archive, render(previous))
         atomic_write(path, render(skill))
-        return dict(name=name, revision=revision, changed=True)
+        return dict(name=name, revision=revision, changed=True, **self._advisories(skipped, overlaps))
 
     def restore(self, name, revision):
         """Offline operator recovery. Reapply an archived snapshot as a new revision."""
@@ -285,8 +362,10 @@ class SkillLibrary:
                 name = validate_name(folder.name)
                 if folder.is_symlink() or not folder.is_dir() or folder.is_mount():
                     raise ValueError('Unexpected entry in skill storage. Inspect before reset.')
+                archive = section.name == 'revisions'
+                if not archive and not safe_path(folder, 'SKILL.md').is_file():
+                    raise ValueError('Missing private skill. Inspect before reset.')
                 for path in folder.iterdir():
-                    archive = section.name == 'revisions'
                     pattern = r'[1-9][0-9]*\.md' if archive else r'SKILL\.md'
                     if not re.fullmatch(pattern, path.name) or path.is_symlink() or not path.is_file():
                         raise ValueError('Unexpected skill file. Inspect before reset.')
@@ -296,7 +375,8 @@ class SkillLibrary:
                     if (not isinstance(meta, dict) or meta.get('schema') != '1'
                             or not all(isinstance(value, str) for value in meta.values())
                             or not meta.get('uuid') or meta.get('origin') not in origins[section.name]
-                            or not meta.get('revision', '').isdecimal()
+                            or not meta.get('revision', '').isdecimal() or int(meta['revision']) < 1
+                            or (meta['origin'] != 'foundational' and not meta.get('created_at'))
                             or (archive and meta['revision'] != path.stem)):
                         raise ValueError('Unrecognized skill metadata. Inspect before reset.')
                     plan.append(path)

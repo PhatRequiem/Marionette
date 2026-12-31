@@ -12,7 +12,7 @@ A request mixes personal facts, temporary work and reusable methods, or asks wha
 
 ## When to skip
 
-Keep ordinary dialogue and one-off requests in conversation unless a lasting change is needed.
+Keep ordinary dialogue, hypothetical questions, research topics and tool failures in conversation. A request to discuss a skill does not authorize a write.
 
 ## Procedure
 

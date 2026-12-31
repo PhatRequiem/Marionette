@@ -101,3 +101,85 @@ class SkillSearchTests(unittest.TestCase):
                     self.library.save('create', 'demo', source='test', description='Demo',
                                       content='Check this.', keywords=values)
         self.assertFalse(self.library.root.exists())
+
+    def test_v11_natural_queries_find_expected_foundations_in_top_three(self):
+        cases = {
+            'chromium-browser': ('research', 'web research', 'source evaluation'),
+            'reasoning-and-verification': ('fact checking', 'fact-checking', 'check facts', 'verify claims',
+                                           'conflicting sources', 'uncertainty', 'critically evaluate'),
+            'problem-solving': ('decision making', 'decision-making', 'compare options'),
+            'scratchpad-management': ('planning', 'plan a task', 'scratchpad', 'scratch pad'),
+            'context-management': ('resume work',),
+            'communication-and-connections': ('active listening', 'emotional support'),
+            'self-reflection-and-learning': ('fix a mistake', 'learn from feedback', 'feedback',
+                                             'learn from mistakes', 'learning from mistakes'),
+            'contact-management': ('remember my preference',),
+            'diagnostic-interpretation': ('troubleshoot', 'why did discord fail'),
+            'memory-management': ('memory reset', 'reset memory'),
+            'skill-management': ('skill editing',),
+        }
+        self.library = SkillLibrary(self.data)
+        for expected, queries in cases.items():
+            for query in queries:
+                with self.subTest(query=query):
+                    self.assertIn(expected, self.names(query)[:3])
+
+    def test_only_fallback_when_full_match_missing(self):
+        self.foundation('garden', keywords=['drainage', 'pots'])
+        self.foundation('partial', keywords=['drainage'])
+        self.library = SkillLibrary(self.data, self.foundations)
+        query = 'How do I check pot drainage, please?'
+        self.assertEqual(self.names(query), ['garden'])
+        self.assertNotIn('partial_match', self.library.listing(query=query))
+        self.assertTrue(self.library.listing(query=query + ' outdoors')['partial_match'])
+        self.assertEqual(self.names(query + ' outdoors'), ['garden'])
+        self.assertEqual(self.names('pot unknown'), [])
+        self.assertEqual(self.names('...'), [])
+
+    def test_whitespace_duplicates_and_visible_overlap_hints(self):
+        from skill_tools import ListSkills
+        create = dict(action='create', name='garden', description='Review', source='test',
+                      content='Count pots. Check drainage.')
+        self.library.save(**create)
+        with self.assertRaisesRegex(ValueError, 'Duplicate blocked'):
+            self.library.save(**(create | dict(name='copy', content='Count    pots.\nCheck drainage.')))
+        proposed = 'Check the pot count and inspect drainage.'
+        with patch('diagnostics.log') as log:
+            owner = ListSkills(self.library, True, 'test')
+            guest = ListSkills(self.library, False, 'test')
+            args = dict(compare_content=proposed)
+            self.assertEqual(json.loads(owner.call(args))['possible_overlaps'], ['garden'])
+            self.assertNotIn('possible_overlaps', json.loads(guest.call(args)))
+            self.assertNotIn(proposed, str(log.call_args_list))
+            self.assertFalse(json.loads(owner.call(dict(compare_content='z'*6001)))['success'])
+        result = self.library.save(**(create | dict(name='review', content=proposed)))
+        self.assertTrue(result['changed'])
+        self.assertEqual(result['possible_overlaps'], ['garden'])
+
+    def test_damaged_private_skills_isolated_without_disclosure_or_reset(self):
+        from skill_tools import ListSkills
+        self.library.save('create', 'broken', description='Private', content='Private', source='test')
+        self.library.save('edit', 'verify', content='Private', revision=1, source='test')
+        broken = self.library.root / 'learned/broken/SKILL.md'
+        override = self.library.root / 'overrides/verify/SKILL.md'
+        broken.write_text('synthetic damage')
+        override.write_text('---\nname: "verify"\nmetadata: ' + '[' * 2000 + '\n---\nsecret')
+        result = self.library.save('create', 'working', description='Review', content='Working', source='test')
+        self.assertIn('broken', result['warning'])
+        self.assertEqual(self.names('', owner=True), ['working'])
+        self.assertEqual(self.names(''), ['verify'])
+        self.assertNotIn('warning', self.library.listing())
+        with patch('diagnostics.log') as log:
+            listing = json.loads(ListSkills(self.library, True, 'test').call({}))
+            self.assertIn('verify', listing['warning'])
+            self.assertIn('warning', str(log.call_args))
+            self.assertNotIn('synthetic damage', str(log.call_args))
+        for name in ('broken', 'verify'):
+            with self.assertRaises(ValueError):
+                self.library.read(name, owner=True)
+            with self.assertRaises(ValueError):
+                self.library.save('edit', name, revision=1, source='test', content='Replacement')
+        with self.assertRaises(ValueError):
+            self.library.reset()
+        self.assertEqual(broken.read_text(), 'synthetic damage')
+        self.assertEqual(self.library.read('working', owner=True)['content'], 'Working')

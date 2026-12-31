@@ -50,9 +50,89 @@ def tool_outcome(name, result):
     return 'Returned (unverified)'
 
 
+WRITE_TOOLS = frozenset({'update_scratchpad', 'update_contact_notes', 'update_soul', 'manage_skill'})
+
+
+def _object(value):
+    try:
+        obj = json.loads(value) if isinstance(value, str) else value
+    except ValueError:
+        return {}
+    return obj if isinstance(obj, dict) else {}
+
+
+class TurnProgress:
+    """One model turn only. Keep observations and write signatures out of history."""
+    def __init__(self):
+        self.observed = set()
+        self.discovered = set()
+        self.writes = {}
+        self.updated_pads = set()
+        self.read_only = False
+        self.notes_blocked = False
+        self.stalls = 0
+        self.skill_stalls = 0
+
+    @property
+    def stopped(self):
+        return max(self.stalls, self.skill_stalls) >= 3
+
+    def local_call(self, name, arguments, tool, invoke):
+        args = _object(arguments)
+        write = name in WRITE_TOOLS
+        if write:
+            subject = {'update_scratchpad': 'pad', 'manage_skill': 'name'}.get(name)
+            target = (name, str(args.get(subject)))
+            signature = json.dumps(args, sort_keys=True)
+        if write and self.read_only:
+            result = json.dumps(dict(success=False, error='Writes disabled after unavailable lookup. Explain the limitation.'))
+        elif name == 'update_contact_notes' and self.notes_blocked:
+            result = json.dumps(dict(success=False, error='Notes unavailable for this message. Stop retrying.'))
+        elif write and self.writes.get(target) == signature:
+            result = json.dumps(dict(success=False, error='Already applied this turn. No new write. Stop retrying.'))
+        else:
+            result = invoke()
+        data = _object(result)
+        failure = tool_outcome(name, result) in ('Failed', 'Unavailable', 'No matches')
+        if name == 'update_contact_notes' and data.get('source_blocked') is True:
+            self.notes_blocked = True
+        empty = name == 'list_skills' and not data.get('skills')
+        lookup = name in ('list_skills', 'read_skill')
+        if ((lookup and (failure or empty) and not getattr(tool, 'owner', False))
+                or (failure and str(data.get('error')).casefold() == 'access denied')):
+            self.read_only = True
+        progress = not (failure or empty or data.get('changed') is False)
+        if write and progress:
+            self.writes[target] = signature
+        elif progress:
+            if name == 'list_skills':
+                # Narrowing or reordering familiar results supplies no new procedures.
+                findings = {(s['name'], s['description']) for s in data['skills']}
+                findings.update((item, None) for item in data.get('possible_overlaps', ()))
+                progress = bool(findings - self.discovered)
+                self.discovered.update(findings)
+            else:
+                observation = (name, json.dumps(data, sort_keys=True) if data else str(result))
+                progress = observation not in self.observed
+                self.observed.add(observation)
+        # Rewording a pad or reading our own updates supplies no external evidence.
+        if progress and name == 'update_scratchpad':
+            progress = target not in self.updated_pads
+            self.updated_pads.add(target)
+        elif progress and name == 'read_scratchpads' and self.updated_pads:
+            progress = False
+        elif progress:
+            self.updated_pads.clear()
+        self.stalls = 0 if progress else self.stalls + 1
+        if lookup or name == 'manage_skill':
+            self.skill_stalls = 0 if progress else self.skill_stalls + 1
+        return result
+
+
 class Coordinator(FnCallAgent):
     def __init__(self, model, tools, closing):
         self.closing = closing
+        self.progress = TurnProgress()
         self.request_number = 0
         self.tool_number = 0
         self.log_result_received = False
@@ -96,10 +176,16 @@ class Coordinator(FnCallAgent):
                 if self.browser_used and tool_name != 'browser':
                     result = json.dumps({'success': False, 'status': 'error',
                                          'error': 'Local tools are disabled after browser access for this turn.'})
-                else:
-                    if tool_name == 'browser':
-                        self.browser_used = True
+                elif self.progress.stopped:
+                    # Also guard additional calls batched with the one that stopped progress.
+                    result = json.dumps(dict(success=False, status='error', error='Stop. Give a final answer.'))
+                elif tool_name == 'browser':
+                    self.browser_used = True
                     result = Agent._call_tool(self, tool_name, tool_args, **kwargs)
+                else:
+                    result = self.progress.local_call(
+                        tool_name, tool_args, self.function_map[tool_name],
+                        lambda: Agent._call_tool(self, tool_name, tool_args, **kwargs))
             except Exception:
                 diagnostics.log('Tool result summary: ' + json.dumps({**summary, 'outcome': 'Failed'}, ensure_ascii=True))
                 raise

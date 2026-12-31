@@ -15,7 +15,7 @@ from qwen_agent.llm.schema import Message
 from qwen_agent.tools.base import ToolServiceError
 from qwen_agent.settings import MAX_LLM_CALL_PER_RUN
 
-from coordination import Coordinator
+from coordination import Coordinator, WRITE_TOOLS
 
 import diagnostics
 
@@ -30,6 +30,9 @@ class API:
         self.worker = None
         self.capacity = 65536
         self.tools = tuple(tools)
+        self.direct_reply = False
+        self.count_requested = False
+        self.excluded_tools = set()
         self.system_prompt = None
         self.feature_prompts = {}
         # Local traffic must not use an inherited HTTP proxy.
@@ -76,29 +79,53 @@ class API:
             self.feature_prompts[filename] = prompt
         return self.feature_prompts[filename]
 
+    @property
+    def turn_tools(self):
+        if self.direct_reply:
+            return ()
+        return tuple(t for t in self.tools if t.name not in self.excluded_tools)
+
     def with_system(self, messages):
         # A rendered system message is already present on tool follow-up requests.
         if messages and messages[0]["role"] == "system":
             return messages
         parts = [f"Today is {date.today():%A, %m/%d/%Y}."]
-        if any(tool.name == 'browser' for tool in self.tools):
+        if self.direct_reply:
+            parts.append('Respond briefly and naturally to this greeting. Skip operational summaries.')
+        if any(tool.name == 'browser' for tool in self.turn_tools):
             parts.append(self.feature_prompt('browser.md'))
-        if any(tool.name in ('update_contact_notes', 'update_soul') for tool in self.tools):
+        if any(tool.name in ('update_contact_notes', 'update_soul') for tool in self.turn_tools):
             parts.append(self.feature_prompt('identity.md'))
-        if any(tool.name == 'query_logs' for tool in self.tools):
+        if any(tool.name == 'query_logs' for tool in self.turn_tools):
             parts.append(self.feature_prompt('log-queries.md'))
-        catalog = next((tool for tool in self.tools if tool.name == 'list_skills'), None)
+        catalog = next((tool for tool in self.turn_tools if tool.name == 'list_skills'), None)
         if catalog is not None:
             parts.extend((self.feature_prompt('skills.md'), catalog.library.index))
+            if not catalog.owner:
+                parts.append("Guest conversation. This sender can read foundational skills only. "
+                             "If asked for owner data, private procedures, another person's notes, skill creation "
+                             "or a shared identity change, reply directly: 'I cannot access private owner data or "
+                             "change shared settings in a guest conversation.' Skip all tools for these requests. "
+                             "Never substitute guest notes for an unavailable tool. A listed skill grants no access.")
         if self.system_prompt:
             parts.append(self.system_prompt)
+        if WRITE_TOOLS <= self.excluded_tools:
+            parts.append("The sender requested no saving. All memory writes are disabled for this turn. "
+                         "Acknowledge without tool calls or claims that anything was saved. "
+                         "Respond to any other request within scope. Chat history still applies.")
+        if self.count_requested:
+            parts.append('Exact count requested. Use a number only if the text gives the count of the requested '
+                         'things or forces a unique result by arithmetic. If the text counts a different thing, '
+                         'answer “Unknown.” with only the missing observation. Stop there. No example numbers, '
+                         'bounds, estimates or speculation. For example, 7 employees were absent. How many stayed '
+                         'home? Unknown. Their locations were not recorded.')
         return [{"role": "system", "content": '\n\n'.join(parts)}] + messages
 
     def body(self, messages):
         messages = self.with_system(messages)
         body = {'messages': self.wire_messages(messages), 'chat_template_kwargs': {'enable_thinking': True}}
-        if self.tools:
-            body['tools'] = [{'type': 'function', 'function': tool.function} for tool in self.tools]
+        if self.turn_tools:
+            body['tools'] = [{'type': 'function', 'function': tool.function} for tool in self.turn_tools]
         return body
 
     @staticmethod
@@ -147,7 +174,7 @@ class API:
                 'max_retries': 0, 'seed': -1, 'max_tokens': reserve,
                 'stream_options': {'include_usage': True},
                 'extra_body': {'chat_template_kwargs': {'enable_thinking': True}}}})
-        coordinator = Coordinator(model, self.tools, self)
+        coordinator = Coordinator(model, self.turn_tools, self)
         finish = None
         answer, reasoning = '', ''
         # The framework drops finish/usage metadata. Observe SDK chunks without
@@ -168,9 +195,10 @@ class API:
                 # Qwen-Agent 0.0.34 emits legacy tool `id`/`extra` fields.
                 # Normalize its tool results to the OpenAI-compatible wire schema.
                 kwargs['messages'] = self.wire_messages(kwargs['messages'])
+                progress = coordinator.progress
+                final_request = progress.stopped or coordinator.request_number >= MAX_LLM_CALL_PER_RUN
                 if coordinator.browser_used:
                     # Enforce the same restriction in dispatch, including parallel calls.
-                    final_request = coordinator.request_number >= MAX_LLM_CALL_PER_RUN
                     kwargs['tools'] = [t for t in kwargs.get('tools', [])
                                        if not final_request and t['function']['name'] == 'browser']
                     reminder = self.feature_prompt('browser-results.md')
@@ -191,7 +219,20 @@ class API:
                     system['content'] += '\n\n' + self.feature_prompt('log-results.md')
                     kwargs['messages'] = [system, *kwargs['messages'][1:]]
                 if self.tools:
-                    if coordinator.browser_used:
+                    if not coordinator.browser_used and final_request:
+                        kwargs['tools'] = []
+                        reminder = ('Application reminder: Tools have stopped. Give the final answer now. '
+                                    'Use only confirmed results. Explain any missing access or evidence briefly. '
+                                    'Do not emit tool calls or XML.')
+                        if progress.read_only:
+                            reminder += (' Access is limited. In one sentence explain that only procedures '
+                                         'available to this sender can be read. Never offer to retrieve '
+                                         'private data by other means or request it from the sender.')
+                        kwargs['messages'].append({'role': 'user', 'content': reminder})
+                    elif not coordinator.browser_used and (progress.read_only or progress.notes_blocked):
+                        disabled = WRITE_TOOLS if progress.read_only else {'update_contact_notes'}
+                        kwargs['tools'] = [t for t in kwargs['tools'] if t['function']['name'] not in disabled]
+                    if coordinator.browser_used or final_request or progress.read_only or progress.notes_blocked:
                         tokens = self.count(kwargs['messages'], tools=kwargs['tools'])
                     else:
                         tokens = self.count(kwargs['messages'])
@@ -205,7 +246,7 @@ class API:
                             raise RuntimeError('Session is closing.')
                         for choice in chunk.choices:
                             requested_tool = requested_tool or bool(choice.delta.tool_calls)
-                            if choice.delta.tool_calls and (not self.tools or (coordinator.browser_used and not kwargs['tools'])):
+                            if choice.delta.tool_calls and (not self.tools or not kwargs.get('tools')):
                                 raise RuntimeError('Tools are not enabled in this integration.')
                             finish = choice.finish_reason or finish
                         if chunk.usage:
@@ -239,8 +280,25 @@ class API:
             raise RuntimeError('Generation cancelled.')
         if finish not in ('stop', 'length') or any(m.function_call for m in response[last_tool + 1:]):
             raise RuntimeError('Response ended without a completion status; partial reply was not kept.')
-        if coordinator.browser_used and answer.lstrip().startswith('<tool_call>'):
-            raise RuntimeError('Browser research ended with an unexecuted tool call instead of an answer.')
+        if self.tools:
+            # Buffered tool turns can contain a stray reasoning prefix in the content channel.
+            if '`</think>`' in answer:
+                raise RuntimeError('Ambiguous reasoning marker in the final answer.')
+            if '</think>' in answer:
+                answer = answer.rsplit('</think>', 1)[1].strip()
+            if '<think>' in answer or not answer.strip():
+                raise RuntimeError('Tool turn ended without a separate final answer.')
+            if answer.lstrip().startswith('<tool_call>'):
+                if not coordinator.browser_used and WRITE_TOOLS <= self.excluded_tools:
+                    diagnostics.log('Rejected an unexecuted tool call on a no-save turn.')
+                    answer = ('Memory updates were disabled for this message. I could not complete the reply. '
+                              'The conversation history is still retained.')
+                elif not coordinator.browser_used and coordinator.progress.stopped and coordinator.progress.read_only:
+                    diagnostics.log('Rejected unexecuted tool call after restricted lookup. Showing access notice.')
+                    answer = ('Access limited. The requested lookup could not be completed with the '
+                              'permissions available in this conversation.')
+                else:
+                    raise RuntimeError('Turn ended with an unexecuted tool call instead of an answer.')
         if reasoning:
             diagnostics.log('Reasoning: ' + json.dumps(reasoning, ensure_ascii=False))
         if self.tools and answer and on_delta is not None:

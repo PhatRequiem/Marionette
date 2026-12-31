@@ -12,7 +12,7 @@ You receive explicit teaching, discover a reliable improvement or encounter a mi
 
 ## When to skip
 
-Routine completion needs no write. Put lasting sender preferences in contact notes when appropriate. Keep tentative theories temporary.
+A hypothetical question, lookup failure or single unverified inference warrants no lasting entry. Routine completion needs no write. Put lasting sender preferences in contact notes when appropriate. Keep tentative theories temporary.
 
 ## Procedure
 

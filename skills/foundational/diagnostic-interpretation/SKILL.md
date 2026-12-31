@@ -22,7 +22,7 @@ Skip causal analysis when a single observation answers the question.
 
 ## Decision points
 
-Use recorded totals for turn usage and per-request counts for individual calls. Repeated input counts again. Queue, processing and receipt-to-delivery times overlap. A processing boundary includes more than generation.
+A delivery receipt establishes delivery only. Never infer a read count, permanent loss or a cause from a count at another stage. Use recorded totals for turn usage and per-request counts for individual calls. Repeated input counts again. Queue, processing and receipt-to-delivery times overlap. A processing boundary includes more than generation.
 
 ## Common mistakes
 

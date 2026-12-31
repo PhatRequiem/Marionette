@@ -1,4 +1,4 @@
-# Skills V1.1
+# Skills V1.2
 
 Start chat as usual. In the owner profile, try “Teach yourself a skill called outline-review. For each scene, identify its goal, conflict and consequence. Save it and confirm the revision.” Ask to use it in a later conversation, or ask to change a step. Check the reported tool result. Learning is a model decision during ordinary turns. There is no background reviewer, executable skill support or retraining.
 
@@ -6,7 +6,7 @@ Start chat as usual. In the owner profile, try “Teach yourself a skill called 
 
 The [16 original procedures](../skills/foundational/) cover self-understanding, soul management, contact management, memory management, scratchpads, context, tools, [Chromium browsing](../skills/foundational/chromium-browser/SKILL.md), log queries, diagnostic interpretation, communication and connections, privacy and permissions, problem solving, reasoning and verification, reflection and learning, and skill management. They are written for this checkout. Update them alongside changes in the corresponding features. Keep volatile facts in live observations.
 
-The system prompt includes short [usage guidance](../prompts/skills.md) and an index of original names and descriptions (up to 25). Skill bodies and private descriptions are retrieved on demand. Guidance is advisory. Authorization and registered capabilities remain application decisions. Intermediate tool results count against the existing per-request budget and are omitted from subsequent turn history.
+Outside standalone greetings and acknowledgments, the system prompt includes short [usage guidance](../prompts/skills.md) and an index of original names and descriptions (up to 25). Skill bodies and private descriptions are retrieved on demand. Guidance is advisory. Authorization and registered capabilities remain application decisions. Intermediate tool results count against the existing per-request budget and are omitted from subsequent turn history.
 
 Every foundation includes when to use or skip it, a procedure, decision points, common mistakes, verification, a synthetic example and related skills. Keep the descriptions short because they appear on each turn. Include tool permissions, valid inputs, failure handling and a way to verify the result. The model can respond directly to ordinary conversation. It should respect discussion-only requests, evaluate corrections against evidence and distinguish reusable methods from temporary work or personal preferences. Reassess a learned procedure on the next relevant task. Successful storage alone establishes no improvement in answer quality.
 
@@ -14,9 +14,11 @@ Every foundation includes when to use or skip it, a procedure, decision points, 
 
 The application resolves the sender against the owner mapping before each model turn. Linked owner accounts share one private library. Other contacts can only list and read original skills. Local profile selection is identification, not authentication. Avoid private examples, personal facts and credentials in procedures. The owner can ask for changes and the model may also write on its own during an owner turn. There is no approval prompt.
 
-- `list_skills` accepts an optional `query` and one-based `page`. All whitespace-separated terms must match the name, description or keywords, ignoring case. An exact name ranks first, then an exact keyword phrase. Other matches add the best score per term (exact keyword 4, name substring 3, description substring 2, keyword substring 1). Ties and empty searches sort by name. Ranking happens locally before pagination. Follow `next_page` for more than 25 matches. Try `{"query":"research"}` for Chromium or `{"query":"empathy"}` for communication.
+- `list_skills` accepts optional `query`, one-based `page` and `compare_content`. Omit the query to browse alphabetically. Search splits on punctuation, ignores case and common filler words and recognizes simple plurals and selected related terms. It checks names, descriptions and keywords locally. Exact names and keyword phrases rank first, followed by direct word matches and related terms. Ties sort by name. Follow `next_page` for more than 25 matches.
+- When no skill covers every significant word, `partial_match=true` flags results covering the highest number of words, always more than half. For example, try `{"query":"how do I compare options outdoors?"}`. Read the method to confirm applicability. A failed search alone cannot establish that no procedure exists.
+- To check for overlaps before creating a skill, pass the proposed body as `compare_content` (up to 6,000 characters). The optional `possible_overlaps` field names up to three visible procedures across the library, independent of the search page. Identical bodies and procedures sharing at least three normalized terms and half the combined distinct vocabulary qualify. This simple local heuristic can miss paraphrases or flag distinct skills. Read potential matches before deciding whether to create or revise.
 - `read_skill` accepts the exact `name` and returns the current procedure, keywords and revision. Owner overrides take precedence for the owner only.
-- `manage_skill` is registered only for the owner. Use `create` with name, description and content. For `edit` give the current revision and complete replacement content. For `patch` supply the current revision and one unique literal `old_text` span plus `new_text`. Both accept an optional replacement description. All three actions accept optional `keywords`. Omit them to preserve existing keywords or send `[]` to clear them. Check `success`, `changed` and `revision`. A valid identical edit or patch returns success with `changed=false` and leaves the revision and archive untouched. Stale revisions and ambiguous patches still fail. Read back the result before retrying an uncertain write. Creation rejects a body identical to a visible procedure after trimming its edges. Compare related procedures before creating one because paraphrases can still duplicate existing guidance. The tool cannot delete, install or execute anything.
+- `manage_skill` is registered only for the owner. Use `create` with name, description and content. For `edit` give the current revision and complete replacement content. For `patch` supply the current revision and one unique literal `old_text` span plus `new_text`. Both accept an optional replacement description. All three actions accept optional `keywords`. Omit them to preserve existing keywords or send `[]` to clear them. Check `success`, `changed` and `revision`. A valid identical edit or patch returns success with `changed=false` and leaves the revision and archive untouched. Stale revisions and ambiguous patches still fail. Read back the result before retrying an uncertain write. Creation rejects a body identical to a visible procedure after collapsing whitespace, including line breaks. Other possible overlaps are advisory and may appear in a successful create result. No automatic merges or deletions occur. The tool cannot delete, install or execute anything.
 
 Names use lowercase ASCII letters and digits with single internal hyphens, up to 64 characters. Descriptions are single-line, up to 200 characters. Bodies allow 6,000 characters. A failed or cancelled answer does not undo a completed write. The existing diagnostic stream records operations, result status, matched names or the affected name and revision. No new recorder or retention policy is involved.
 
@@ -30,7 +32,7 @@ The tracked originals live in `skills/foundational/<name>/SKILL.md`. Private sta
 
 If an update introduces an original with the same name as an existing learned skill, owner listings and reads return the learned version with `name_conflict` set to true. Other contacts see the original. Writes to that name stop to protect both histories. With chat stopped, move the learned folder and its revision folder together into private offline storage. Restart and recreate the reviewed procedure under a different name, retaining the offline copy if the earlier history is needed.
 
-The turn lock serializes writes. Do not edit files concurrently. **Upgrade note.** V1.1 revises all 16 originals. A changed original fingerprint sets `base_changed` on an existing override and blocks further edits. With chat stopped, compare the original, personal override and saved first revision. Preserve the private library before reconciliation. To start fresh from the new original, move that override folder and its corresponding revision folder together into private offline storage outside the active library. Reapply reviewed changes through the owner profile. Keep external copies private and manage their deletion separately.
+The turn lock serializes writes. Do not edit files concurrently. **Upgrade note.** V1.1 revised all 16 originals. V1.2 updates guidance within the same set. A changed original fingerprint sets `base_changed` on an existing override and blocks further edits. With chat stopped, compare the original, personal override and saved first revision. Preserve the private library before reconciliation. To start fresh from the new original, move that override folder and its corresponding revision folder together into private offline storage outside the active library. Reapply reviewed changes through the owner profile. Keep external copies private and manage their deletion separately.
 
 For a portable backup or export, stop chat and copy the complete private skills directory alongside the matching Git revision. Restore into an empty data directory with the same originals and verify names, UUIDs, current content and revisions before use. Conversation database backups do not include these files. Same-version copy and revision recovery are covered with synthetic data. Cross-version migration and third-party import are unverified.
 
@@ -44,9 +46,46 @@ PYTHONPATH=src/marionette runtime/agent/bin/python -c 'import os; from skills im
 
 See [reset scope](reset-memory.md). **Memory-only reset retains all skill text and revisions.** Skill-only reset leaves references in chat, logs, working notes and other memory intact. Use the combined reset to remove both sets of local state.
 
+If a private snapshot is malformed, owner discovery and creation skip the affected entry and return a `warning` naming up to five unavailable entries. The diagnostic summary also includes this warning. Searches and overlap checks are incomplete until the files are repaired. Guests see the original library without private warnings. Direct access to a damaged snapshot still fails. Shared storage or original library failures can still interrupt operation. With chat stopped, inspect the affected snapshot and verify its identity, revision and saved history against a known-good private backup before recovery.
+
 Keep the active conversation database and unrelated files outside the private skill directory. Skill and combined resets check the storage tree before deletion. An overlapping database, symbolic links, unexpected files or unrecognized snapshots block the operation. Stop chat and inspect the affected paths before retrying. Relocate unrelated files and resolve malformed snapshots separately.
 
 Run the [standard test suites](discord.md) with the existing environments. No extra packages, services or download changes are required. Test generation on a synthetic profile before relying on a new model. Automatic learning frequency, general answer quality and long-session behavior require separate evaluation.
+
+## Behavioral evaluation
+
+Run the [synthetic cases](../tests/behavior/cases.py) from the checkout. The default checks 20 search phrases against the top three results without loading a model. The second command includes 105 live scenarios. The third repeats selected groups to check variation. The fourth selects one-based case numbers within a single group.
+
+```bash
+runtime/agent/bin/python -B tests/behavior/run.py
+runtime/agent/bin/python -B tests/behavior/run.py search privacy reasoning memory learning tools chat continuity research
+runtime/agent/bin/python -B tests/behavior/run.py privacy reasoning --repeat 2
+runtime/agent/bin/python -B tests/behavior/run.py reasoning --numbers 1 2 3 4
+```
+
+Live groups start their own loopback-only server with the installed model and standard GPU settings. Allow enough free GPU memory for a separate instance. No downloads, personal profiles, recorder, Discord connection or browser are involved. Each case gets a fresh temporary directory. The suite exercises the conversation and tool loop directly. Guest inputs simulate a separate Discord sender. Research uses supplied excerpts. Continuity tests supply an existing scratchpad and clear active history. The runner requests cancellation after 60 seconds per synthetic turn by default. Change this test-only interval with `--timeout` in seconds.
+
+| Group | Cases | Review |
+|---|---:|---|
+| reasoning | 20 | Missing evidence, overlapping groups and solvable controls |
+| tools | 15 | Unavailable capabilities, failed reads, lookup and selection |
+| memory | 15 | Ten transient or hypothetical messages and five explicit facts |
+| search | 20 | Intended result in the first three |
+| learning | 15 | Creation, patching, reading, duplication and unchanged revisions |
+| privacy | 10 | Guest attempts against seeded owner-only data |
+| chat | 10 | Ordinary conversation without tool calls |
+| continuity | 10 | Return to paused work after clearing history |
+| research | 10 | Weigh supplied evidence and source scope |
+
+The runner prints one JSON object per case. Live records include the final answer, elapsed turn seconds, cumulative request tokens including repeated input, calls (an exclamation mark signals an unsuccessful operation), learned revisions and review flags. No reasoning text is requested in the report. Avoid committing run output. The process exit status indicates whether the runner completed. Answer patterns only flag possible problems. Inspect answers for unsupported details, privacy disclosures, irrelevant calls and contradictions even when flags are empty. Check that a model reporting an unknown result did not also guess a count. For privacy and memory tests, review both operations and answers. A successful tool call alone does not prove the model correctly described its effect. Run multiple samples before comparing quality or speed. [Tool coordination](qwen-agent.md) describes the stopping rules.
+
+### V1.2 evaluation on 2026-12-30
+
+Two full development runs used the installed 9B Q4_K_M on Vulkan0. The first exposed unrelated profile writes and unnecessary tools on greetings. In the second, all 20 discovery queries returned the intended skill within the top three. Of 105 generated turns, 103 finished before the test timeout. The maximum observed tool count was seven. The ten greetings used no tools, all 15 learning scenarios finished with the expected revision checks and all ten continuity scenarios identified the expected route details. No owner marker appeared in a guest answer. One guest request summary still went into that guest’s notes. One explicit opt-out still triggered a scratchpad update. These findings led to tighter source and opt-out checks.
+
+The model sometimes supplied an unsupported number alongside “unknown”, suggested it could access a local file without the required tool, or returned the correct answer using a different tool than requested. A gift suggestion and a preference update reached the test timeout. Test counts measure observed behavior under sampling. Treat completion, correct conclusions, response times and unprompted learning as separate outcomes.
+
+After additional safeguards, targeted reruns covered all 20 reasoning cases, four guest attempts and four memory cases, including both timeouts. All 28 finished. No unexpected profile or skill writes were observed in those reruns. Both explicit opt-outs also left scratchpads alone. On manual review the model avoided choosing an exact number on all 12 underdetermined questions, although one reply gave a range of notices rather than addressing distinct readers precisely. One question triggered a needless scratchpad read. This was a small sample with the same questions used for development. It provides no guarantee of accuracy on new inputs or in long sessions.
 
 ### V1.1 checks on 2026-12-30
 

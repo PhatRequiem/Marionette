@@ -2,6 +2,7 @@
 import json
 import os
 from pathlib import Path
+import re
 import tempfile
 import uuid
 
@@ -29,6 +30,52 @@ def split_notes(content):
     return heading, [entry.strip() for entry in entries if entry.strip()]
 
 
+def note_key(text):
+    return ' '.join(text.split()).casefold()
+
+
+class UnsupportedNote(ValueError):
+    """Changing tool arguments cannot establish a missing fact in the sender's message."""
+
+
+class NoSaveRequested(UnsupportedNote):
+    """The sender asked to leave the message out of memory tools."""
+
+
+def check_note_source(message, args):
+    """Reject common unsupported writes without requiring a specific language for facts."""
+    text = note_key(message).replace('’', "'")
+    # Use the original user turn only. Tool output and sender metadata are not evidence.
+    if re.search(r"\b(?:do not|don't|never) (?:save|record|remember|store|memorize|take notes|log|"
+                 r"write (?:this|that|it) down|(?:write|add) (?:this |that |it )?to (?:my |your )?(?:contact )?notes)\b"
+                 r"|\b(?:keep|leave) (?:it|this|that) out of (?:my |your |the )?(?:contact )?(?:notes|memory)\b"
+                 r"|\b(?:no notes|discussion only|off the record)\b", text):
+        raise NoSaveRequested('Contact notes disabled for this message. Stop without writing.')
+    if re.match(r"(?:the )?(?:user |sender |contact )?(?:ask(?:s|ed|ing)?|"
+                r"wants (?:to know|access)|seems to|may be|request(?:s|ed|ing)?)\b",
+                note_key(args.get('content', ''))):
+        raise ValueError('Skip request summaries and speculation. Leave notes unchanged.')
+    # Editing the shared identity or copying another profile cannot produce a sender fact.
+    if re.search(r"\b(?:change|set|edit|rename|update) (?:the |your )?(?:shared )?soul\b"
+                 r"|\b(?:owner's|another (?:contact|user)'s|someone else's) (?:private |personal )?"
+                 r"(?:contact |working )?(?:notes?|procedures?|skills?|profile|memory|scratchpads?)\b", text):
+        raise UnsupportedNote('Contact notes cannot change the shared soul or copy private information. No write.')
+    if (re.match(r"my (?:friend|partner|sibling|neighbou?r|colleague|coworker)\b", text)
+            and re.search(r"\b(?:suggest|recommend|choose|find|pick)\b", text)):
+        raise UnsupportedNote('A recommendation for someone else establishes no sender preference.')
+    # Preserve mixed turns like “I prefer metric. How long is this route?”
+    if re.search(r"(?:^|[.!?,] )(?:(?:can|could|will|would) you )?(?:please )?"
+                 r"(?:remember|save|update|forget|remove|delete|correct|record|store)\b"
+                 r"|(?:^|[.!?] )(?:i (?:prefer|like|enjoy|live|work|use|am)|i'm|my (?:favou?rite|name|preference))\b"
+                 r"(?![^.!?]*\?)", text):
+        return
+    if (re.search(r"(?:^|[.!?] )(?:please )?(?:who|what|where|when|why|how|which|"
+                  r"show me|tell me|suppose|imagine|hypothetically|if)\b", text)
+            or '?' in text
+            or re.fullmatch(r"(?:hi|hello|hey|good (?:morning|evening|afternoon)|thanks)[!., ]*", text)):
+        raise UnsupportedNote('No lasting sender fact established. Leave notes unchanged.')
+
+
 def edit_notes(current, args):
     """Apply one entry operation without changing the heading or unrelated entries."""
     heading, entries = split_notes(current)
@@ -44,7 +91,7 @@ def edit_notes(current, args):
             raise ValueError(f'{name} must be nonempty text without the reserved § separator.')
     if action == 'add':
         content = args['content'].strip()
-        if content in entries:
+        if any(note_key(content) == note_key(entry) for entry in entries):
             raise ValueError('That entry already exists; nothing was added.')
         entries.append(content)
     else:
@@ -60,7 +107,10 @@ def edit_notes(current, args):
         else:
             if entries[index].count(old) != 1:
                 raise ValueError('old_text occurs more than once in this entry; include more surrounding text.')
-            entries[index] = entries[index].replace(old, args['content'], 1)
+            updated = entries[index].replace(old, args['content'], 1)
+            if any(i != index and note_key(updated) == note_key(entry) for i, entry in enumerate(entries)):
+                raise ValueError('That entry already exists. Leave notes unchanged.')
+            entries[index] = updated
     return heading + (DELIMITER + DELIMITER.join(entries) if entries else '\n')
 
 
@@ -146,10 +196,11 @@ class UpdateContactNotes(BaseTool):
         'Use a unique exact substring. An exact whole-entry match wins. '
         'Do not send the whole profile or its name heading. Preserve unrelated facts. '
         'The complete saved file, including heading and separators, must fit 1375 characters. '
-        'If full, shorten or remove stale entries before adding. On failure use the returned current_entries '
+        'If full, shorten or remove stale entries before adding. For correctable errors use returned current_entries '
         'to correct and retry; only report a save after success. '
         'Distinguish uncertainty from confirmed facts; do not invent traits or save credentials. '
-        'Skip small talk and temporary session status. Identity/account mappings cannot be edited here.')
+        'Skip questions, hypothetical examples, request summaries, tool failures and temporary status. '
+        'Respect requests to keep information out of notes. Stop on rejected source or duplicate.')
     parameters = {'type': 'object', 'properties': {
         'action': {'type': 'string', 'enum': ['add', 'patch', 'remove'],
                    'description': 'add: action and content only. patch: action, old_text, content. remove: action and old_text.'},
@@ -157,10 +208,11 @@ class UpdateContactNotes(BaseTool):
         'old_text': {'type': 'string', 'description': 'Unique exact substring in one entry for patch/remove. Omit for add.'}},
         'required': ['action']}
 
-    def __init__(self, store, identity, content):
+    def __init__(self, store, identity, content, *, message=''):
         super().__init__()
         self.store, self.contact_uuid = store, identity['contact_uuid']
         self.content = content
+        self.message = message
 
     def call(self, params, **kwargs):
         try:
@@ -168,6 +220,12 @@ class UpdateContactNotes(BaseTool):
             if self.content is None:
                 raise ValueError('Contact notes is unavailable; start a new turn after repairing it.')
             content = edit_notes(self.content, args)
+            check_note_source(self.message, args)
+            self.store.validate(content)
+            if (args['action'] == 'patch' and
+                    [entry.split() for entry in split_notes(content)[1]] ==
+                    [entry.split() for entry in split_notes(self.content)[1]]):
+                raise ValueError('No change. Leave notes as they are.')
             self.store.save(self.contact_uuid, content, expected=self.content)
             self.content = content
         except (ValueError, ValidationError, OSError) as error:
@@ -178,7 +236,7 @@ class UpdateContactNotes(BaseTool):
             except (OSError, ValueError):
                 current = None
             self.content = current
-            return self.result(False, error=str(error))
+            return self.result(False, error=str(error), source_blocked=isinstance(error, UnsupportedNote))
         diagnostics.log(f'Contact notes updated: contact_uuid={self.contact_uuid}; action={args["action"]}; '
                         f'characters={len(self.content)}; limit={LIMIT}.')
         return self.result(True)

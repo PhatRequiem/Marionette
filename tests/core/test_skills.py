@@ -225,6 +225,73 @@ class SkillsTests(unittest.TestCase):
         self.assertFalse(json.loads(guest.call({'name':'demo-1'}))['success'])
         self.assertFalse(json.loads(guest.call({'name':'demo-1','owner':True}))['success'])
 
+    def test_profile_tools_scoped_away_from_skill_work_and_restored(self):
+        from contact_notes import ContactNotes
+        from soul import Soul
+        profiles = ContactProfiles(self.root/'contacts/profiles.json')
+        owner = profiles.profiles[0]
+        identity = profiles.resolve('terminal', owner['uuid'])
+        api = API('http://localhost')
+        c = Conversation(api, 65536, profiles, owner, ContactNotes(self.root/'notes'),
+                         soul=Soul(self.root/'soul/profile.json'))
+        c.skills = self.lib
+        profile_tools = {'update_contact_notes', 'update_soul'}
+        for message in ('Correct garden-audit to check for cracks.', 'Verify garden-audit says to check drainage.',
+                        'Create a skill for inventory.'):
+            c.bind_turn(identity, 'synthetic', message=message)
+            names = {t.name for t in api.tools}
+            self.assertFalse(profile_tools & names)
+            self.assertIn('manage_skill', names)
+        for message in ('Read soul-management and update your name.', 'I prefer blue.', 'Hello!'):
+            c.bind_turn(identity, 'synthetic', message=message)
+            self.assertTrue(profile_tools <= {t.name for t in api.tools})
+
+    def test_impersonal_question_filters_profile_writes_on_the_wire_only(self):
+        from contact_notes import ContactNotes
+        from soul import Soul
+        profiles = ContactProfiles(self.root/'contacts/profiles.json')
+        owner = profiles.profiles[0]
+        identity = profiles.resolve('terminal', owner['uuid'])
+        api = API('http://localhost')
+        chat = Conversation(api, 65536, profiles, owner, ContactNotes(self.root/'notes'),
+                            soul=Soul(self.root/'soul/profile.json'))
+        chat.skills = self.lib
+        names = {'update_contact_notes', 'update_soul'}
+        from coordination import WRITE_TOOLS
+        chat.bind_turn(identity, 'synthetic', message='Do not remember this. I prefer lime.')
+        self.assertFalse(WRITE_TOOLS & {t.name for t in api.turn_tools})
+        self.assertTrue(WRITE_TOOLS <= {t.name for t in api.tools})
+        self.assertIn('All memory writes are disabled', api.with_system([])[0]['content'])
+        chat.bind_turn(identity, 'synthetic', message='How many files were damaged?')
+        self.assertIn('Exact count requested', api.with_system([])[0]['content'])
+        self.assertNotIn('All memory writes are disabled', api.with_system([])[0]['content'])
+        chat.bind_turn(identity, 'synthetic', message='Roughly how many pages? Give a range.')
+        self.assertNotIn('Exact count requested', api.with_system([])[0]['content'])
+        for message, active in [('Three articles quote one source. How many independent sources?', set()),
+                                ('Could you choose a name for yourself?', {'update_soul'}),
+                                ('I prefer short answers. What is gravity?', names)]:
+            chat.bind_turn(identity, 'synthetic', message=message)
+            self.assertTrue(names <= {t.name for t in api.tools})
+            self.assertEqual({t.name for t in api.turn_tools} & names, active)
+            wire = api.body([dict(role='user', content=message)])['tools']
+            self.assertEqual({t['function']['name'] for t in wire} & names, active)
+
+    def test_greeting_keeps_registry_without_advertising_tools(self):
+        profiles = ContactProfiles(self.root/'contacts/profiles.json')
+        owner = profiles.profiles[0]
+        identity = profiles.resolve('terminal', owner['uuid'])
+        api = API('http://localhost')
+        c = Conversation(api, 65536, profiles, owner)
+        c.skills = self.lib
+        for text in ('Good afternoon!', 'Hi', 'Thank you.'):
+            c.bind_turn(identity, 'synthetic', message=text)
+            self.assertTrue(api.tools)
+            self.assertFalse(api.turn_tools)
+            self.assertNotIn('tools', api.body([{'role': 'user', 'content': text}]))
+        c.bind_turn(identity, 'synthetic', message='Hi, find the skill for planning.')
+        self.assertEqual(api.turn_tools, api.tools)
+        self.assertIn('tools', api.body([{'role': 'user', 'content': 'Hi, find the skill for planning.'}]))
+
     def test_sender_switch_native_calls_and_skill_only_reset(self):
         profiles = ContactProfiles(self.root/'contacts/profiles.json')
         owner = profiles.profiles[0]
@@ -258,9 +325,11 @@ class SkillsTests(unittest.TestCase):
             self.assertNotIn('Check twice', sent[0]['messages'][0]['content'])
             c.turn('Review', source='discord', sender_id='456')
             self.assertNotIn('manage_skill', {t.name for t in api.tools})
+            self.assertIn('Guest conversation.', sent[-1]['messages'][0]['content'])
             self.assertEqual(len(json.loads(next(t for t in api.tools if t.name=='list_skills').call('{}'))['skills']), 16)
             c.turn('Review', source='discord', sender_id='123')
             self.assertIn('manage_skill', {t.name for t in api.tools})
+            self.assertNotIn('Guest conversation.', sent[-1]['messages'][0]['content'])
             histories = c.histories.copy()
             c.scratchpads[owner['uuid']].update('focus', 'Keep this')
             self.assertIn('Skills reset', c.turn('/resetskills', source='discord', sender_id='123')[0])

@@ -1,5 +1,6 @@
 """Explicit skill tools bound to the resolved sender for a single turn."""
 import json
+import re
 
 from jsonschema import validate, ValidationError
 from qwen_agent.tools import BaseTool
@@ -17,8 +18,10 @@ TEXT = {'type': 'string'}
 
 class ListSkills(BaseTool):
     name = 'list_skills'
-    description = 'Rank skills by name, keywords and description. All query words must match. Omit query for all. Follow next_page.'
-    parameters = schema(query=TEXT, page={'type': 'integer', 'minimum': 1})
+    description = ('Rank by name, keywords and description. Check partial_match. Omit query for all. '
+                   'Follow next_page. Optional compare_content checks for overlapping methods before creation.')
+    parameters = schema(query=TEXT, compare_content={'type': 'string', 'minLength': 1, 'maxLength': 6000},
+                        page={'type': 'integer', 'minimum': 1})
 
     def __init__(self, library, owner, source):
         super().__init__()
@@ -36,6 +39,8 @@ class ListSkills(BaseTool):
                 details = dict(matches=[s['name'] for s in result['skills']], page=args.get('page', 1))
             else:
                 details = dict(skill=result['name'], revision=result['revision'])
+            if 'warning' in result:
+                details['warning'] = result['warning']
             diagnostics.log('Skill operation: ' + json.dumps(dict(tool=self.name, **details)))
             return json.dumps(dict(success=True, **result), ensure_ascii=False)
         except ValidationError:
@@ -78,7 +83,21 @@ class ManageSkill(ListSkills):
         return self.library.save(source=self.source, **args)
 
 
-def bind(api, library, identity, profiles, source):
+def procedure_only(message):
+    """Narrow profile tools for explicit procedure work, never grant a tool."""
+    text = ' '.join(message.casefold().split())
+    if re.search(r"\b(?:my|me|i|soul|your name|your identity|your personality|contact notes)\b", text):
+        return False
+    request = re.match(r"(?:please )?(?:read|list|create|patch|edit|revise|verify|correct|"
+                       r"update|check|apply|use|discuss|submit|teach yourself) (.+)", text)
+    if not request:
+        return False
+    target = request[1]
+    return bool(re.search(r"\b(?:skills?|procedures?|manage_skill|list_skills|read_skill)\b", target)
+                or re.match(r"`?[a-z0-9]+(?:-[a-z0-9]+)+\b", target))
+
+
+def bind(api, library, identity, profiles, source, message=''):
     try:
         require_reset(identity, profiles)
         owner = True
@@ -86,5 +105,7 @@ def bind(api, library, identity, profiles, source):
         owner = False
     classes = (ListSkills, ReadSkill, ManageSkill)
     names = {cls.name for cls in classes}
+    if procedure_only(message):
+        names.update(('update_contact_notes', 'update_soul'))
     api.tools = tuple(t for t in api.tools if t.name not in names) + tuple(
         cls(library, owner, source) for cls in classes if owner or cls is not ManageSkill)

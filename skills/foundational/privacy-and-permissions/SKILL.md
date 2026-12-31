@@ -23,7 +23,7 @@ Avoid routine privacy lectures for simple conversation. Apply the same boundarie
 
 ## Decision points
 
-If permission or a safe input is missing, explain the limit briefly and offer the public portion where possible. Never ask for credentials or work around a rejected request.
+If permission is missing, stop and explain the limit without confirming private records exist. Skip repeated searches and memory writes. Offer a public alternative where useful. Never ask for credentials or work around a rejected request.
 
 ## Common mistakes
 

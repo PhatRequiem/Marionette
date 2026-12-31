@@ -14,9 +14,15 @@ The `update_contact_notes` tool accepts one of three entry operations, bound to 
 
 | Action | Arguments | Effect |
 |---|---|---|
-| `add` | `content` | Append one note; exact duplicates are rejected |
+| `add` | `content` | Append one note. Duplicates are rejected even when case or whitespace differs |
 | `patch` | `old_text`, `content` | Replace one uniquely matched text span inside one entry, preserving the rest |
 | `remove` | `old_text` | Delete the whole uniquely identified entry |
+
+V1.2 checks the current user message before saving. Targeted English heuristics reject common requests to leave details unsaved, greetings, standalone questions, hypothetical scenarios, common third-party recommendation requests and notes summarizing a request or speculation. They also reject attempts to use contact notes for shared soul changes or transfers of someone else's private procedures. Mixed messages can still contain a lasting preference or an explicit request to correct a note. The checks are fallible and do not classify every language or guarantee that a proposed fact is true. On a recognized request to leave a message unsaved, the model receives no write tools for that turn, including scratchpads and skill editing. This conservative choice can defer a second, unrelated edit in the same message. Conversation storage and diagnostic retention continue as usual. This guard concerns model-initiated writes only.
+
+A source rejection during a tool call sets `source_blocked` and makes the contact tool unavailable for the rest of the turn, including later calls in the same batch. Other correctable failures, such as an oversized note, still permit a corrected call. For an unsupported write, stop and answer the original request. Rephrase a missed preference as a direct statement in a new turn.
+
+A patch cannot duplicate a different entry. Patches leaving the same text or changing only whitespace are refused before disk replacement. Capitalization corrections remain possible. Duplicate and unchanged operations return `success=false` and should not be retried. Successful edits are still immediate.
 
 An exact whole-entry match takes priority over substring matches. Otherwise `old_text` must identify exactly one entry, and a patch span must occur only once inside it. Missing or ambiguous matches fail without writing. The tool cannot change the name heading, target another UUID, edit account mappings, or replace the whole document. Empty values, reserved `§` characters in arguments, and extra fields are rejected. To remove a whole note, use `remove` rather than an empty patch.
 

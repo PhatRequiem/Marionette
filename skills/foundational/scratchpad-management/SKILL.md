@@ -12,7 +12,7 @@ Work spans several turns, includes dependencies or may pause before completion.
 
 ## When to skip
 
-Simple questions and finished tasks rarely need working notes. Leave stable facts and reusable methods to their appropriate stores.
+Answer self-contained questions directly. Skip scratchpad calls for greetings, unavailable lookups and finished tasks. Never use a pad to work around rejected writes.
 
 ## Procedure
 

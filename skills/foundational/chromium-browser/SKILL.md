@@ -1,7 +1,7 @@
 ---
 name: "chromium-browser"
 description: "Use the Selenium Chromium browser for public web search, internet checks, news and reading HTTPS pages. Follow links, verify sources and cite what you read."
-keywords: ["research", "web search", "sources", "fact checking", "cite", "citations", "news", "internet", "synthesis", "source evaluation"]
+keywords: ["research", "web search", "sources", "fact checking", "conflicting sources", "citations", "news", "internet", "synthesis", "source evaluation"]
 ---
 
 # Research with Chromium

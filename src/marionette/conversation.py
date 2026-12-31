@@ -2,6 +2,7 @@
 from concurrent.futures import Future
 import json
 import queue
+import re
 import threading
 import time
 
@@ -71,13 +72,37 @@ class Conversation:
 
     def bind_turn(self, identity, identifier, *, count_only=False, message=''):
         """Refresh the same sender-specific schemas for /context and generation."""
+        # A standalone greeting never needs a tool. Keep the registry intact for operator views.
+        if hasattr(self.api, 'direct_reply'):
+            self.api.excluded_tools = set()
+            self.api.count_requested = bool(self.skills is not None and re.search(r'\bhow many\b', message, re.I)
+                                            and not re.search(r'\b(range|estimate|approximately|roughly|guess)\b',
+                                                              message, re.I))
+            if self.skills is not None and message:
+                from contact_notes import NoSaveRequested, UnsupportedNote, check_note_source
+                # Keep the registry intact. A question alone is no source for a profile edit.
+                try:
+                    check_note_source(message, {})
+                except NoSaveRequested:
+                    from coordination import WRITE_TOOLS
+                    self.api.excluded_tools.update(WRITE_TOOLS)
+                except UnsupportedNote:
+                    self.api.excluded_tools.add('update_contact_notes')
+                    if not re.search(r"\b(soul|identity|yourself|personality|your (?:name|role|traits))\b",
+                                     message, re.I):
+                        self.api.excluded_tools.add('update_soul')
+            self.api.direct_reply = bool(self.skills is not None and re.fullmatch(
+                r"(?:hi|hello|hey|good (?:morning|afternoon|evening|night)|thanks|thank you|"
+                r"how are you|nice to meet you)[.!? ]*", message.strip(), re.I))
         if self.contact_notes is not None:
             if identity is None:
                 raise ValueError('Contact notes require a resolved sender identity.')
             from contact_notes import LIMIT, UpdateContactNotes
             content = None if count_only else self.contact_notes.current(identity)
             # turn() joins the previous worker before rebinding the current-contact tool.
-            self.api.tools = tuple(t for t in getattr(self.api, "tools", ()) if t.name != "update_contact_notes") + (UpdateContactNotes(self.contact_notes, identity, content),)
+            notes = UpdateContactNotes(self.contact_notes, identity, content, message=message)
+            self.api.tools = tuple(t for t in getattr(self.api, "tools", ())
+                                   if t.name != "update_contact_notes") + (notes,)
             if not count_only:
                 identity['contact_notes'] = {'content': content, 'characters': len(content),
                                              'character_limit': LIMIT}
@@ -90,15 +115,15 @@ class Conversation:
             pads = self.bind_scratchpads(identity['contact_uuid'])
             if any(pads.contents.values()):
                 request_identity = dict(identity, scratchpads=pads.read())
-        self.bind_skills(identity, identifier)
+        self.bind_skills(identity, identifier, message)
         self.bind_log_query(identifier)
         self.bind_browser(request_identity, message)
         return request_identity
 
-    def bind_skills(self, identity, identifier=None):
+    def bind_skills(self, identity, identifier=None, message=''):
         if self.skills is not None:
             from skill_tools import bind
-            bind(self.api, self.skills, identity, self.profiles, identifier)
+            bind(self.api, self.skills, identity, self.profiles, identifier, message)
 
     def bind_scratchpads(self, contact_uuid):
         from scratchpads import Scratchpads

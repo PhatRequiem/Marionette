@@ -6,7 +6,7 @@ Local terminal chat with HauhauCS Qwen3.5-9B Uncensored Aggressive using a small
 
 Follow [STARTUP.md](STARTUP.md) to launch her in the terminal and optionally connect Discord. It lists the steps in order and explains how to stop each part.
 
-Marionette has [16 foundational skills](docs/skills.md). She can create and revise private procedures in owner conversations. Owner-only [reset commands](docs/reset-memory.md) work in terminal and Discord without reloading the model. `/resetmemory` keeps skills, `/resetskills` keeps memory, and `/resetall` clears both while retaining the originals.
+Marionette has [16 foundational skills in V1.2](docs/skills.md). She can create and revise private procedures in owner conversations. Owner-only [reset commands](docs/reset-memory.md) work in terminal and Discord without reloading the model. `/resetmemory` keeps skills, `/resetskills` keeps memory, and `/resetall` clears both while retaining the originals.
 
 For a new installation, see [local setup](docs/setup.md). Setup downloads and verifies the pinned runtime and model. Terminal chat works offline.
 
@@ -95,6 +95,7 @@ Start with these files, in order:
 - `~/AI Infrastructure/AI Local Models/`: shared local model library outside the checkout; [setup and launch](docs/setup.md#shared-model-storage) use `Qwen/Qwen3.5/9B/Uncensored/HauhauCS-Aggressive/<revision>/`.
 - `data/downloads/`: verified runtime archive; ignored by Git.
 - `visual design/`: local visual references, independent of terminal chat; currently untracked.
+- `tests/behavior/` contains [synthetic skill evaluations](docs/skills.md#behavioral-evaluation), including opt-in local model runs.
 - `tests/core/`: core application tests—setup, chat, shared connection, rollover, logging, and lifecycle.
 
 See [native Linux setup and operation](docs/setup.md) and [licenses](docs/licenses.md).

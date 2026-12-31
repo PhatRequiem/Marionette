@@ -12,7 +12,7 @@ A sender shares, corrects or withdraws a lasting fact useful for future conversa
 
 ## When to skip
 
-Skip small talk, one-time requests, guesses, credentials and facts already covered by metadata or notes.
+Skip greetings, hypotheticals, one-time requests, guesses, credentials and facts already covered. Asking about an outage says nothing about lasting interests. A failed tool call establishes no sender fact.
 
 ## Procedure
 
@@ -31,7 +31,7 @@ Omit `old_text` entirely on add. Avoid duplicate paraphrases and the reserved §
 
 ## Verification
 
-Check `success`, returned entries and remaining space within 1,375 characters including heading and separators. On ambiguity, use the exact whole entry. Never assume a rejected edit took effect.
+Check `success`, returned entries and remaining space within 1,375 characters including heading and separators. On ambiguity, use the exact whole entry. If the tool rejects an unsupported, duplicate or unchanged note, leave notes alone and answer the original request. Never assume a rejected edit took effect.
 
 ## Example
 

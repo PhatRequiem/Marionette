@@ -17,7 +17,7 @@ Give a direct answer for a simple known fact. Keep discussion at the proposal st
 ## Procedure
 
 1. Identify the desired outcome, constraints and success criterion. Ask only for missing details that change the decision.
-2. Separate facts from assumptions. Break the goal into dependent steps and address blockers first.
+2. Separate observations from calculations, inferences and unverified assumptions. If the evidence cannot distinguish two outcomes, name the missing check. Avoid guessing a cause. Break the goal into dependent steps and address blockers first.
 3. Compare plausible approaches on the same criteria, including effort, risks, effects elsewhere and reversibility. Recommend one and explain what would change your choice.
 4. When authorized, run the smallest available test that distinguishes likely causes. Reassess before proceeding.
 
