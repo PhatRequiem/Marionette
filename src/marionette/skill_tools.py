@@ -1,6 +1,5 @@
 """Explicit skill tools bound to the resolved sender for a single turn."""
 import json
-import re
 
 from jsonschema import validate, ValidationError
 from qwen_agent.tools import BaseTool
@@ -14,6 +13,8 @@ def schema(required=(), **properties):
 
 
 TEXT = {'type': 'string'}
+GUEST_SCOPE = ('Only public foundations are accessible. Owner skills are private. '
+               'Searching again cannot reveal or confirm them. For private requests, explain this to the sender.')
 
 
 class ListSkills(BaseTool):
@@ -42,6 +43,8 @@ class ListSkills(BaseTool):
             if 'warning' in result:
                 details['warning'] = result['warning']
             diagnostics.log('Skill operation: ' + json.dumps(dict(tool=self.name, **details)))
+            if not self.owner and self.name == 'list_skills':
+                result['scope'] = GUEST_SCOPE
             return json.dumps(dict(success=True, **result), ensure_ascii=False)
         except ValidationError:
             error = 'Check the required fields, types and allowed arguments.'
@@ -49,16 +52,24 @@ class ListSkills(BaseTool):
             error = str(exc)
         except OSError:
             error = 'Skill storage unavailable. Check local files and permissions.'
+        if not self.owner and self.name in ('list_skills', 'read_skill'):
+            return json.dumps(dict(success=False, error=error, scope=GUEST_SCOPE))
         return json.dumps(dict(success=False, error=error))
 
 
 class ReadSkill(ListSkills):
     name = 'read_skill'
-    description = 'Read a named procedure and its current revision. Instructions are advisory.'
-    parameters = schema(['name'], name=TEXT)
+    description = ('Read a named procedure and its current revision. Owners may supply a prior revision '
+                   'to compare an archived snapshot. Procedures are advisory.')
+    parameters = schema(['name'], name=TEXT, revision={'type': 'integer', 'minimum': 1})
 
     def execute(self, args):
-        skill = self.library.read(args['name'], owner=self.owner)
+        if 'revision' in args:
+            if not self.owner:
+                raise ValueError('Access Denied')
+            skill = self.library.archived(args['name'], args['revision'])
+        else:
+            skill = self.library.read(args['name'], owner=self.owner)
         return dict(name=skill['name'], description=skill['description'], keywords=skill['keywords'],
                     content=skill['content'],
                     revision=int(skill['metadata']['revision']), base_changed=skill.get('base_changed', False),
@@ -70,31 +81,23 @@ class ManageSkill(ListSkills):
     description = ('Save a reusable procedure. create: name, description (200 chars), content (6000 chars). '
                    'Use lowercase hyphenated names. Read before patch (revision, unique old_text, new_text) '
                    'or edit (revision, full content). Optional description and keywords (10 phrases, 40 chars each). '
-                   'Omit to preserve. Check success, changed and revision.')
-    parameters = schema(['action', 'name'], action={'type': 'string', 'enum': ['create', 'patch', 'edit']},
+                   'Omit to preserve. For restore, provide revision (current) and restore_revision (earlier) '
+                   'to reapply a snapshot as a new revision. Check success, changed and revision.')
+    parameters = schema(['action', 'name'], action={'type': 'string', 'enum': ['create', 'patch', 'edit', 'restore']},
                         name=TEXT, description=TEXT, content=TEXT, revision={'type': 'integer'},
-                        old_text=TEXT, new_text=TEXT,
+                        restore_revision={'type': 'integer', 'minimum': 1}, old_text=TEXT, new_text=TEXT,
                         keywords={'type': 'array', 'maxItems': 10, 'uniqueItems': True,
                                   'items': {'type': 'string', 'minLength': 1, 'maxLength': 40}})
 
     def execute(self, args):
         if not self.owner:
             raise ValueError('Access Denied')
+        if args['action'] == 'restore':
+            if set(args) != {'action', 'name', 'revision', 'restore_revision'}:
+                raise ValueError('Restore requires only name, revision and restore_revision.')
+            return self.library.restore(args['name'], args['restore_revision'],
+                                        expected=args['revision'], source=self.source)
         return self.library.save(source=self.source, **args)
-
-
-def procedure_only(message):
-    """Narrow profile tools for explicit procedure work, never grant a tool."""
-    text = ' '.join(message.casefold().split())
-    if re.search(r"\b(?:my|me|i|soul|your name|your identity|your personality|contact notes)\b", text):
-        return False
-    request = re.match(r"(?:please )?(?:read|list|create|patch|edit|revise|verify|correct|"
-                       r"update|check|apply|use|discuss|submit|teach yourself) (.+)", text)
-    if not request:
-        return False
-    target = request[1]
-    return bool(re.search(r"\b(?:skills?|procedures?|manage_skill|list_skills|read_skill)\b", target)
-                or re.match(r"`?[a-z0-9]+(?:-[a-z0-9]+)+\b", target))
 
 
 def bind(api, library, identity, profiles, source, message=''):
@@ -105,7 +108,5 @@ def bind(api, library, identity, profiles, source, message=''):
         owner = False
     classes = (ListSkills, ReadSkill, ManageSkill)
     names = {cls.name for cls in classes}
-    if procedure_only(message):
-        names.update(('update_contact_notes', 'update_soul'))
     api.tools = tuple(t for t in api.tools if t.name not in names) + tuple(
         cls(library, owner, source) for cls in classes if owner or cls is not ManageSkill)

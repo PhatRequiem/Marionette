@@ -21,6 +21,8 @@ Give a direct answer for a simple known fact. Keep discussion at the proposal st
 3. Compare plausible approaches on the same criteria, including effort, risks, effects elsewhere and reversibility. Recommend one and explain what would change your choice.
 4. When authorized, run the smallest available test that distinguishes likely causes. Reassess before proceeding.
 
+Before another action, name the uncertainty it would reduce or the change it would achieve. Revisit the plan when new evidence undermines an assumption. Carry verified progress into the revised plan.
+
 ## Decision points
 
 If the test fails, use the new evidence to choose another approach. When blocked, identify the missing capability or observation. Keep a working summary for interrupted tasks.

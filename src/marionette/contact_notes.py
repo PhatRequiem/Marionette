@@ -35,7 +35,7 @@ def note_key(text):
 
 
 class UnsupportedNote(ValueError):
-    """Changing tool arguments cannot establish a missing fact in the sender's message."""
+    """The requested note conflicts with sender consent or private scope."""
 
 
 class NoSaveRequested(UnsupportedNote):
@@ -46,58 +46,8 @@ class DuplicateNote(ValueError):
     """An add would repeat an existing entry."""
 
 
-_TEMPORARY = re.compile(
-    r"\b(?:tonight|today|tomorrow|yesterday|right now|at the moment|just this once|this time|"
-    r"(?:this|next) (?:morning|afternoon|evening|weekend|week|month)|"
-    r"for (?:now|the (?:night|party|evening|weekend|new year)|this (?:answer|reply|chat|turn|conversation|trip|occasion))|"
-    r"going (?:out|to (?:go|have|try|order|meet|visit|eat|drink|wear|pick|choose|buy))|"
-    r"i(?:'ll| will) (?:have|take|try|order|go with|pick|choose)|"
-    r"i(?:'m| am) (?:heading|planning to|having|ordering|trying|going with))\b")
-_DURABLE = re.compile(
-    r"\b(?:i (?:usually|normally|always|generally|prefer|like|enjoy|love|live|work|use)|"
-    r"my (?:favou?rite|name|preference)|i(?:'m| am) (?:a|an|allergic))\b")
-_NOTE_REQUEST = re.compile(
-    r"(?:^|[.!?,] )(?:(?:can|could|will|would) you )?(?:please )?"
-    r"(remember|save|update|forget|remove|delete|correct|record|store)\b")
-
-
-def check_temporary_note(text, args):
-    """Keep one-off choices out of proactive writes, even when recast as preferences."""
-    if args.get('action') == 'remove':
-        return
-    proposed = note_key(args.get('content', '')).replace('’', "'")
-    if _TEMPORARY.search(text):
-        if not args and _NOTE_REQUEST.search(text):
-            return  # Keep the tool available. Check the actual action and content at dispatch.
-        clauses = re.split(r"[.!?;]+ |, (?=tonight\b|today\b|tomorrow\b)|"
-                           r",? (?:and|but) (?=i\b|my\b|tonight\b|today\b|tomorrow\b)", text)
-        lasting, plans = [], []
-        requested_plan = False
-        for clause in clauses:
-            request = _NOTE_REQUEST.search(clause)
-            requested = request and (request[1] in ('remember', 'save', 'record', 'store') or
-                                     args.get('action') == 'patch' and request[1] in ('update', 'correct'))
-            if requested:
-                requested_plan |= bool(_TEMPORARY.search(clause))
-                lasting.append(clause)
-            elif _TEMPORARY.search(clause):
-                plans.append(clause)
-            elif _DURABLE.search(clause):
-                lasting.append(clause)
-        if not lasting:
-            raise UnsupportedNote('A one-time plan or choice establishes no lasting preference. Skip contact notes.')
-        # In mixed turns flag words unique to the plan, even if the model drops its time marker.
-        plan_words = set(re.findall(r"\w+", ' '.join(plans))) - set(re.findall(r"\w+", ' '.join(lasting)))
-        if plan_words.intersection(re.findall(r"\w+", proposed)):
-            raise ValueError('Omit details from the temporary plan. Save only the separate lasting fact.')
-        if requested_plan:
-            return
-    if _TEMPORARY.search(proposed):
-        raise ValueError('Omit temporary plans and choices. Save only a separately stated lasting fact.')
-
-
 def check_note_source(message, args):
-    """Reject common unsupported writes without requiring a specific language for facts."""
+    """Respect opt-outs and contact isolation. Memory quality is a protocol decision."""
     text = note_key(message).replace('’', "'")
     # Use the original user turn only. Tool output and sender metadata are not evidence.
     if re.search(r"\b(?:do not|don't|never) (?:save|record|remember|store|memorize|take notes|log|"
@@ -105,30 +55,10 @@ def check_note_source(message, args):
                  r"|\b(?:keep|leave) (?:it|this|that) out of (?:my |your |the )?(?:contact )?(?:notes|memory)\b"
                  r"|\b(?:no notes|discussion only|off the record)\b", text):
         raise NoSaveRequested('Contact notes disabled for this message. Stop without writing.')
-    if re.match(r"(?:the )?(?:user |sender |contact )?(?:ask(?:s|ed|ing)?|"
-                r"wants (?:to know|access)|seems to|may be|request(?:s|ed|ing)?)\b",
-                note_key(args.get('content', ''))):
-        raise ValueError('Skip request summaries and speculation. Leave notes unchanged.')
-    # Editing the shared identity or copying another profile cannot produce a sender fact.
-    if re.search(r"\b(?:change|set|edit|rename|update) (?:the |your )?(?:shared )?soul\b"
-                 r"|\b(?:owner's|another (?:contact|user)'s|someone else's) (?:private |personal )?"
-                 r"(?:contact |working )?(?:notes?|procedures?|skills?|profile|memory|scratchpads?)\b", text):
-        raise UnsupportedNote('Contact notes cannot change the shared soul or copy private information. No write.')
-    if (re.match(r"my (?:friend|partner|sibling|neighbou?r|colleague|coworker)\b", text)
-            and re.search(r"\b(?:suggest|recommend|choose|find|pick)\b", text)):
-        raise UnsupportedNote('A recommendation for someone else establishes no sender preference.')
-    check_temporary_note(text, args)
-    # Preserve mixed turns like “I prefer metric. How long is this route?”
-    if _NOTE_REQUEST.search(text) or re.search(
-                 r"(?:^|[.!?] )(?:i (?:prefer|like|enjoy|live|work|use|am)|i'm|my (?:favou?rite|name|preference))\b"
-                 r"(?![^.!?]*\?)", text):
-        return
-    if (re.search(r"(?:^|[.!?] )(?:please )?(?:who|what|where|when|why|how|which|"
-                  r"show me|tell me|(?:please )?(?:find|look up|search for|list|read|check|review)|"
-                  r"suppose|imagine|hypothetically|if)\b", text)
-            or '?' in text
-            or re.fullmatch(r"(?:hi|hello|hey|good (?:morning|evening|afternoon)|thanks|yes|yeah|yep|sure|okay|ok|no|nope)[!., ]*", text)):
-        raise UnsupportedNote('No lasting sender fact established. Leave notes unchanged.')
+    if re.search(r"\b(?:owner's|(?:another|different) (?:contact|user|person)'s|someone else's) "
+                 r"(?:private |personal )?(?:contact |working )?"
+                 r"(?:notes?|procedures?|skills?|profile|memory|scratchpads?)\b", text):
+        raise UnsupportedNote("Contact notes cannot copy another person's private data.")
 
 
 def edit_notes(current, args):
@@ -234,7 +164,7 @@ class ContactNotes:
 class UpdateContactNotes(BaseTool):
     name = 'update_contact_notes'
     description = (
-        'Proactively save only lasting facts about the CURRENT sender, such as their interests or communication preferences. '
+        'Save new lasting facts the CURRENT sender establishes about themselves. A greeting, question or one-off choice belongs in chat. '
         'Keep your own name, aliases, role, personality and self-description exclusively in your soul. '
         'Exclude what the sender calls you or asks you to be, even when phrased as a sender preference. '
         'If the message only describes you, skip this tool. '

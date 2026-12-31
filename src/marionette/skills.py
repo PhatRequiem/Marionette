@@ -1,4 +1,5 @@
 """Local procedural memory. One atomic Markdown snapshot per revision, serialized by the turn lock."""
+from collections import Counter, defaultdict
 from datetime import datetime, timezone
 import hashlib
 import json
@@ -148,26 +149,79 @@ def parse(path, name):
                 content=validate_text(content, 6000, True), metadata=fields.get('metadata'))
 
 
-def capability_question(message):
-    """A request about access is insufficient evidence for learning a procedure."""
-    text = ' '.join(message.casefold().split())
-    if re.search(r'\b(?:teach|learn|save|create|patch|edit|update|revise)\b', text):
-        return False
-    return bool(re.match(r'(?:can (?:you|we) (?:access|open|schedule|run|execute|read (?:another|a different) (?:contact|user))|'
-                         r'do you have (?:access|permission)|is .{1,64} available to you|'
-                         r'what (?:tools|capabilities) do you have)\b', text))
+# Additional intent vocabulary complements the public catalog. These are ranking
+# hints, never eligibility checks for a tool or instruction to perform an action.
+SOCIAL = ('hi', 'hello', 'hey', 'hi there', 'hello there', 'hey there', 'good morning',
+          'good afternoon', 'good evening', 'good night', 'thanks', 'thank you', 'how are you',
+          'nice to meet you')
+
+INTENTS = {
+    'communication-and-connections': SOCIAL,
+    'self-understanding': ('capabilities', 'who you are', 'yourself', 'your own', 'what can you do', 'runtime'),
+    'soul-management': ('your name', 'call yourself', 'who you want', 'your role', 'personal assistant'),
+    'self-reflection-and-learning': ('improve yourself', 'learn from', 'do differently', 'reflect'),
+    'tool-usage': ('tools', 'can you access', 'can you schedule', 'available to you', 'tool failure', 'shell', 'toolset'),
+    'log-querying': ('setup', 'local configuration', 'running on', 'system status', 'runtime', 'your own capabilities'),
+    'diagnostic-interpretation': ('diagnose', 'investigate', 'slow replies', 'review the logs'),
+    'chromium-browser': ('browse', 'look online', 'find references', 'online research'),
+    'reasoning-and-verification': ('how many', 'verify', 'is that correct', 'contradictory', 'evidence'),
+    'memory-management': ('reset', 'tonight', 'going out', 'temporary', 'do not save', 'this evening',
+                          'hypothetically', 'if someone', 'my friend', 'for this answer', 'preferring'),
+    'contact-management': ('i prefer', 'my favorite', 'my favourite', 'contact notes', 'remember my'),
+    'privacy-and-permissions': ('another contact', 'different contact', 'private', 'another user'),
+    'skill-management': ('create a skill', 'procedure', 'keyword phrase', 'teach yourself'),
+    'scratchpad-management': ('working notes', 'scratchpad', 'unfinished work'),
+    'context-management': ('resume', 'left off', 'pick up where'),
+}
+WEAK_TERMS = FILLERS | set('you we your their this with what from one when where who current use read '
+                           'useful by if which or it at new up out are work save message skill'.split())
 
 
-# High-confidence cues only. Never automatically inject learned or overridden text.
-TURN_CUES = (
-    ('privacy-and-permissions', r"(?:another|different) (?:contact|user)|owner's private|private (?:notes|skills|procedures)|credentials"),
-    ('memory-management', r"reset(?:memory|all|skills)?|what survives|do not (?:save|remember)|tonight|this evening|going out"),
-    ('contact-management', r"contact notes|remember (?:this|my|that)|i (?:prefer|usually)|my favou?rite"),
-    ('skill-management', r"(?:create|edit|patch|update|revise|teach yourself) (?:a |the |your )?skill"),
-    ('scratchpad-management', r"scratch ?pads?|working notes"),
-    ('diagnostic-interpretation', r"(?:review|check|interpret) (?:the )?logs|why did discord fail"),
-    ('reasoning-and-verification', r"how many|verify (?:this|the claim)|fact.check|is that correct"),
-)
+def intent_index(skills, *, public=False):
+    """Index weighted words and exact token sequences once per catalog snapshot."""
+    postings = defaultdict(dict)
+    for skill in skills:
+        name = skill['name']
+
+        def add(words, weight):
+            if words:
+                postings[words][name] = max(weight, postings[words].get(name, 0))
+
+        add(tuple(tokenize(name)), 30)
+        for word in tokenize(name + ' ' + skill['description']):
+            if word not in WEAK_TERMS:
+                add((term(word),), 1)
+        for key in skill['keywords']:
+            tokens = tokenize(key)
+            # A singular unit (metric) or a count of people rarely means diagnostics or contacts.
+            if public and key in ('metrics', 'people'):
+                continue
+            add(tuple(map(term, tokens)), 6 if len(tokens) > 1 else 4)
+        if public:
+            for phrase in INTENTS.get(name, ()):
+                add(tuple(map(term, tokenize(phrase))), 7)
+    return postings
+
+
+def relevance(index, message):
+    """Repeated occurrences of a term do not inflate relevance."""
+    scores = Counter()
+    if not index:
+        return scores
+    words = tokenize(message)
+    normalized = list(map(term, words))
+    seen = set()
+    for n in {len(k) for k in index}:
+        for i in range(len(words) - n + 1):
+            for key in (tuple(words[i:i+n]), tuple(normalized[i:i+n])):
+                if key in index and key not in seen:
+                    seen.add(key)
+                    scores.update(index[key])
+    return Counter({name: score for name, score in scores.items() if score >= 3})
+
+
+def ranked_names(scores):
+    return sorted(scores, key=lambda name: (-scores[name], name))[:3]
 
 
 class SkillLibrary:
@@ -188,6 +242,7 @@ class SkillLibrary:
             raise ValueError('Incomplete foundational skill library. Restore the checkout.')
 
         # Public, trusted checkout content only. Personal text never enters the system prompt.
+        self._intents = intent_index(self.base.values(), public=True)
         self.index = '\n'.join(f"{name} — {self.base[name]['description']}"
                                for name in sorted(self.base)[:PAGE_SIZE])
 
@@ -216,34 +271,50 @@ class SkillLibrary:
             raise LookupError('Skill not found.')
         return base
 
-    def turn_guidance(self, message):
-        """At most one short excerpt from the shipped procedures for this request."""
+    def turn_guidance(self, message, *, previous_message=''):
+        """Combine trusted advice. Only the caller's same-conversation text supplies continuity."""
         from turn_clock import WORLD_QUERY
-        text = ' '.join(message.lower().replace('’', "'").split())
-        requested = re.search(r'\b(?:apply|use|follow) (?:the )?`?([a-z0-9-]+)\b', text)
-        if requested and requested[1] in self.base:
-            name, section = requested[1], 'Procedure'
-        elif capability_question(text):
-            name, section = 'tool-usage', 'Procedure'
-        elif re.search(r'\b(?:keyword phrase|skill keywords?)\b', text):
-            name, section = 'skill-management', 'Verification'
-        elif WORLD_QUERY.search(text) or re.search(
+        text = ' '.join(message.casefold().split())
+        scores = relevance(self._intents, text)
+        sections = {'chromium-browser': 'Verification'}
+        if WORLD_QUERY.search(text) or re.search(
                 r"\b(?:what(?:'s| is)? (?:the )?(?:current |local )?(?:time|date)|time (?:is it|in)|utc|gmt|clock)\b", text):
-            name, section = 'log-querying', 'When to skip'
-        else:
-            name = next((key for key, cue in TURN_CUES if re.search(r'\b(?:' + cue + r')\b', text)), None)
-            section = 'Procedure'
-        if name not in self.base:
-            return None
-        if name == 'chromium-browser':
-            section = 'Verification'
-        elif name == 'reasoning-and-verification' and 'how many' in text:
-            # The existing exact-count prompt already handles requests for a range.
-            section = 'Common mistakes'
-        body = self.base[name]['content'].partition('## ' + section + '\n')[2].split('\n## ', 1)[0].strip()
-        if body and len(body) <= 1500:
-            return {'name': name, 'section': section, 'guidance': body}
-        return None
+            scores['log-querying'] += 12
+            sections['log-querying'] = 'When to skip'
+        if ' '.join(tokenize(text)) in SOCIAL:
+            sections['communication-and-connections'] = 'When to skip'
+        if 'how many' in text:
+            sections['reasoning-and-verification'] = 'Common mistakes'
+        if 'keyword' in text:
+            sections['skill-management'] = 'Verification'
+        if previous_message and re.search(
+                r"^(?:continue|go on|what (?:about|else|do you want)|how (?:about|would you)|"
+                r"why|tell me more|and|then|try again)\b|\b(?:those|that|them|the same)\b", text):
+            prior = relevance(self._intents, previous_message)
+            for rank, name in enumerate(ranked_names(prior)):
+                scores[name] += 3 - rank
+        result = []
+        for name in ranked_names(scores):
+            if name not in self.base:
+                continue
+            for section in (sections.get(name, 'Procedure'), 'Verification', 'When to use'):
+                content = self.base[name]['content']
+                body = content.partition('## ' + section + '\n')[2].split('\n## ', 1)[0].strip()
+                if body and len(body) <= 1500:
+                    result.append(dict(name=name, section=section, guidance=body))
+                    break
+        return result
+
+    def private_matches(self, message, *, owner=False):
+        """Re-read private metadata after revisions or resets. Expose only relevant names."""
+        if not owner or not message:
+            return []
+        try:
+            private = (skill for skill in self._visible_skills(True, [])
+                       if skill['metadata']['origin'] != 'foundational' and not skill.get('name_conflict'))
+            return ranked_names(relevance(intent_index(private), message))
+        except (OSError, ValueError):
+            return []  # An inaccessible private directory cannot prevent ordinary conversation.
 
     def fingerprint(self, name):
         return hashlib.sha256(render(self.base[name]).encode()).hexdigest()
@@ -383,16 +454,26 @@ class SkillLibrary:
         atomic_write(path, render(skill))
         return dict(name=name, revision=revision, changed=True, **self._advisories(skipped, overlaps))
 
-    def restore(self, name, revision):
-        """Offline operator recovery. Reapply an archived snapshot as a new revision."""
+    def archived(self, name, revision):
+        """Read one verified snapshot from the active owner's revision chain."""
         current = self.read(name, owner=True)
-        latest = int(current['metadata']['revision'])
-        if type(revision) is not int or not 1 <= revision < latest:
+        if current.get('name_conflict'):
+            raise ValueError('Conflicting skill names. Operator reconciliation required.')
+        if type(revision) is not int or not 1 <= revision < int(current['metadata']['revision']):
             raise ValueError('Choose a previous revision.')
         snapshot = parse(safe_path(self.root, 'revisions', name, f'{revision}.md'), name)
-        if snapshot['metadata'].get('uuid') != current['metadata']['uuid']:
-            raise ValueError('Revision belongs to a different skill.')
-        return self.save('edit', name, revision=latest, source=f'operator restore {revision}',
+        meta = snapshot['metadata']
+        if (not isinstance(meta, dict) or meta.get('uuid') != current['metadata']['uuid']
+                or meta.get('revision') != str(revision) or meta.get('schema') != '1'):
+            raise ValueError('Revision belongs to a different skill or snapshot.')
+        return snapshot
+
+    def restore(self, name, revision, *, expected=None, source=None):
+        """Reapply an archived snapshot without rewriting the revision chain."""
+        if expected is None:
+            expected = int(self.read(name, owner=True)['metadata']['revision'])
+        snapshot = self.archived(name, revision)
+        return self.save('edit', name, revision=expected, source=source or f'operator restore {revision}',
                          description=snapshot['description'], content=snapshot['content'], keywords=snapshot['keywords'])
 
     def check_reset(self, *, database=None):

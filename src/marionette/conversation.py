@@ -9,7 +9,6 @@ import time
 import diagnostics
 from context import Preparation, fit_history
 from contacts import message_with_identity
-from permissions import other_notes_question
 from commands import render_help, execute_clear, recognize
 
 
@@ -73,20 +72,11 @@ class Conversation:
 
     def bind_turn(self, identity, identifier, *, count_only=False, message=''):
         """Refresh the same sender-specific schemas for /context and generation."""
-        # A standalone greeting never needs a tool. Keep the registry intact for operator views.
-        if hasattr(self.api, 'direct_reply'):
+        # Keep capabilities independent of intent classification. Honor explicit privacy requests.
+        if hasattr(self.api, 'excluded_tools'):
             self.api.excluded_tools = set()
-            self.api.capability_requested = False
-            self.api.count_requested = bool(self.skills is not None and re.search(r'\bhow many\b', message, re.I)
-                                            and not re.search(r'\b(range|estimate|approximately|roughly|guess)\b',
-                                                              message, re.I))
-            if self.skills is not None and message:
+            if message:
                 from contact_notes import NoSaveRequested, UnsupportedNote, check_note_source
-                from skills import capability_question
-                if capability_question(message):
-                    self.api.capability_requested = True
-                    self.api.excluded_tools.add('manage_skill')
-                # Keep the registry intact. A question alone is no source for a profile edit.
                 try:
                     check_note_source(message, {})
                 except NoSaveRequested:
@@ -94,12 +84,6 @@ class Conversation:
                     self.api.excluded_tools.update(WRITE_TOOLS)
                 except UnsupportedNote:
                     self.api.excluded_tools.add('update_contact_notes')
-                    if not re.search(r"\b(soul|identity|yourself|personality|your (?:name|role|traits))\b",
-                                     message, re.I):
-                        self.api.excluded_tools.add('update_soul')
-            self.api.direct_reply = bool(self.skills is not None and re.fullmatch(
-                r"(?:(?:hi|hello|hey)(?: there)?|good (?:morning|afternoon|evening|night)|thanks|thank you|"
-                r"how are you|nice to meet you)[.!? ]*", message.strip(), re.I))
         if self.contact_notes is not None:
             if identity is None:
                 raise ValueError('Contact notes require a resolved sender identity.')
@@ -123,19 +107,23 @@ class Conversation:
                 request_identity = dict(identity, scratchpads=pads.read())
         self.bind_skills(identity, identifier, message)
         self.bind_log_query(identifier)
-        self.bind_browser(request_identity, message)
         if self.skills is not None and message and identity is not None and not count_only:
             from turn_clock import clock_context
-            clock = clock_context(message, identity.get('timezone'))
-            if getattr(self.api, "direct_reply", False):
-                # A greeting needs no profile dump, scratchpad or internal identifiers.
-                request_identity = dict(preferred_name=identity.get('preferred_name'), clock=clock)
-            else:
-                request_identity = dict(request_identity, clock=clock)
-                guidance = self.skills.turn_guidance(message)
-                if guidance:
-                    request_identity['foundational_skill'] = guidance
-                    diagnostics.log('Automatic skill guidance: ' + guidance['name'])
+            request_identity = dict(request_identity, clock=clock_context(message, identity.get('timezone')))
+            # Only use the preceding input in this fitted conversation, never its profile metadata.
+            previous = next((entry['content'].partition('\n\nMessage:\n')[2]
+                             for entry in reversed(self.history) if entry['role'] == 'user'), '')
+            guidance = self.skills.turn_guidance(message, previous_message=previous)
+            if guidance:
+                request_identity['foundational_skills'] = guidance
+                for excerpt in guidance:
+                    diagnostics.log('Automatic skill guidance: ' + excerpt['name'])
+            catalog = next((t for t in self.api.tools if t.name == 'list_skills'), None)
+            if catalog and catalog.owner:
+                matches = self.skills.private_matches(message, owner=catalog.owner)
+                if matches:
+                    request_identity['private_skill_matches'] = matches
+        self.bind_browser(request_identity, message)
         return request_identity
 
     def bind_skills(self, identity, identifier=None, message=''):
@@ -375,15 +363,8 @@ class Conversation:
                 if hasattr(self.api, 'cancelled'):
                     self.api.cancelled.clear()
                 self.generating = True
-            if self.skills is not None and identity and other_notes_question(message):
-                diagnostics.log('Answered contact note scope question from sender binding.')
-                answer = ('No. I can only read notes and scratchpads for the current contact. '
-                          'A name or account ID cannot switch whose notes I can access.')
-                finish = 'stop'
-                record_delta('answer', answer)
-            else:
-                answer, finish = self.api.reply(candidate, self.reserve,
-                                                on_delta=record_delta if self.store is not None else on_delta)
+            answer, finish = self.api.reply(candidate, self.reserve,
+                                            on_delta=record_delta if self.store is not None else on_delta)
             with self.generation_lock:
                 if getattr(self.api, 'cancelled', None) is not None and self.api.cancelled.is_set() is True:
                     raise RuntimeError('Generation cancelled.')

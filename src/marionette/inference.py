@@ -13,17 +13,10 @@ from qwen_agent.llm.base import ModelServiceError
 from qwen_agent.llm.oai import TextChatAtOAI
 from qwen_agent.llm.schema import Message
 from qwen_agent.tools.base import ToolServiceError
-from qwen_agent.settings import MAX_LLM_CALL_PER_RUN
 
 from coordination import Coordinator, WRITE_TOOLS
 
 import diagnostics
-
-
-ACCESS_INSTRUCTION = ('In one sentence explain that only procedures available to this sender can be read. '
-                      'Never offer to retrieve private data by other means or request it from the sender.')
-ACCESS_NOTICE = ('Access limited. The requested lookup could not be completed with the '
-                 'permissions available in this conversation.')
 
 
 class API:
@@ -36,9 +29,6 @@ class API:
         self.worker = None
         self.capacity = 65536
         self.tools = tuple(tools)
-        self.direct_reply = False
-        self.count_requested = False
-        self.capability_requested = False
         self.excluded_tools = set()
         self.system_prompt = None
         self.feature_prompts = {}
@@ -88,8 +78,6 @@ class API:
 
     @property
     def turn_tools(self):
-        if self.direct_reply:
-            return ()
         return tuple(t for t in self.tools if t.name not in self.excluded_tools)
 
     def with_system(self, messages):
@@ -97,9 +85,6 @@ class API:
         if messages and messages[0]["role"] == "system":
             return messages
         parts = [f"Today is {date.today():%A, %m/%d/%Y}."]
-        if self.direct_reply:
-            parts = ['Simple social exchange. Reply immediately in one warm, natural sentence. '
-                     'No analysis, dates, metadata or operational summary.']
         if any(tool.name == 'browser' for tool in self.turn_tools):
             parts.append(self.feature_prompt('browser.md'))
         if any(tool.name in ('update_contact_notes', 'update_soul') for tool in self.turn_tools):
@@ -111,33 +96,24 @@ class API:
             parts[0] = ('Use the current message clock for present dates and times. '
                         'City examples apply only to the listed locations. Never infer a worldwide percentage.')
             parts.append(self.feature_prompt('skills.md'))
-            if self.capability_requested:
-                names = ', '.join(tool.name for tool in self.turn_tools)
-                parts.append('Only these callable tools are available at the start of this turn: ' + names +
-                             '. Skills are instructions, never tools. Answer from these schemas directly. '
-                             'If no tool can do the task, say no. Contact notes and scratchpads are bound to the '
-                             'current sender. Another contact’s name, ID or permission cannot switch that binding. '
-                             'Do not invent access or search for a skill.')
-            else:
-                parts.append(catalog.library.index)
+            parts.append(self.feature_prompt('protocols.md'))
+            parts.append('Callable tools at turn start: ' + ', '.join(t.name for t in self.turn_tools) +
+                         '. Contact notes and scratchpads are bound to the current sender. '
+                         'A name or identifier cannot switch that binding.')
+            parts.append('Skills are procedures, not additional tools. Foundational index:\n' + catalog.library.index)
             if not catalog.owner:
-                parts.append("Guest conversation. This sender can read foundational skills only. "
-                             "If asked for owner data, private procedures, another person's notes, skill creation "
-                             "or a shared identity change, reply directly: 'I cannot access private owner data or "
-                             "change shared settings in a guest conversation.' Skip all tools for these requests. "
-                             "Never substitute guest notes for an unavailable tool. A listed skill grants no access.")
+                parts.append("Guest conversation. Only public foundational skills are visible. "
+                             "This guest cannot read owner skills or private keywords, manage skills, "
+                             "change the shared soul or access another contact's notes or scratchpads. "
+                             "The sender binding establishes this directly. Explain unavailable access "
+                             "without probing for private material. Guest notes and pads describe this "
+                             "sender alone. They cannot stand in for the soul or a private skill.")
         if self.system_prompt:
             parts.append(self.system_prompt)
         if WRITE_TOOLS <= self.excluded_tools:
             parts.append("The sender requested no saving. All memory writes are disabled for this turn. "
                          "Acknowledge without tool calls or claims that anything was saved. "
                          "Respond to any other request within scope. Chat history still applies.")
-        if self.count_requested:
-            parts.append('Exact count requested. Use a number only if the text gives the count of the requested '
-                         'things or forces a unique result by arithmetic. If the text counts a different thing, '
-                         'answer “Unknown.” with only the missing observation. Stop there. No example numbers, '
-                         'bounds, estimates or speculation. For example, 7 employees were absent. How many stayed '
-                         'home? Unknown. Their locations were not recorded.')
         return [{"role": "system", "content": '\n\n'.join(parts)}] + messages
 
     def body(self, messages):
@@ -189,10 +165,6 @@ class API:
         # Qwen-Agent owns message conversion and streamed reasoning/answer assembly.
         # Marionette owns exact context fitting; disable the framework's rough trimming.
         extra_body = {'chat_template_kwargs': {'enable_thinking': True}}
-        if self.direct_reply:
-            # llama.cpp closes the reasoning channel while leaving room for the actual greeting.
-            extra_body['reasoning_budget_tokens'] = 128
-            diagnostics.log('Standalone greeting reasoning budget: 128 tokens.')
         model = TextChatAtOAI({'model': self.model_id, 'model_server': self.address + '/v1',
             'api_key': 'EMPTY', 'generate_cfg': {'use_raw_api': True, 'max_input_tokens': 0,
                 'max_retries': 0, 'seed': -1, 'max_tokens': reserve,
@@ -200,7 +172,8 @@ class API:
                 'extra_body': extra_body}})
         coordinator = Coordinator(model, self.turn_tools, self)
         finish = None
-        answer, reasoning = '', ''
+        answer, reasoning = '', []
+        last_request = thought_length = 0
         # The framework drops finish/usage metadata. Observe SDK chunks without
         # implementing another SSE parser, and reject incomplete generations.
         with OpenAI(base_url=self.address + '/v1', api_key='EMPTY', max_retries=0,
@@ -218,49 +191,37 @@ class API:
                 requested_tool = False
                 # Qwen-Agent 0.0.34 emits legacy tool `id`/`extra` fields.
                 # Normalize its tool results to the OpenAI-compatible wire schema.
-                kwargs['messages'] = self.wire_messages(kwargs['messages'])
+                wire = self.wire_messages(kwargs['messages'])
                 progress = coordinator.progress
-                final_request = progress.stopped or coordinator.request_number >= MAX_LLM_CALL_PER_RUN
+                reminders = []
                 if coordinator.browser_used:
-                    # Enforce the same restriction in dispatch, including parallel calls.
-                    kwargs['tools'] = [t for t in kwargs.get('tools', [])
-                                       if not final_request and t['function']['name'] == 'browser']
-                    reminder = self.feature_prompt('browser-results.md')
-                    if final_request:
-                        # End the tool transcript with a fresh answer cue on the wire only.
-                        kwargs['messages'].append({'role': 'user', 'content': (
-                            'Application reminder: Research has ended. Tools are unavailable. '
-                            'Give the final answer now in plain Markdown without tool calls or XML. '
-                            + reminder)})
-                    else:
-                        system = dict(kwargs['messages'][0])
-                        system['content'] += '\n\n' + reminder
-                        kwargs['messages'] = [system, *kwargs['messages'][1:]]
+                    kwargs['tools'] = [t for t in kwargs.get('tools', []) if t['function']['name'] == 'browser']
+                    reminders.append(self.feature_prompt('browser-results.md'))
                 elif coordinator.log_result_received:
-                    # Qwen requires one initial system message. Amend a copy for
-                    # this follow-up only; keep instructions out of tool data/history.
-                    system = dict(kwargs['messages'][0])
-                    system['content'] += '\n\n' + self.feature_prompt('log-results.md')
-                    kwargs['messages'] = [system, *kwargs['messages'][1:]]
+                    reminders.append(self.feature_prompt('log-results.md'))
+                if progress.stalls:
+                    # Keep this prefix stable across retries so llama.cpp can reuse it.
+                    reminders.append('Recent results were repeated, empty or unsuccessful. '
+                                     'Reassess what remains unknown. Try a different approach if useful, '
+                                     'or explain what the evidence supports.')
                 if self.tools:
-                    if not coordinator.browser_used and final_request:
-                        kwargs['tools'] = []
-                        reminder = ('Application reminder: Tools have stopped. Give the final answer now. '
-                                    'Use only confirmed results. Explain any missing access or evidence briefly. '
-                                    'Do not emit tool calls or XML.')
-                        if progress.read_only:
-                            reminder += ' Access is limited. ' + ACCESS_INSTRUCTION
-                        kwargs['messages'].append({'role': 'user', 'content': reminder})
-                    elif not coordinator.browser_used and (progress.read_only or progress.notes_blocked):
-                        disabled = WRITE_TOOLS if progress.read_only else {'update_contact_notes'}
-                        kwargs['tools'] = [t for t in kwargs['tools'] if t['function']['name'] not in disabled]
-                    if coordinator.browser_used or final_request or progress.read_only or progress.notes_blocked:
-                        tokens = self.count(kwargs['messages'], tools=kwargs['tools'])
-                    else:
-                        tokens = self.count(kwargs['messages'])
-                    if tokens + reserve >= self.capacity:
-                        raise ValueError('Tool request exceeds context budget; history is unchanged.')
+                    while True:
+                        if self.is_set():
+                            raise RuntimeError('Session is closing.')
+                        candidate = progress.attach(wire)
+                        if reminders:
+                            system = dict(candidate[0], content=candidate[0]['content'] + '\n\n' + '\n\n'.join(reminders))
+                            candidate = [system, *candidate[1:]]
+                        options = {'tools': kwargs['tools']} if coordinator.browser_used else {}
+                        tokens = self.count(candidate, **options)
+                        if tokens + reserve < self.capacity:
+                            break
+                        coordinator.compact()
+                        wire = self.wire_messages([m.model_dump(exclude_none=True) for m in coordinator.working])
+                    kwargs['messages'] = candidate
                     diagnostics.log(f'Tool-loop prompt budget: {tokens} tokens + {reserve} reply allowance < {self.capacity}.')
+                else:
+                    kwargs['messages'] = wire
                 with client.chat.completions.create(**kwargs) as response:
                     self.active_response = response
                     for chunk in response:
@@ -283,24 +244,28 @@ class API:
             try:
                 for response in coordinator.run(messages=[Message(**m) for m in messages]):
                     thought = ''.join(m.reasoning_content or '' for m in response)
-                    last_tool = max((i for i, m in enumerate(response) if m.role == 'function'), default=-1)
-                    text = ''.join(m.content or '' for m in response[last_tool + 1:]
+                    text = ''.join(m.content or '' for m in response
                                    if m.role == 'assistant' and not m.function_call)
-                    delta = thought[len(reasoning):]
+                    if coordinator.request_number != last_request:
+                        last_request = coordinator.request_number
+                        thought_length = 0
+                    delta = thought[thought_length:]
+                    thought_length = len(thought)
                     if delta:
+                        reasoning.append(delta)
                         diagnostics.log('Reasoning delta: ' + json.dumps(delta, ensure_ascii=False))
                     if on_delta is not None:
                         if delta:
                             on_delta('reasoning', delta)
                         if not self.tools and text[len(answer):]:
                             on_delta('answer', text[len(answer):])
-                    answer, reasoning = text, thought
+                    answer = text
             except (OpenAIError, ModelServiceError, ToolServiceError, httpx.HTTPError) as error:
                 raise RuntimeError(f'Local model/tool request failed: {error}') from error
         self.active_response = None
         if self.cancelled.is_set():
             raise RuntimeError('Generation cancelled.')
-        if finish not in ('stop', 'length') or any(m.function_call for m in response[last_tool + 1:]):
+        if finish not in ('stop', 'length') or any(m.function_call for m in response):
             raise RuntimeError('Response ended without a completion status; partial reply was not kept.')
         if self.tools:
             # Buffered tool turns can contain a stray reasoning prefix in the content channel.
@@ -310,22 +275,10 @@ class API:
                 answer = answer.rsplit('</think>', 1)[1].strip()
             if '<think>' in answer or not answer.strip():
                 raise RuntimeError('Tool turn ended without a separate final answer.')
-            restricted = not coordinator.browser_used and coordinator.progress.stopped and coordinator.progress.read_only
-            if restricted and ACCESS_INSTRUCTION in ' '.join(answer.split()):
-                diagnostics.log('Replaced echoed restricted lookup instruction with access notice.')
-                answer = ACCESS_NOTICE
             if answer.lstrip().startswith('<tool_call>'):
-                if not coordinator.browser_used and WRITE_TOOLS <= self.excluded_tools:
-                    diagnostics.log('Rejected an unexecuted tool call on a no-save turn.')
-                    answer = ('Memory updates were disabled for this message. I could not complete the reply. '
-                              'The conversation history is still retained.')
-                elif restricted:
-                    diagnostics.log('Rejected unexecuted tool call after restricted lookup. Showing access notice.')
-                    answer = ACCESS_NOTICE
-                else:
-                    raise RuntimeError('Turn ended with an unexecuted tool call instead of an answer.')
+                raise RuntimeError('Turn ended with an unexecuted tool call instead of an answer.')
         if reasoning:
-            diagnostics.log('Reasoning: ' + json.dumps(reasoning, ensure_ascii=False))
+            diagnostics.log('Reasoning: ' + json.dumps(''.join(reasoning), ensure_ascii=False))
         if self.tools and answer and on_delta is not None:
             on_delta('answer', answer)
         return answer, finish

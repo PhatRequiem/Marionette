@@ -26,6 +26,12 @@ class WriteFeedbackTests(unittest.TestCase):
         with patch('diagnostics.log'):
             return json.loads(agent._call_tool(tool.name, json.dumps(args)))
 
+    def test_write_feedback_identifies_affected_store(self):
+        for tool, target in [('update_contact_notes', 'sender’s notes'), ('update_scratchpad', 'temporary'),
+                             ('update_soul', 'Shared identity'), ('manage_skill', 'Private procedure')]:
+            feedback = json.loads(write_feedback(tool, dict(success=True, changed=True)))
+            self.assertIn(target, feedback['reporting'])
+
     def test_duplicate_add_is_rejected_with_existing_entry(self):
         store = ContactNotes(self.root / 'notes')
         identity = dict(contact_uuid='00000000-0000-4000-8000-000000000001', display_name='Synthetic')

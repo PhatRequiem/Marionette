@@ -20,6 +20,8 @@ A hypothetical question, lookup failure or single unverified inference warrants 
 2. Identify when the lesson applies, where it could fail and how to verify it. Distinguish explicit teaching from methods you have tested yourself.
 3. For a reusable lesson search list_skills and read the closest method. If it already covers the step, improve your application. If the procedure itself needs work, use manage_skill only when available.
 
+Name an observable test for the next use. Compare the new procedure with its earlier revision on similar inputs. If outcomes worsen, inspect the changed step and consider a patch or restoration through skill-management.
+
 ## Decision points
 
 Prefer a small correction to an existing method. Create only a distinct procedure. If feedback conflicts with evidence, resolve the discrepancy before saving a rule.

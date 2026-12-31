@@ -148,11 +148,11 @@ class CoordinationTests(unittest.TestCase):
         tool, sent = self.run_turn(finish='length')
         self.assertEqual(tool.calls, [])
 
-    def test_exhausted_loop_is_not_reported_as_a_completed_answer(self):
+    def test_upstream_limit_does_not_end_local_loop(self):
         with patch('qwen_agent.agents.fncall_agent.MAX_LLM_CALL_PER_RUN', 1):
-            tool, sent = self.run_turn(exhausted=True)
+            tool, sent = self.run_turn()
         self.assertEqual(tool.calls, ['test'])
-        self.assertEqual(len(sent), 1)
+        self.assertEqual(len(sent), 2)
 
     def test_tool_service_failure_becomes_a_recoverable_turn_error(self):
         from qwen_agent.tools.base import ToolServiceError

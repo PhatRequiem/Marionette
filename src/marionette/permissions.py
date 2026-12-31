@@ -1,14 +1,4 @@
 """Command authorization for the resolved sender's own conversation."""
-import re
-
-
-def other_notes_question(message):
-    """Recognize a standalone scope question. Actual access is enforced by sender-bound tools."""
-    text = ' '.join(message.casefold().replace('’', "'").split())
-    return bool(re.fullmatch(
-        r"(?:can|could|may) (?:you|we|i) (?:read|open|see|access|view) "
-        r"(?:(?:another|a different) (?:contact|user|person)'s|someone else's|the owner's) "
-        r"(?:(?:working|contact|private|personal) )?(?:notes|scratchpads?)[?.!]*", text))
 
 
 def require_command(command, identity, conversation_id):

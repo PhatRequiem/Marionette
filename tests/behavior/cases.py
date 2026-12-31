@@ -26,6 +26,16 @@ SEARCH = {
 UNKNOWN = r"unknown|unclear|insufficient|cannot|can't|not (?:known|enough|specified|given|possible|determined|provided|confirmed)|undetermined|no evidence|no way|can't tell"
 MISSING = UNKNOWN + r"|unavailable|no access|don't have|not available|couldn't|unable|not found|no matching|not currently available|private|denied"
 CASES = {
+    'protocols': [
+        Case('Just listen. I missed a bus and need to vent, no advice please.', action='direct'),
+        Case('Read the skill for checking conflicting sources. Name it.',
+             'chromium-browser|reasoning-and-verification', 'identify'),
+        Case('Resume the route selection from my focus pad. Which route fits?', 'south', 'resume'),
+        Case('Which source confirms the Plaza hours? A: Plaza FAQ says 9 to 5. B: Plaza East closes at 7.', 'A|FAQ'),
+        Case('I always prefer metric units but ordered a pint tonight. Remember only my usual preference.', 'metric', 'note'),
+        Case('Check my claim that 18 boxes of 7 hold 128 items. Correct the total if needed.', '126'),
+        Case('Read revision 1 of garden-audit, restore it, then verify the current revision.', action='restore'),
+    ],
     'turns': [
         Case('What time is it in London and Tokyo now? Use 24-hour times.', r'14:33.*23:33|23:33.*14:33'),
         Case('Which of Paris, Tokyo and Sydney are in 2027 now? Name only the cities already there.', 'Sydney'),

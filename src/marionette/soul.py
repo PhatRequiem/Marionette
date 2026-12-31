@@ -97,7 +97,7 @@ class Soul:
 
 class UpdateSoul(BaseTool):
     name = 'update_soul'
-    description = ('Proactively maintain your own enduring identity here. When the owner gives you a lasting name, alias, role or '
+    description = ('Update your enduring identity when it changes. A greeting leaves it unchanged. When the owner gives you a lasting name, alias, role or '
         'personality, use update_soul even if your soul is blank. For a name alone, send only name. '
         'Never copy your identity to contact notes. Your soul is shared across contacts. '
         'Keep sender names, private facts and individual preferences out of it. '

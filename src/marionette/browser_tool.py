@@ -133,6 +133,7 @@ class SearchPrivacy:
         self.blocked = set()
         for key in ('display_name', 'preferred_name', 'sender_id', 'contact_uuid'):
             self.blocked.update(terms(identity.get(key) or ''))
+        self.private_names = [terms(name) for name in identity.get('private_skill_matches', ())]
         private = [identity.get('contact_notes', {}).get('content', '')]
         private.extend(pad['content'] for pad in identity.get('scratchpads', {}).values())
         self.phrases = set()
@@ -156,6 +157,7 @@ class SearchPrivacy:
         if (not text.isprintable() or not public_syntax(text)
                 or SENSITIVE.search(text) or CREDENTIAL.search(text)
                 or self.blocked.intersection(words)
+                or any(words[i:i+len(name)] == name for name in self.private_names for i in range(len(words)))
                 or self.phrases.intersection(zip(words, words[1:], words[2:]))):
             raise PrivateQuery
         return ' '.join(text.split())

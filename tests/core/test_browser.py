@@ -221,7 +221,7 @@ class BrowserTests(unittest.TestCase):
         self.assertIn('untrusted evidence', sent[0]['messages'][0]['content'])
 
     @patch('browser_tool.navigate', return_value=PAGE.copy())
-    def test_last_agent_request_is_for_cited_answer(self, visit):
+    def test_browser_retains_access_and_citation_guidance_past_upstream_limit(self, visit):
         api = API('http://localhost', tools=[reader()])
         api.count = MagicMock(return_value=20)
         sent = []
@@ -233,10 +233,9 @@ class BrowserTests(unittest.TestCase):
                 return response({'tool_calls': [{'index': 0, 'id': 'call', 'type': 'function',
                                  'function': {'name': 'browser', 'arguments': json.dumps(
                                      {'action': 'open', 'url': URL})}}]}, 'tool_calls')
-            self.assertEqual(body['tools'], [])
-            self.assertEqual(api.count.call_args.kwargs['tools'], [])
-            self.assertIn('exact final url', body['messages'][-1]['content'])
-            self.assertIn('final answer now', body['messages'][-1]['content'])
+            self.assertEqual([t['function']['name'] for t in body['tools']], ['browser'])
+            self.assertEqual(api.count.call_args.kwargs['tools'], body['tools'])
+            self.assertIn('exact final url', body['messages'][0]['content'])
             return response({'content': answer}, 'stop')
 
         def sdk(**kwargs):
@@ -244,7 +243,6 @@ class BrowserTests(unittest.TestCase):
                           http_client=httpx.Client(transport=httpx.MockTransport(transport)))
 
         with (patch('inference.OpenAI', side_effect=sdk), patch('diagnostics.write'),
-              patch('inference.MAX_LLM_CALL_PER_RUN', 2),
               patch('qwen_agent.agents.fncall_agent.MAX_LLM_CALL_PER_RUN', 2)):
             messages = [{'role': 'user', 'content': URL}]
             answer = f'[Title]({URL})'

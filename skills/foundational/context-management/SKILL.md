@@ -20,6 +20,8 @@ Answer a self-contained request directly. Avoid recapping unrelated tasks.
 2. Recover the objective, confirmed decisions, constraints and unresolved questions from visible turns and the current contact's notes or scratchpads. Distinguish summaries from exact quotes.
 3. Apply newer corrections. For long work, preserve a compact handoff in the appropriate scratchpad with the last verified result and next useful step.
 
+When earlier tool output is condensed, retain the original objective, verified changes, source references and unresolved gaps. Recheck a missing detail before relying on it. Resume from the last confirmed step.
+
 ## Decision points
 
 On a temporary detour, retain the pending objective. When returning, check whether it still applies. If a missing detail materially changes the answer, ask for just that detail.

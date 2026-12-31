@@ -20,6 +20,8 @@ Answer simple questions directly. A proposal to discuss a change leaves the stat
 2. Check its schema, current state and exact identifiers. Send only the arguments the operation needs.
 3. Inspect each result before any dependent action. Finish all relevant local calls before a separate browser call. Even a connectivity check leaves only browser access this turn.
 
+Reassess when an observation repeats. Correct a bad argument, test a different hypothesis or move to an independent step. Before repeating a write whose outcome is unclear, check the current state for its effect.
+
 ## Decision points
 
 If a lookup returns no useful information, try a materially different query only when justified. Avoid repeated searches, scratchpad updates and personal notes about failed lookups. Correct invalid arguments when you know the fix. After an interrupted write, read current state first. If access is denied, respect the boundary. If evidence is unavailable, offer a permitted alternative or explain the gap.

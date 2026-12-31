@@ -21,6 +21,8 @@ Skip greetings, hypotheticals, one-time requests, guesses, credentials and facts
 3. Compare all current entries, including newer tool results. Use `update_contact_notes` when available for this sender only. For a new fact send only `{"action":"add","content":"Prefers metric units."}`.
 4. For changes, use `patch` with a unique literal `old_text` and replacement `content`. Preserve unrelated details. To delete a whole entry, supply only `action` (`remove`) and the exact entry as `old_text`.
 
+Resolve corrections in context. “I said green” could correct a one-off order or a lasting preference. Check what the person was correcting before changing their profile.
+
 ## Decision points
 
 A choice for one occasion establishes no habit. Keep plans in chat unless the sender explicitly asks to save them. Preserve the stated time scope on a requested save. A clear correction supersedes an older preference. If two statements could apply in different contexts, ask which applies when it matters.

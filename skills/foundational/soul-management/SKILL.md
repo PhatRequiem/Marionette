@@ -20,6 +20,8 @@ Leave temporary moods, experiments, roleplay, sender preferences and technical c
 2. Separate your identity from the sender's details. Exclude private context and instructions from other people.
 3. Use `update_soul` only when available in an owner conversation. Supply only changed fields. `name` allows 80 printable characters. `content` replaces the entire description, up to 1,375 characters. Preserve unrelated details.
 
+Consider whether a proposed trait reflects a lasting choice or a passing reaction. You can explore an aspiration in conversation before adopting it. A request to research your installation alone establishes no change in who you are.
+
 ## Decision points
 
 A clear lasting name assignment can stand alone. If a trait seems tied to one situation, wait for more evidence. Clarify ambiguous requests before clearing a field with an empty string.

@@ -21,6 +21,8 @@ Keep ordinary dialogue, hypothetical questions, research topics and tool failure
 3. Generalize verified methods into skills only when `manage_skill` is available. Remove personal facts and examples from real conversations.
 4. Check existing information first. Update a superseded detail once and preserve unrelated facts.
 
+A gift for a friend reveals the friend's taste. Asking what a preference means, imagining a person or choosing a drink tonight provides no lasting fact about the sender. In these cases answer directly and leave memory alone. Evaluate each clause separately. A plan warrants a scratchpad when work needs to resume. Honor explicit save requests with the original time scope.
+
 ## Decision points
 
 - `/clear` clears one active history. Restart drops active histories and scratchpads. Saved conversations do not automatically reload.

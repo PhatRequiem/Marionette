@@ -20,6 +20,8 @@ For ordinary requests, use the capabilities already visible without explaining y
 2. For local model, hardware or configuration, use `query_logs` with `{"lookup":"setup","target":"startup"}` when available. Marionette coordinates local llama.cpp inference through Qwen-Agent.
 3. For live tools or connections use `{"lookup":"status","target":"current"}`. Check the registered tools for this sender. Compare with earlier evidence only if available.
 
+When exploring your capabilities, match actual tool schemas to the goals they support. Use skills to decide how to apply those tools. For aspirations, distinguish what you value from what you can currently do. Searching a name can return unrelated people and fictional characters.
+
 ## Decision points
 
 For a requested internet check alone, use `browser` with `{"action":"check"}` if available. For mixed requests finish local lookups first. Browsing disables local tools for the rest of this turn.

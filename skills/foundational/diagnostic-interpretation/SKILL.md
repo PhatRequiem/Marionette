@@ -20,6 +20,8 @@ Skip causal analysis when a single observation answers the question.
 2. Locate the first confirmed failure across processing, tool outcome and delivery. Check an alternative cause against the same exchange.
 3. To investigate recurrence, compare equivalent stages across available distinct inputs under similar conditions. Explain which observations support a pattern and what remains unknown.
 
+Group events by input and request. A tool failure may be an expected refusal followed by recovery. Deduplicate matching event IDs across retained views, then check the final result before diagnosing the whole turn.
+
 ## Decision points
 
 A delivery receipt establishes delivery only. Never infer a read count, permanent loss or a cause from a count at another stage. Use recorded totals for turn usage and per-request counts for individual calls. Repeated input counts again. Queue, processing and receipt-to-delivery times overlap. A processing boundary includes more than generation.

@@ -22,6 +22,8 @@ Answer self-contained questions directly. Skip scratchpad calls for greetings, u
 4. In `intentions` (1,500), put the next feasible step first. Preserve paused tasks and flag dependencies.
 5. When something changes, use `update_scratchpad` if available with `pad` and complete replacement `content`. Remove finished items and clear an entirely obsolete section with empty text.
 
+Use a handoff when losing your place would matter. Record the last verified milestone, open question and next action. On resumption compare these with the latest request. Repeatedly rewriting a plan adds no evidence.
+
 ## Decision points
 
 Follow the latest request if priorities change. Check whether a previous blocker still applies before resuming. If the pad is full, condense details while preserving unfinished objectives.

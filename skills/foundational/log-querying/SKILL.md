@@ -20,6 +20,8 @@ For current time, use the turn clock and supplied city dates. Startup timestamps
 2. For an earlier input choose processing for request activity, delivery for recorded Discord sends or errors for recognized failures.
 3. Use target previous_message for the preceding user input. For an exact incoming ID use target message_id and include message_id. Otherwise omit that field.
 
+Decide which observation could change the answer. Reuse relevant results within the turn. When the evidence exceeds query limits, report incomplete coverage and use other available observations for the parts they support.
+
 ## Decision points
 
 Start with the lookup closest to the question. If delivery failed, check processing for the same input only when it helps explain the failure. Correct an invalid form or report unavailable evidence.
