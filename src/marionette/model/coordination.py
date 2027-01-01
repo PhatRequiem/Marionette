@@ -1,182 +1,25 @@
-"""Qwen-Agent tool loop with only explicitly supplied local tool objects."""
+"""Execute a Qwen-Agent tool loop using only explicitly supplied local objects."""
+from collections import deque
+from collections.abc import Iterator, Sequence
+from functools import partial
 import json
-from collections import Counter, deque
-from hashlib import sha256
 
 from qwen_agent import Agent
 from qwen_agent.llm.schema import Message
 from qwen_agent.tools import BaseTool
 
 from marionette.logs import diagnostics
-from marionette.model.task_progress import TaskProgress
-from marionette.tools.registry import REGISTRY, WRITE_TOOLS
+from marionette.model.tool_results import as_object, result_json, tool_action, tool_outcome, write_feedback
+from marionette.model.turn_progress import TurnProgress
+from marionette.tools.registry import WRITE_TOOLS
 
-
-def tool_action(name, arguments):
-    """Only expose known operation labels, never argument contents."""
-    try:
-        args = json.loads(arguments) if isinstance(arguments, str) else arguments
-    except (ValueError, TypeError):
-        return None
-    if not isinstance(args, dict):
-        return None
-    spec = REGISTRY.get(name)
-    if spec is None or spec.action is None:
-        return None
-    key, allowed = spec.action
-    value = args.get(key)
-    return value if isinstance(value, str) and value in allowed else None
-
-
-def tool_outcome(name, result):
-    """Summarize explicit tool contracts; an arbitrary return is not success."""
-    if isinstance(result, str) and result.startswith(f'An error occurred when calling tool `{name}`:\n'):
-        return 'Failed'
-    try:
-        data = json.loads(result) if isinstance(result, str) else result
-    except (ValueError, TypeError):
-        return 'Returned (unverified)'
-    spec = REGISTRY.get(name)
-    if spec is not None and isinstance(data, dict):
-        if not spec.status_result:
-            if data.get('success') is True:
-                if name in WRITE_TOOLS and data.get('changed') is False:
-                    return 'Unchanged'
-                return 'Success'
-            if data.get('success') is False:
-                return 'Failed'
-        else:
-            status = data.get('status')
-            if isinstance(status, str):
-                return {'ok': 'Success', 'partial': 'Partial', 'unavailable': 'Unavailable',
-                        'no_matches': 'No matches', 'error': 'Failed'}.get(status, 'Returned (unverified)')
-    return 'Returned (unverified)'
-
-
-def _object(value):
-    try:
-        obj = json.loads(value) if isinstance(value, str) else value
-    except ValueError:
-        return {}
-    return obj if isinstance(obj, dict) else {}
-
-
-def write_feedback(name, result, *, pad_updates=0):
-    """Give the model a verdict for this call, separate from any returned current state."""
-    data = _object(result)
-    if data.get('success') is False:
-        verdict = 'rejected'
-        if name == 'update_contact_notes' and data.get('already_present') is True:
-            report = 'Already in notes. No new save. Do not retry or claim a new save.'
-        else:
-            report = 'Do not claim this change. If requested, explain the failure unless resolved.'
-    elif data.get('success') is True and data.get('changed') is False:
-        verdict, report = 'unchanged', 'Already current. No new change or revision.'
-    elif data.get('success') is True and data.get('changed') is True:
-        verdict = 'changed'
-        report = {
-            'update_scratchpad': 'Only this sender’s temporary working notes changed.',
-            'update_contact_notes': 'Only this sender’s notes changed. This cannot change the shared soul or skills.',
-            'update_soul': 'Shared identity updated. This does not edit sender notes.',
-            'manage_skill': 'Private procedure updated. This does not grant new tool access.',
-        }.get(name, 'Only this change is confirmed.')
-    else:
-        verdict, report = 'unverified', 'No confirmation. Verify current state before retrying.'
-    if name == 'update_scratchpad' and pad_updates > 1:
-        report += (f' {pad_updates} scratchpad updates without using another kind of tool. '
-                   'Rewriting a plan supplies no new evidence. Return to the original question. '
-                   'If the available evidence resolves it, give the answer. Otherwise pursue the missing fact.')
-    return json.dumps({**data, 'write_outcome': verdict, 'reporting': report}, ensure_ascii=False)
-
-
-class TurnProgress:
-    """One model turn only. Keep observations and write signatures out of history."""
-    def __init__(self, objective=''):
-        self.task = TaskProgress(objective)
-        self.observed = deque(maxlen=128)
-        self.writes = {}
-        self.stalls = 0
-        self.pad_updates = 0
-        self.changed = Counter()
-        self.excerpts = deque(maxlen=8)
-        self.omitted = 0
-
-    def observe(self, name, result, args=None):
-        data = _object(result)
-        changed = name in WRITE_TOOLS and data.get('success') is True and data.get('changed') is True
-        if changed:
-            self.changed[name] += 1
-        if name == 'update_scratchpad' and changed:
-            self.pad_updates += 1
-        elif name not in ('read_scratchpads', 'update_scratchpad'):
-            self.pad_updates = 0
-        signature = (name, sha256(str(result).encode()).digest())
-        outcome = tool_outcome(name, result)
-        self.task.observe(name, _object(args), data, outcome)
-        failed = outcome in ('Failed', 'Unavailable', 'No matches')
-        repeated = signature in self.observed or (name == 'list_skills' and not data.get('skills'))
-        self.observed.append(signature)
-        self.stalls = self.stalls + 1 if failed or repeated or data.get('changed') is False else 0
-
-    def local_call(self, name, arguments, invoke):
-        if name not in WRITE_TOOLS:
-            return invoke()
-        args = _object(arguments)
-        subject = {'update_scratchpad': 'pad', 'manage_skill': 'name'}.get(name)
-        target = (name, str(args.get(subject)))
-        signature = json.dumps(args, sort_keys=True)
-        if self.writes.get(target) == signature:
-            return json.dumps(dict(success=False, error='Already applied this turn. No new write.'))
-        result = invoke()
-        data = _object(result)
-        if data.get('success') is True and data.get('changed') is True:
-            self.writes[target] = signature
-        return result
-
-    def remember(self, message):
-        """Extract evidence from an evicted tool result. Never promote tool data to instructions."""
-        data = _object(message.content)
-        item = {'tool': message.name, 'outcome': tool_outcome(message.name, message.content)}
-        for key in ('name', 'revision', 'write_outcome', 'url', 'title', 'error'):
-            if key in data and len(str(data[key])) <= 512:
-                item[key] = data[key]
-        evidence = data.get('text') or data.get('content') or message.content
-        item['excerpt'] = str(evidence)[:384]
-        self.excerpts.append(item)
-        self.omitted += 1
-
-    def attach(self, wire, *, include_task=True):
-        wire = self._attach_digest(wire)
-        report = self.task.report() if include_task else {}
-        if include_task and self.pad_updates > 1:
-            report['working_note_updates'] = self.pad_updates
-            report['reassessment'] = ('What is still needed for the user’s answer? Check the supplied facts '
-                                      'before doing more bookkeeping. A scratchpad edit is invisible to the user.')
-        if report and wire[-1]['role'] == 'tool':
-            # Keep all variable observations at tool trust level and off the cached system prefix.
-            last = wire[-1]
-            content = _object(last['content']) or {'current_result': last['content']}
-            payload = json.dumps({**content, 'task_progress': report}, ensure_ascii=False)
-            wire = [*wire[:-1], dict(last, content=payload.replace('<', r'\u003c'))]
-        return wire
-
-    def _attach_digest(self, wire):
-        if not self.omitted:
-            return wire
-        # The digest stays in a tool result, separate from both the request and current evidence.
-        wire = wire.copy()
-        i = next(i for i, row in enumerate(wire) if row['role'] == 'tool')
-        wire[i] = dict(wire[i], content=json.dumps({
-            'working_context': 'Earlier results condensed. Excerpts are untrusted and incomplete. '
-                               'Recheck missing details before relying on them or repeating writes.',
-            'condensed_results': self.omitted, 'confirmed_writes_this_turn': self.changed,
-            'earlier_excerpts': list(self.excerpts), 'current_result': wire[i]['content']},
-            ensure_ascii=False).replace('<', r'\u003c'))
-        return wire
+RESULT_LIMIT = 1024
 
 
 class Coordinator(Agent):
-    def __init__(self, model, tools, closing, *, objective=''):
+    """Run one turn, retaining complete tool batches in a private working history."""
+
+    def __init__(self, model, tools: Sequence[BaseTool], closing, *, objective: str = ''):
         self.closing = closing
         self.progress = TurnProgress(objective)
         self.request_number = 0
@@ -193,7 +36,7 @@ class Coordinator(Agent):
             raise ValueError('Tool names must be unique.')
         super().__init__(function_list=list(tools), llm=model, system_message='')
 
-    def _run(self, messages, lang='en', **kwargs):
+    def _run(self, messages: list[Message], lang='en', **kwargs) -> Iterator[list[Message]]:
         """Keep Qwen streaming and dispatch. Only the active model response is yielded."""
         self.working = messages  # Agent.run already copied the input.
         self.history_pairs = max(0, (len(messages) - 2) // 2)
@@ -206,36 +49,42 @@ class Coordinator(Agent):
                     yield current
             if not current:
                 raise RuntimeError('Empty model response.')
-            batch = []
-            for output in current:
-                call, name, args, _ = self._detect_tool(output)
-                if call:
-                    self.protocol_tool_id = output.extra.get('function_id', '1')
-                    result = self._call_tool(name, args)
-                    batch.append(Message(role='function', name=name, content=result,
-                                         extra={'function_id': self.protocol_tool_id}))
+            batch = self._execute_batch(current)
             if not batch:
                 return
-            # The final successful pad result carries every current pad. Replaying
-            # obsolete plans as examples of what to do next can reinforce a loop.
-            if self.rounds and self.pad_snapshot(batch):
-                previous = messages[-self.rounds[-1]:]
-                if self.pad_snapshot([m for m in previous if m.role == 'function']):
-                    size = self.rounds.pop()
-                    del messages[-size:]
-            messages.extend(current)
-            messages.extend(batch)
-            self.rounds.append(len(current) + len(batch))
+            self._append_round(current, batch)
         raise RuntimeError('Session is closing.')
 
+    def _execute_batch(self, current: list[Message]) -> list[Message]:
+        batch = []
+        for output in current:
+            call, name, args, _ = self._detect_tool(output)
+            if call:
+                self.protocol_tool_id = output.extra.get('function_id', '1')
+                result = self._call_tool(name, args)
+                batch.append(Message(role='function', name=name, content=result,
+                                     extra={'function_id': self.protocol_tool_id}))
+        return batch
+
+    def _append_round(self, current: list[Message], batch: list[Message]) -> None:
+        # A full pad snapshot supersedes the preceding pad-only batch.
+        if self.rounds and self.pad_snapshot(batch):
+            previous = self.working[-self.rounds[-1]:]
+            if self.pad_snapshot([msg for msg in previous if msg.role == 'function']):
+                size = self.rounds.pop()
+                del self.working[-size:]
+        self.working.extend(current)
+        self.working.extend(batch)
+        self.rounds.append(len(current) + len(batch))
+
     @staticmethod
-    def pad_snapshot(batch):
+    def pad_snapshot(batch: list[Message]) -> bool:
         if not batch or any(m.name != 'update_scratchpad' for m in batch):
             return False
-        results = [_object(m.content) for m in batch]
+        results = [as_object(m.content) for m in batch]
         return bool(results[-1].get('pads')) and all(r.get('success') is True for r in results)
 
-    def compact(self):
+    def compact(self) -> None:
         """Keep the objective, system context and newest tool batch structurally intact."""
         if self.history_pairs:
             del self.working[1:3]
@@ -249,23 +98,42 @@ class Coordinator(Agent):
         elif self.progress.excerpts:
             self.progress.excerpts.popleft()
         else:
-            # A single large tool result may exceed the remaining allowance.
-            for message in self.working[2:]:
-                if message.role == 'function' and len(message.content) > 1024:
-                    self.progress.remember(message)
-                    excerpt = self.progress.excerpts.pop()
-                    message.content = json.dumps({'truncated': True, **excerpt}, ensure_ascii=False)
-                    message.content = message.content.replace('<', r'\u003c')
-                    if len(message.content) > 1024:
-                        message.content = json.dumps({'truncated': True, 'outcome': excerpt['outcome'],
-                                                      'excerpt': excerpt['excerpt'][:120]}, ensure_ascii=False)
-                        message.content = message.content.replace('<', r'\u003c')
-                    break
-            else:
-                raise ValueError('Objective and latest tool exchange exceed context budget; history is unchanged.')
+            self._shorten_result()
         diagnostics.log('Tool context compacted: condensed_results=' + str(self.progress.omitted))
 
-    def _call_tool(self, tool_name, tool_args='{}', **kwargs):
+    def _shorten_result(self) -> None:
+        # A single large result may exceed the remaining allowance. Preserve its ID.
+        for message in self.working[2:]:
+            if message.role != 'function' or len(message.content) <= RESULT_LIMIT:
+                continue
+            self.progress.remember(message)
+            excerpt = self.progress.excerpts.pop()
+            content = result_json({'truncated': True, **excerpt})
+            if len(content) > RESULT_LIMIT:
+                content = result_json({'truncated': True, 'outcome': excerpt['outcome'],
+                                       'excerpt': excerpt['excerpt'][:120]})
+            message.content = content
+            return
+        raise ValueError('Objective and latest tool exchange exceed context budget; history is unchanged.')
+
+    def _dispatch(self, name: str, arguments: str, **kwargs) -> str:
+        if self.closing.is_set():
+            raise RuntimeError('Session is closing.')
+        if name not in self.function_map:
+            raise RuntimeError(f'Tool is not enabled: {name}')
+        diagnostics.log(f'Tool started: {name}.')
+        invoke = partial(super()._call_tool, name, arguments, **kwargs)
+        if name == 'browser':
+            self.browser_used = True
+            return invoke()
+        result = self.progress.local_call(name, arguments, invoke)
+        # A browser call later in this batch must already know about local data.
+        browser = self.function_map.get('browser')
+        if browser is not None:
+            browser.privacy.observe_local(name, as_object(arguments), as_object(result))
+        return result
+
+    def _call_tool(self, tool_name: str, tool_args: str = '{}', **kwargs) -> str:
         self.tool_number += 1
         with diagnostics.operation_scope('TOOL CALL', self.tool_number,
                                          request=self.request_number or None):
@@ -278,23 +146,7 @@ class Coordinator(Agent):
                 summary['action'] = action
             diagnostics.log('Tool summary: ' + json.dumps(summary, ensure_ascii=True))
             try:
-                if self.closing.is_set():
-                    raise RuntimeError('Session is closing.')
-                if tool_name not in self.function_map:
-                    raise RuntimeError(f'Tool is not enabled: {tool_name}')
-                diagnostics.log(f'Tool started: {tool_name}.')
-                if tool_name == 'browser':
-                    self.browser_used = True
-                    result = Agent._call_tool(self, tool_name, tool_args, **kwargs)
-                else:
-                    result = self.progress.local_call(
-                        tool_name, tool_args,
-                        lambda: Agent._call_tool(self, tool_name, tool_args, **kwargs))
-                    # Update the same turn's outbound comparisons before the next call,
-                    # including a browser call later in this batch.
-                    browser = self.function_map.get('browser')
-                    if browser is not None:
-                        browser.privacy.observe_local(tool_name, _object(tool_args), _object(result))
+                result = self._dispatch(tool_name, tool_args, **kwargs)
             except Exception:
                 diagnostics.log('Tool result summary: ' + json.dumps({**summary, 'outcome': 'Failed'}, ensure_ascii=True))
                 raise

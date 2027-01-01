@@ -5,7 +5,7 @@ from types import SimpleNamespace
 
 import tests.checkout
 from marionette.memory.contacts import message_with_identity
-from marionette.model.coordination import TurnProgress
+from marionette.model.turn_progress import TurnProgress
 from marionette.model.task_progress import TaskProgress
 
 

@@ -10,7 +10,8 @@ import tests.checkout
 from marionette.memory.contact_notes import ContactNotes, UpdateContactNotes
 from marionette.memory.scratchpads import Scratchpads, UpdateScratchpad
 from marionette.memory.soul import Soul, UpdateSoul
-from marionette.model.coordination import Coordinator, tool_outcome, write_feedback
+from marionette.model.coordination import Coordinator
+from marionette.model.tool_results import tool_outcome, write_feedback
 
 
 class WriteFeedbackTests(unittest.TestCase):

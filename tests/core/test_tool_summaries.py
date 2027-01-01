@@ -7,7 +7,8 @@ from threading import Event
 
 import tests.checkout
 from marionette.logs.view import render
-from marionette.model.coordination import Coordinator, tool_action, tool_outcome
+from marionette.model.coordination import Coordinator
+from marionette.model.tool_results import tool_action, tool_outcome
 from tests.fixtures.model import EchoTool
 
 
