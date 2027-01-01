@@ -11,8 +11,8 @@ import unittest
 from unittest.mock import patch
 
 from tests.checkout import ROOT
-from marionette.storage import Store, open_read, view_log, backup
-from marionette.log_router import format_event
+from marionette.logs.router import format_event
+from marionette.persistence.storage import Store, open_read, view_log, backup
 
 
 class StorageTests(unittest.TestCase):
@@ -131,7 +131,7 @@ class StorageTests(unittest.TestCase):
         self.assertEqual(self.store.db.execute('PRAGMA user_version').fetchone()[0], 999)
 
     def test_conversation_records_provenance_and_keeps_reasoning_out_of_history(self):
-        from marionette.conversation import Conversation
+        from marionette.chat.conversation import Conversation
         class API:
             closing = threading.Event()
             count = staticmethod(lambda messages: 10)
@@ -140,7 +140,7 @@ class StorageTests(unittest.TestCase):
                 on_delta('answer', 'Synthetic answer.')
                 return 'Synthetic answer.', 'stop'
         chat = Conversation(API(), 1000, store=self.store, session_id=self.session)
-        with patch('marionette.diagnostics.log'), patch('marionette.conversation.Preparation'):
+        with patch('marionette.logs.diagnostics.log'), patch('marionette.chat.conversation.Preparation'):
             answer, _ = chat.turn('hello')
         rows = self.store.db.execute('SELECT * FROM messages ORDER BY id').fetchall()
         self.assertEqual([r['kind'] for r in rows], ['input', 'reasoning', 'answer'])

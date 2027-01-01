@@ -2,7 +2,7 @@
 import json
 import re
 
-from marionette import log_metadata
+from marionette.persistence import log_metadata
 
 PART_BYTES = 20_000_000
 BUDGET_BYTES = 500_000_000

@@ -9,10 +9,10 @@ import httpx
 from openai import OpenAI
 
 import tests.checkout
-from marionette.scratchpads import Scratchpads, UpdateScratchpad, LIMITS
-from marionette.inference import API
-from marionette.conversation import Conversation
-from marionette.contacts import ContactProfiles
+from marionette.chat.conversation import Conversation
+from marionette.memory.contacts import ContactProfiles
+from marionette.memory.scratchpads import Scratchpads, UpdateScratchpad, LIMITS
+from marionette.model.inference import API
 from tests.fixtures.model import response
 
 
@@ -64,7 +64,7 @@ class ScratchpadTests(unittest.TestCase):
             return OpenAI(base_url='http://localhost/v1', api_key='EMPTY',
                           http_client=httpx.Client(transport=httpx.MockTransport(handle)))
 
-        with patch('marionette.inference.OpenAI', side_effect=sdk), patch('marionette.diagnostics.write'):
+        with patch('marionette.model.inference.OpenAI', side_effect=sdk), patch('marionette.logs.diagnostics.write'):
             conversation.turn('Set your focus')
             self.assertIn('Synthetic task', sent[2]['messages'][-1]['content'])
             conversation.turn('/clear')

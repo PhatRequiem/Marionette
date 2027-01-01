@@ -19,7 +19,7 @@ import unittest
 from unittest.mock import patch
 
 from tests.checkout import ROOT
-from marionette.storage import open_read
+from marionette.persistence.storage import open_read
 from tests.fixtures.launcher import LauncherFixture
 
 spec = importlib.util.spec_from_file_location('setup', ROOT / 'scripts/native-linux/setup.py')
@@ -94,7 +94,7 @@ class SetupTests(unittest.TestCase):
             install.assert_not_called()
 
     def test_storage_and_queries_follow_alternate_paths(self):
-        from marionette import log_query
+        from marionette.logs import query as log_query
         data = self.root / 'alternate data'
         sheet = self.root / 'sheet'
         scripts = self.root / 'scripts/native-linux'
@@ -408,10 +408,11 @@ class LauncherTests(unittest.TestCase):
         self.assertFalse((self.fixture.root / 'data/session').exists())
 
     def test_missing_source_fails_before_creating_logs(self):
-        for filename in ('session.py', 'task_progress.py', 'turn_clock.py'):
+        for filename in ('session.py', 'model/task_progress.py', 'chat/turn_clock.py', 'logs/diagnostics.py',
+                         'browser/driver.py', 'persistence/storage.py', 'interfaces/terminal.py'):
             with self.subTest(filename=filename):
                 source = self.fixture.root / 'src/marionette' / filename
-                removed = source.rename(self.fixture.root / filename)
+                removed = source.rename(self.fixture.root / source.name)
                 try:
                     self.assert_startup_rejected('Application source missing', filename)
                 finally:

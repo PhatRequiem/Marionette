@@ -1,6 +1,6 @@
 # On-demand message log snapshots
 
-`src/marionette/log_snapshot.py` builds a fixed-field JSON report for one explicit
+[`logs/snapshot.py`](../src/marionette/logs/snapshot.py) builds a fixed-field JSON report for one explicit
 message ID from existing logs. It is an operator utility, **not registered as a
 model tool**. Main chat, Qwen-Agent, and Discord do not import or call it. This
 prepares the extraction code for testing before any model connection is approved.

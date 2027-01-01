@@ -7,7 +7,7 @@ from openai import OpenAI
 from unittest.mock import patch
 
 import tests.checkout
-from marionette.inference import API
+from marionette.model.inference import API
 
 
 class InferenceTests(unittest.TestCase):
@@ -24,7 +24,7 @@ class InferenceTests(unittest.TestCase):
                 httpx.Response(200, headers={'content-type': 'text/event-stream'}, content=payload))))
         api = API('http://127.0.0.1:1')
         received = []
-        with patch('marionette.inference.OpenAI', return_value=sdk), patch('marionette.diagnostics.log'), patch('sys.stdout', new_callable=io.StringIO) as output:
+        with patch('marionette.model.inference.OpenAI', return_value=sdk), patch('marionette.logs.diagnostics.log'), patch('sys.stdout', new_callable=io.StringIO) as output:
             result = api.reply([{'role': 'user', 'content': 'Test'}], 100,
                                on_delta=lambda phase, text: received.append((phase, text)))
         self.assertEqual(received, [('reasoning', 'Check '), ('reasoning', 'this.'),

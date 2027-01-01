@@ -10,9 +10,9 @@ from unittest.mock import patch
 import uuid
 
 import tests.checkout
-from marionette.terminal import select_profile
-from marionette.contacts import ContactProfiles
-from marionette.conversation import Conversation
+from marionette.chat.conversation import Conversation
+from marionette.interfaces.terminal import select_profile
+from marionette.memory.contacts import ContactProfiles
 
 
 class ContactProfileTests(unittest.TestCase):
@@ -77,7 +77,7 @@ class ContactProfileTests(unittest.TestCase):
         api = API()
         owner = self.profiles.profiles[0]
         conversation = Conversation(api, 8192, self.profiles, owner)
-        with patch('marionette.diagnostics.log') as logged:
+        with patch('marionette.logs.diagnostics.log') as logged:
             conversation.turn('terminal hello')
             conversation.pending.result()
             conversation.turn('discord hello', source='discord', sender_id='123')
@@ -104,7 +104,7 @@ class ContactProfileTests(unittest.TestCase):
             def reply(self, *args, **kwargs):
                 raise AssertionError('Oversized metadata plus input must not reach generation')
         conversation = Conversation(API(), 256, self.profiles, self.profiles.profiles[0])
-        with patch('marionette.diagnostics.log'), self.assertRaisesRegex(ValueError, 'Shorten'):
+        with patch('marionette.logs.diagnostics.log'), self.assertRaisesRegex(ValueError, 'Shorten'):
             conversation.turn('short')
         self.assertEqual(conversation.history, [])
 
@@ -178,7 +178,7 @@ class ContactProfileTests(unittest.TestCase):
             {'uuid': owner, 'name': 'Legacy', 'discord_id': '123'}]}
         self.path.write_text(json.dumps(legacy))
         original = self.path.read_bytes()
-        with patch('marionette.contacts.os.replace', side_effect=OSError('synthetic disk failure')):
+        with patch('marionette.memory.contacts.os.replace', side_effect=OSError('synthetic disk failure')):
             with self.assertRaises(OSError):
                 ContactProfiles(self.path)
         self.assertEqual(self.path.read_bytes(), original)

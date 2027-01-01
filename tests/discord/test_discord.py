@@ -11,9 +11,9 @@ import unittest
 from unittest.mock import AsyncMock, Mock, PropertyMock, patch
 
 import tests.checkout
-from marionette import discord_bot as bot
-from marionette.conversation import Conversation
-from marionette.contacts import ContactProfiles
+from marionette.chat.conversation import Conversation
+from marionette.interfaces import discord_bot as bot
+from marionette.memory.contacts import ContactProfiles
 
 
 @contextlib.asynccontextmanager
@@ -47,7 +47,7 @@ class FakeAPI:
 
 class DMTests(unittest.IsolatedAsyncioTestCase):
     async def test_dm_access_blocks_before_content_and_rechecks_queued_messages(self):
-        from marionette.discord_access import DiscordAccess
+        from marionette.interfaces.discord_access import DiscordAccess
         with tempfile.TemporaryDirectory() as directory:
             self.client.access = DiscordAccess(directory)
             self.client.access.set_enabled(False)
@@ -90,7 +90,7 @@ class DMTests(unittest.IsolatedAsyncioTestCase):
         self.request = patch.object(bot, 'request', side_effect=request).start()
         self.client = bot.DMChat('/synthetic/socket', 123)
         self.client.access = bot.DiscordAccess(temporary.name)
-        self.logged = patch('marionette.diagnostics.log').start()
+        self.logged = patch('marionette.logs.diagnostics.log').start()
         self.events = patch.object(bot, 'log').start()
         self.transcript = patch.object(bot, 'transcript').start()
         self.addCleanup(patch.stopall)
@@ -326,7 +326,7 @@ class ConfigAndStreamingTests(unittest.TestCase):
              patch.object(bot, 'ADDRESS', address), patch.object(bot, 'DMChat', Client), \
              patch.object(bot, 'log'), patch.object(bot.sys, 'argv', ['discord_bot.py']), \
              patch.object(bot.asyncio, 'sleep', new_callable=AsyncMock), \
-             patch('marionette.operator_status.start', new_callable=AsyncMock, return_value=status_server):
+             patch('marionette.interfaces.operator_status.start', new_callable=AsyncMock, return_value=status_server):
             self.assertEqual(bot.main(), 0)
         self.assertEqual(closed, [True])
         status_server.close.assert_called_once()

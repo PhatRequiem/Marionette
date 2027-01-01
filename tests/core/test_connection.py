@@ -12,11 +12,11 @@ from openai import OpenAI
 from unittest.mock import patch
 
 import tests.checkout
-from marionette.contacts import ContactProfiles
-from marionette import connection, terminal
-from marionette.conversation import Conversation
-from marionette.inference import API
-from marionette.style import COLORS
+from marionette.chat.conversation import Conversation
+from marionette.interfaces import connection, terminal
+from marionette.interfaces.style import COLORS
+from marionette.memory.contacts import ContactProfiles
+from marionette.model.inference import API
 
 
 class ConnectionTests(unittest.TestCase):
@@ -54,7 +54,7 @@ class ConnectionTests(unittest.TestCase):
                 return 'answer', 'stop'
         api = API()
         conversation = Conversation(api, 65536)
-        with tempfile.TemporaryDirectory() as directory, patch('marionette.diagnostics.log'):
+        with tempfile.TemporaryDirectory() as directory, patch('marionette.logs.diagnostics.log'):
             profiles = ContactProfiles(Path(directory) / 'profiles.json')
             profiles.profiles[0]['linked_accounts'] = [{'service': 'discord', 'account_id': '123'}]
             conversation = Conversation(api, 65536, profiles, profiles.profiles[0])
@@ -91,7 +91,7 @@ class ConnectionTests(unittest.TestCase):
                 return 'answer', 'stop'
         api = API()
         conversation = Conversation(api, 65536)
-        with patch('marionette.diagnostics.log'):
+        with patch('marionette.logs.diagnostics.log'):
             first = threading.Thread(target=conversation.turn, args=('terminal',))
             second = threading.Thread(target=conversation.turn, args=('discord',))
             first.start()
@@ -106,7 +106,7 @@ class ConnectionTests(unittest.TestCase):
 
     def test_discord_display_has_sender_colors_and_only_returns_answer(self):
         api = API('http://127.0.0.1:1')
-        from marionette.soul import Soul
+        from marionette.memory.soul import Soul
         temp = tempfile.TemporaryDirectory()
         self.addCleanup(temp.cleanup)
         soul = Soul(Path(temp.name) / 'profile.json')
@@ -123,8 +123,8 @@ class ConnectionTests(unittest.TestCase):
                 httpx.Response(200, headers={'content-type': 'text/event-stream'}, content=payload))))
         output = io.StringIO()
         result = []
-        with patch('marionette.inference.OpenAI', return_value=sdk), patch.object(api, 'count', return_value=10), \
-             patch('marionette.diagnostics.log'), patch('sys.stdout', output), \
+        with patch('marionette.model.inference.OpenAI', return_value=sdk), patch.object(api, 'count', return_value=10), \
+             patch('marionette.logs.diagnostics.log'), patch('sys.stdout', output), \
              patch.object(output, 'isatty', return_value=True), patch.dict(os.environ, {'TERM': 'xterm'}):
             worker = threading.Thread(target=lambda: result.append(
                 conversation.submit_discord('Hello from Discord', sender_id='123')))
@@ -155,7 +155,7 @@ class ConnectionTests(unittest.TestCase):
                 future.set_exception(failure)
             else:
                 future.set_result(('answer', 'stop'))
-            with patch('marionette.conversation.Future', return_value=future), \
+            with patch('marionette.chat.conversation.Future', return_value=future), \
                  patch.object(api.closing, 'wait', side_effect=AssertionError('unnecessary polling delay')):
                 if failure:
                     with self.assertRaisesRegex(TimeoutError, 'generation timed out'):

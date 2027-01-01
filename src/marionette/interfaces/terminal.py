@@ -9,8 +9,8 @@ import os
 import codecs
 from contextlib import contextmanager
 
-from marionette.commands import render_help, recognize
-from marionette.style import COLORS, enabled, paint
+from marionette.chat.commands import render_help, recognize
+from marionette.interfaces.style import COLORS, enabled, paint
 
 
 def color(kind):

@@ -12,9 +12,9 @@ import unittest
 from unittest.mock import patch
 
 from tests.checkout import ROOT
-from marionette import retention
-from marionette.log_snapshot import database_snapshot
-from marionette.storage import Store, SCHEMA, backup, open_read, view_log
+from marionette.logs.snapshot import database_snapshot
+from marionette.persistence import retention
+from marionette.persistence.storage import Store, SCHEMA, backup, open_read, view_log
 
 
 class RetentionTests(unittest.TestCase):
@@ -189,7 +189,7 @@ class RetentionTests(unittest.TestCase):
 
     def test_crash_commits_partial_window_and_recovery_can_finish_it(self):
         code = """import os,sys
-from marionette.storage import Store
+from marionette.persistence.storage import Store
 s=Store(sys.argv[1])
 s.event(sys.argv[2], 'diagnostic', b'0.1 E runtime: crash fixture\\n')
 os._exit(0)

@@ -2,18 +2,34 @@
 import json
 from contextlib import closing
 from pathlib import Path
-import shutil
 import subprocess
 import sys
 import time
 import unittest
 
 from tests.checkout import ROOT
-from marionette.storage import Store
+from marionette.persistence.storage import Store
 from tests.fixtures.launcher import LauncherFixture
 
 
 class DiscordLauncherTests(unittest.TestCase):
+    def test_real_entry_point_checks_configuration_without_connecting(self):
+        fixture = LauncherFixture(self)
+        config = fixture.root / 'data/discord/.env'
+        config.parent.mkdir()
+        config.write_text('DISCORD_ALLOWED_USER_ID=123\nDISCORD_BOT_TOKEN=synthetic-token\n')
+        command = [sys.executable, fixture.root / 'src/marionette/discord_bot.py', '--check-config']
+        for mode, expected in ((0o600, 0), (0o644, 1)):
+            with self.subTest(mode=oct(mode)):
+                config.chmod(mode)
+                result = subprocess.run(command, env=fixture.env, cwd='/tmp', timeout=10,
+                                        capture_output=True, text=True)
+                self.assertEqual(result.returncode, expected, result.stderr)
+                self.assertNotIn('synthetic-token', result.stdout + result.stderr)
+                if expected:
+                    self.assertIn('chmod 600', result.stderr)
+                    self.assertNotIn('Traceback', result.stderr)
+
     def test_attach_detach_reuses_session_and_foreground_terminal(self):
         self.check_attach(False)
 
@@ -32,12 +48,12 @@ class DiscordLauncherTests(unittest.TestCase):
         config.write_text('DISCORD_ALLOWED_USER_ID=123\nDISCORD_BOT_TOKEN=synthetic-token\n')
         config.chmod(0o600)
         source = root / 'src/marionette'
-        shutil.copy2(source / 'discord_bot.py', source / 'adapter.py')
         (source / 'discord_bot.py').write_text('''import contextlib
 import datetime
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, Mock
-import adapter
+import _checkout
+from marionette.interfaces import discord_bot as adapter
 
 @contextlib.asynccontextmanager
 async def typing():

@@ -9,9 +9,9 @@ from types import SimpleNamespace
 from unittest.mock import Mock, patch
 
 from tests.checkout import ROOT
-from marionette.contacts import ContactProfiles
-from marionette.conversation import Conversation
-from marionette.discord_access import DiscordAccess
+from marionette.chat.conversation import Conversation
+from marionette.interfaces.discord_access import DiscordAccess
+from marionette.memory.contacts import ContactProfiles
 
 
 class OperatorTests(unittest.TestCase):
@@ -29,12 +29,12 @@ class OperatorTests(unittest.TestCase):
         self.c = Conversation(self.api, 8192, self.profiles, self.owner)
         self.c.discord_access = DiscordAccess(self.root)
         self.c.discord_control = SimpleNamespace(data=self.root, address='synthetic', database=self.root/'db')
-        self.logs = patch('marionette.diagnostics.log').start()
+        self.logs = patch('marionette.logs.diagnostics.log').start()
         self.addCleanup(patch.stopall)
 
     def test_status_connections_context_and_permissions_without_generation(self):
         self.api.opener.open.return_value = io.BytesIO(b'{"status":"ok"}')
-        with patch('marionette.operator_status.probe', return_value={'discord':'online'}):
+        with patch('marionette.interfaces.operator_status.probe', return_value={'discord':'online'}):
             self.assertIn('Model: online', self.c.turn('/status')[0])
             self.assertIn('Discord: online', self.c.turn('/connections')[0])
         self.assertIn('100 / 8192', self.c.turn('/context')[0])
@@ -94,7 +94,7 @@ class OperatorTests(unittest.TestCase):
 
     def test_terminal_reads_cancel_during_turn_and_keeps_other_input(self):
         import os
-        from marionette.terminal import CancelInput
+        from marionette.interfaces.terminal import CancelInput
         reader, writer = os.pipe()
         cancelled = threading.Event()
         control = Mock()
@@ -111,7 +111,7 @@ class OperatorTests(unittest.TestCase):
             os.close(writer)
 
     def test_deferred_lines_cannot_cross_reset_or_profile_change(self):
-        from marionette.terminal import CancelInput
+        from marionette.interfaces.terminal import CancelInput
         inputs = CancelInput()
         with patch('sys.stdin.isatty', return_value=False):
             inputs.sync(self.c)
@@ -127,7 +127,7 @@ class OperatorTests(unittest.TestCase):
             self.assertTrue(inputs.deferred.empty())
 
     def test_removed_profile_requires_explicit_reselection(self):
-        from marionette import terminal
+        from marionette.interfaces import terminal
         self.c.terminal_profile = None
         with patch('builtins.input', side_effect=['/shutdown', '', '1', '/exit']), \
              patch('sys.stdout', io.StringIO()):
@@ -137,9 +137,9 @@ class OperatorTests(unittest.TestCase):
         self.api.reply.assert_not_called()
 
     def test_context_rebinds_owner_tools_and_current_soul_without_creating_notes(self):
-        from marionette.contact_notes import ContactNotes
-        from marionette.soul import Soul
-        from marionette.skills import SkillLibrary
+        from marionette.memory.contact_notes import ContactNotes
+        from marionette.memory.soul import Soul
+        from marionette.skills.library import SkillLibrary
         self.c.contact_notes = ContactNotes(self.root/'contact_notes')
         self.c.skills = SkillLibrary(self.root)
         self.c.soul = Soul(self.root/'soul/profile.json')
@@ -169,9 +169,9 @@ class OperatorTests(unittest.TestCase):
 import sys, threading
 from pathlib import Path
 from unittest.mock import Mock
-from marionette.contacts import ContactProfiles
-from marionette.conversation import Conversation
-from marionette.terminal import run
+from marionette.memory.contacts import ContactProfiles
+from marionette.chat.conversation import Conversation
+from marionette.interfaces.terminal import run
 profiles = ContactProfiles(Path(sys.argv[1]) / 'contacts/profiles.json')
 api = Mock(closing=threading.Event(), cancelled=threading.Event(), tools=())
 api.count.return_value = 100

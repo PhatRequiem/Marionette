@@ -9,9 +9,10 @@ import unittest
 from unittest.mock import patch
 
 import tests.checkout
-from marionette import connection, diagnostics, log_router, terminal
-from marionette.conversation import Conversation
-from marionette.log_view import DiagnosticView
+from marionette.chat.conversation import Conversation
+from marionette.interfaces import connection, terminal
+from marionette.logs import diagnostics, router as log_router
+from marionette.logs.view import DiagnosticView
 
 
 class FakeAPI:
@@ -32,7 +33,7 @@ class MessageLogTests(unittest.TestCase):
         api = FakeAPI()
         chat = Conversation(api, 512)
         records = []
-        with patch('marionette.diagnostics.write', side_effect=records.append):
+        with patch('marionette.logs.diagnostics.write', side_effect=records.append):
             chat.turn('first synthetic message')
             chat.finish_preparation()
             api.fail = True
@@ -63,7 +64,7 @@ class MessageLogTests(unittest.TestCase):
         records, results, errors = [], [], []
         identifier = 'discord:987654321'
         with tempfile.TemporaryDirectory() as directory, \
-             patch('marionette.diagnostics.write', side_effect=records.append), patch('sys.stdout', io.StringIO()):
+             patch('marionette.logs.diagnostics.write', side_effect=records.append), patch('sys.stdout', io.StringIO()):
             address = Path(directory) / 'chat.sock'
             with connection.LocalConnection(address, chat.submit_discord, diagnostics.log):
                 def send():
@@ -100,7 +101,7 @@ class MessageLogTests(unittest.TestCase):
 
     def test_child_scope_cleanup_on_failure_and_interrupt(self):
         records = []
-        with patch('marionette.diagnostics.write', side_effect=records.append):
+        with patch('marionette.logs.diagnostics.write', side_effect=records.append):
             with diagnostics.message_scope('discord:1234', 'processing'):
                 for error in (RuntimeError('synthetic'), KeyboardInterrupt()):
                     with self.assertRaises(type(error)):

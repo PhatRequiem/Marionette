@@ -6,7 +6,7 @@ Conversations and logs are stored in `data/conversations/marionette.sqlite3`. Co
 
 The **server** view contains recognized connection, HTTP streaming, request queue, and response-delivery events. The **model** view contains recognized model loading, GPU, context, prompt, token, and timing events. Unknown entries, unprefixed continuations, and all warning/error records appear in both views but are stored only once. Classification remains tied to the pinned runtime.
 
-`diagnostics.py` serializes client and runtime output; `ram_logs.py` retains original diagnostic lines in the existing recorder’s RAM and saves the surviving buffer through `storage.py` on shutdown. `log_router.py` classifies lines and formats them when displayed or exported. Terminal output and Discord connection output are separate streams in the same database. Structured messages record incoming text, reasoning, final answers, and command notices independently of the active context window.
+[`logs/diagnostics.py`](../src/marionette/logs/diagnostics.py) serializes client and runtime output. [`persistence/ram_logs.py`](../src/marionette/persistence/ram_logs.py) retains original diagnostic lines in the recorder’s RAM and saves the surviving buffer through [`persistence/storage.py`](../src/marionette/persistence/storage.py) on shutdown. [`logs/router.py`](../src/marionette/logs/router.py) classifies lines and formats them when displayed or exported. Terminal output and Discord connection output are separate streams in the same database. Structured messages record incoming text, reasoning, final answers, and command notices independently of the active context window.
 
 The **Reasoning** window shows the message ID, timestamp, sender and streamed reasoning for each turn. Tool and result lines share the model request number, tool call number and protocol ID. They show the tool name, recognized action and outcome without copying argument or result payloads. Success is turquoise, failure red and other outcomes orange. Main chat shows messages and answers. The server and model views omit streaming fragments but retain the completed reasoning diagnostic. Saved replay uses surviving fragments and summaries, so older sessions without fragments cannot replay the stream.
 
@@ -16,7 +16,7 @@ Server and model views show `[event NUMBER]` and a UTC ISO receipt timestamp wit
 
 Below each header, messages appear on `    | ` rows wrapped at 140 characters. Formatting preserves original content reversibly: controls become `\xHH`, literal backslashes are doubled, blank lines are marked, and a missing final newline is explicit. The database itself stores the exact unformatted bytes, so it need not reconstruct them from presentation. Original JSON values are not rounded or truncated.
 
-The live windows use `log_view.py` and the shared palette in `style.py`:
+The [live views](../src/marionette/logs/view.py) use the [shared palette](../src/marionette/interfaces/style.py) for these colors.
 
 | Meaning | Color |
 |---|---|

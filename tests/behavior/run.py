@@ -20,12 +20,12 @@ import tests.checkout
 from tests.behavior import research_fixture
 from tests.behavior.cases import CASES, SEARCH
 from marionette import paths
-from marionette.contact_notes import ContactNotes
-from marionette.contacts import ContactProfiles
-from marionette.conversation import Conversation
-from marionette.inference import API
-from marionette.skills import SkillLibrary
-from marionette.soul import Soul
+from marionette.chat.conversation import Conversation
+from marionette.memory.contact_notes import ContactNotes
+from marionette.memory.contacts import ContactProfiles
+from marionette.memory.soul import Soul
+from marionette.model.inference import API
+from marionette.skills.library import SkillLibrary
 
 
 @contextmanager
@@ -103,9 +103,9 @@ def exercise(address, group, case, root, timeout):
 
     start = time.monotonic()
     timer = threading.Timer(timeout, chat.cancel)
-    clock = patch('marionette.turn_clock.datetime') if group == 'turns' else nullcontext()
+    clock = patch('marionette.chat.turn_clock.datetime') if group == 'turns' else nullcontext()
     web = research_fixture.simulate(chat) if group == 'browsing' else nullcontext()
-    with patch('marionette.diagnostics.log', observe), clock as sample, web as visits:
+    with patch('marionette.logs.diagnostics.log', observe), clock as sample, web as visits:
         if sample:
             sample.now.return_value = datetime(2026, 12, 31, 14, 33, tzinfo=timezone.utc)
         timer.start()
@@ -201,7 +201,7 @@ def main():
                 top = [x['name'] for x in lib.listing(query=query)['skills'][:3]]
                 print(json.dumps(dict(query=query, top=top, flags=[] if target in top else ['miss'])), flush=True)
     if any(g in CASES for g in groups):
-        with local_server() as address, patch('marionette.diagnostics.write'), patch('marionette.diagnostics.log'):
+        with local_server() as address, patch('marionette.logs.diagnostics.write'), patch('marionette.logs.diagnostics.log'):
             for repeat in range(args.repeat):
                 for group in groups:
                     for number, case in enumerate(CASES.get(group, ()), 1):

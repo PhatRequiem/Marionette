@@ -6,7 +6,8 @@ import signal
 import subprocess
 import threading
 
-from marionette import diagnostics, paths
+from marionette import paths
+from marionette.logs import diagnostics
 
 
 class DiscordControl:
@@ -97,13 +98,13 @@ class DiscordControl:
                 raise RuntimeError('Discord stopped, but its recorder failed; saved logs may be incomplete.')
             return 'Discord stopped. Marionette is still running.'
         # The foreground launcher uses the same bot control endpoint and lock.
-        from marionette.operator_status import request_stop
+        from marionette.interfaces.operator_status import request_stop
         if self.address and request_stop(self.address):
             return 'Discord disconnect requested. Watch Connections and requests for shutdown.'
         return 'Discord is not running, or its control connection is unavailable.'
 
     def observed_state(self):
-        from marionette.operator_status import probe
+        from marionette.interfaces.operator_status import probe
         if self.address and probe(self.address):
             return 'Running'
         if self.bot is not None:

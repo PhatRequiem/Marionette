@@ -14,7 +14,7 @@ import socketserver
 import struct
 import threading
 
-from marionette import log_metadata, retention
+from marionette.persistence import log_metadata, retention
 
 ID_BLOCK = 65536
 
@@ -27,7 +27,7 @@ def address(path):
 
 class RamLogs:
     def __init__(self, disk, session, *, part_bytes=None, budget_bytes=None):
-        from marionette.storage import Store
+        from marionette.persistence.storage import Store
         self.disk, self.session = disk, session
         self.memory = Store(None)
         self.lock = threading.RLock()
@@ -109,7 +109,7 @@ class RamLogs:
 
 class LiveView:
     def __init__(self, buffer, path):
-        from marionette.storage import records, render_event
+        from marionette.persistence.storage import records, render_event
         class Handler(socketserver.StreamRequestHandler):
             def handle(self):
                 # Abstract sockets lack filesystem permissions: enforce the OS peer UID.
@@ -129,8 +129,8 @@ class LiveView:
                                      failures=buffer.memory.db.execute('SELECT count(*) FROM failures').fetchone()[0])
                         payload, last = json.dumps(state).encode(), request['after']
                     elif request['view'] == 'message':
-                        from marionette.log_query import records as query_records
-                        from marionette.diagnostics import message_id
+                        from marionette.logs.query import records as query_records
+                        from marionette.logs.diagnostics import message_id
                         try:
                             identifier = message_id(request.get('message_id'))
                             if request.get('message_id') is None:
@@ -187,8 +187,8 @@ def read_live(path, session, view, after, *, message_id=None):
 
 
 def capture(path, session):
-    from marionette.storage import Store
-    from marionette.log_router import category
+    from marionette.persistence.storage import Store
+    from marionette.logs.router import category
     import sys
     # Existing recorder already ignores Ctrl+C. Orderly termination also flushes.
     def terminate(signum, frame):
@@ -197,7 +197,7 @@ def capture(path, session):
     with closing(Store(path)) as disk, closing(RamLogs(disk, session)) as buffer:
         with closing(LiveView(buffer, path)):
             try:
-                from marionette.reset_boundary import BoundaryReader
+                from marionette.persistence.reset_boundary import BoundaryReader
                 boundary = BoundaryReader()
                 for raw in sys.stdin.buffer:
                     for generation, payload in boundary.feed(raw):

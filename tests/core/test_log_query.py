@@ -7,12 +7,12 @@ import unittest
 from unittest.mock import Mock, patch
 
 import tests.checkout
-from marionette.storage import Store
-from marionette.log_query import handle, validate, records
-from marionette.ram_logs import RamLogs, LiveView
-from marionette.connection import LocalConnection
-from marionette.conversation import Conversation
-from marionette.log_snapshot import database_snapshot
+from marionette.chat.conversation import Conversation
+from marionette.interfaces.connection import LocalConnection
+from marionette.logs.query import handle, validate, records
+from marionette.logs.snapshot import database_snapshot
+from marionette.persistence.ram_logs import RamLogs, LiveView
+from marionette.persistence.storage import Store
 
 
 class QueryTests(unittest.TestCase):
@@ -40,7 +40,7 @@ class QueryTests(unittest.TestCase):
         chat = Conversation(api, 8192)
         def record(raw):
             self.store.event(self.session, 'diagnostic', raw)
-        with patch('marionette.diagnostics.write', side_effect=record):
+        with patch('marionette.logs.diagnostics.write', side_effect=record):
             _, finish = chat.turn('test', source='discord', sender_id='42', message_id=self.identifier)
         self.assertEqual(finish, 'cancelled')
         self.assertEqual(chat.history, [])
@@ -177,7 +177,7 @@ class QueryTests(unittest.TestCase):
 class DiscordStatusTests(unittest.IsolatedAsyncioTestCase):
     async def test_fresh_discord_states_without_model_or_gateway(self):
         import asyncio
-        from marionette.operator_status import start,probe
+        from marionette.interfaces.operator_status import start,probe
         from unittest.mock import Mock
         with tempfile.TemporaryDirectory() as temp:
             path=Path(temp)/'chat.sock';bot=Mock()
@@ -198,7 +198,7 @@ class DiscordStopControlTests(unittest.IsolatedAsyncioTestCase):
     async def test_stop_endpoint_and_status_share_existing_process(self):
         import asyncio
         from unittest.mock import AsyncMock, Mock
-        from marionette.operator_status import start, probe, request_stop
+        from marionette.interfaces.operator_status import start, probe, request_stop
         with tempfile.TemporaryDirectory() as directory:
             path=Path(directory)/'chat.sock'
             bot=Mock()

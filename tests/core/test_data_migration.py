@@ -4,8 +4,8 @@ from pathlib import Path
 import unittest
 
 import tests.checkout
-from marionette.data_migration import migrate_personal_paths
-from marionette.storage import Store
+from marionette.memory.data_migration import migrate_personal_paths
+from marionette.persistence.storage import Store
 
 
 class MigrationTests(unittest.TestCase):

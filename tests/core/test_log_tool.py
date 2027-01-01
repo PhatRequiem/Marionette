@@ -9,10 +9,10 @@ import httpx
 from openai import OpenAI
 
 from tests.checkout import ROOT
-from marionette.conversation import Conversation
-from marionette.inference import API
-from marionette.log_tool import QueryLogs
-from marionette.storage import Store
+from marionette.chat.conversation import Conversation
+from marionette.logs.tool import QueryLogs
+from marionette.model.inference import API
+from marionette.persistence.storage import Store
 from tests.fixtures.model import response
 
 
@@ -49,7 +49,7 @@ class LogToolTests(unittest.TestCase):
         sdk = OpenAI(base_url='http://localhost/v1', api_key='EMPTY',
             http_client=httpx.Client(transport=httpx.MockTransport(transport)))
         chat = Conversation(api, 8192, store=self.store, session_id=self.session)
-        with patch('marionette.inference.OpenAI', return_value=sdk), patch('marionette.diagnostics.write'), patch('marionette.conversation.Preparation'):
+        with patch('marionette.model.inference.OpenAI', return_value=sdk), patch('marionette.logs.diagnostics.write'), patch('marionette.chat.conversation.Preparation'):
             answer, finish = chat.turn('How was my previous message processed?', source='discord',
                                       sender_id='42', message_id='discord:124')
         self.assertEqual((answer, finish), ('Your previous message completed.', 'stop'))
@@ -86,7 +86,7 @@ class LogToolTests(unittest.TestCase):
 
     def test_setup_and_status_use_bound_sources(self):
         tool = QueryLogs(datasheet='synthetic-sheet', socket_path='synthetic-socket')
-        with patch('marionette.log_tool.handle', return_value={'status':'ok'}) as handler:
+        with patch('marionette.logs.tool.handle', return_value={'status':'ok'}) as handler:
             for form in ({'lookup':'setup','target':'startup'}, {'lookup':'status','target':'current'}):
                 self.assertEqual(json.loads(tool.call(json.dumps(form)))['status'], 'ok')
                 handler.assert_called_with(form, datasheet='synthetic-sheet', socket_path='synthetic-socket')

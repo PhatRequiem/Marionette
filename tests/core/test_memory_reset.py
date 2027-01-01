@@ -10,15 +10,15 @@ import unittest
 from unittest.mock import Mock, patch
 
 from tests.checkout import ROOT
-from marionette.contacts import ContactProfiles
-from marionette.contact_notes import ContactNotes
-from marionette.soul import Soul
-from marionette.skills import SkillLibrary
-from marionette.conversation import Conversation
-from marionette.storage import Store
-from marionette.reset_boundary import BoundaryReader, marker
-from marionette.commands import recognize
-from marionette.ram_logs import RamLogs
+from marionette.chat.commands import recognize
+from marionette.chat.conversation import Conversation
+from marionette.memory.contact_notes import ContactNotes
+from marionette.memory.contacts import ContactProfiles
+from marionette.memory.soul import Soul
+from marionette.persistence.ram_logs import RamLogs
+from marionette.persistence.reset_boundary import BoundaryReader, marker
+from marionette.persistence.storage import Store
+from marionette.skills.library import SkillLibrary
 
 
 class MemoryResetTests(unittest.TestCase):
@@ -79,7 +79,7 @@ class MemoryResetTests(unittest.TestCase):
                     while not store.db.execute('SELECT count(*) FROM events').fetchone()[0]:
                         if time.monotonic()>deadline: self.fail('Recorder did not start')
                         time.sleep(.02)
-                    with patch('marionette.diagnostics.log'),patch('marionette.diagnostics.write',side_effect=lambda raw:(diag.stdin.write(raw),diag.stdin.flush())),patch('sys.stdout',Mock(buffer=terminal.stdin)):
+                    with patch('marionette.logs.diagnostics.log'),patch('marionette.logs.diagnostics.write',side_effect=lambda raw:(diag.stdin.write(raw),diag.stdin.flush())),patch('sys.stdout',Mock(buffer=terminal.stdin)):
                         answer,finish=conversation.turn(command,source=source,sender_id='123' if source=='discord' else None)
                     self.assertEqual(finish,'resetmemory')
                     self.assertIn('Memory reset',answer)
@@ -91,7 +91,7 @@ class MemoryResetTests(unittest.TestCase):
                     if source == 'discord':
                         self.assertIsNone(conversation.terminal_profile)
                         self.assertFalse({'update_soul', 'manage_skill'} & {t.name for t in api.tools})
-                        with patch('marionette.diagnostics.log'):
+                        with patch('marionette.logs.diagnostics.log'):
                             self.assertIn('Select a terminal profile', conversation.turn('/shutdown')[0])
                         self.assertFalse(conversation.shutdown_requested)
                     else:
@@ -130,12 +130,12 @@ class MemoryResetTests(unittest.TestCase):
                     old_writer.close();store.close()
 
     def test_nonowner_cannot_reset_or_invoke_model(self):
-        with tempfile.TemporaryDirectory() as directory,patch('marionette.diagnostics.log'):
+        with tempfile.TemporaryDirectory() as directory,patch('marionette.logs.diagnostics.log'):
             profiles=ContactProfiles(Path(directory)/'profiles.json')
             api=Mock(closing=threading.Event())
             convo=Conversation(api,8192,profiles,profiles.profiles[0])
             convo.histories={'saved':[{'role':'user','content':'preserve'}]}
-            with patch('marionette.memory_reset.reset_memory') as reset:
+            with patch('marionette.memory.memory_reset.reset_memory') as reset:
                 for command in ('/resetmemory', '/resetskills', '/resetall'):
                     answer,finish=convo.turn(command,source='discord',sender_id='999')
                     self.assertEqual(answer, 'Access Denied')
@@ -157,7 +157,7 @@ class MemoryResetTests(unittest.TestCase):
 
     def test_stale_queued_dm_is_discarded_without_reading_model(self):
         from concurrent.futures import Future
-        from marionette import terminal
+        from marionette.interfaces import terminal
         api=Mock(closing=threading.Event())
         convo=Conversation(api,8192)
         future=Future();future.memory_epoch='old'
@@ -170,7 +170,7 @@ class MemoryResetTests(unittest.TestCase):
         self.assertIn('discarded',convo.submit_discord('OLD_SECRET',sender_id='123',generation='old')[0])
 
     def test_owner_claim_cannot_override_resolved_account(self):
-        from marionette.permissions import require_reset
+        from marionette.chat.permissions import require_reset
         with tempfile.TemporaryDirectory() as directory:
             profiles=ContactProfiles(Path(directory)/'profiles.json')
             owner=profiles.profiles[0]

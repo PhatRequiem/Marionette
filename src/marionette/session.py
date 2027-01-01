@@ -15,15 +15,17 @@ import time
 if not __package__:
     import _checkout
 
-from marionette import diagnostics, paths, setup_datasheet, terminal
-from marionette.connection import LocalConnection
-from marionette.conversation import Conversation
-from marionette.contacts import ContactProfiles
-from marionette.data_migration import migrate_personal_paths
-from marionette.contact_notes import ContactNotes
-from marionette.soul import Soul
-from marionette.inference import API
-from marionette.storage import Store
+from marionette import paths, setup_datasheet
+from marionette.chat.conversation import Conversation
+from marionette.interfaces import terminal
+from marionette.interfaces.connection import LocalConnection
+from marionette.logs import diagnostics
+from marionette.memory.contact_notes import ContactNotes
+from marionette.memory.contacts import ContactProfiles
+from marionette.memory.data_migration import migrate_personal_paths
+from marionette.memory.soul import Soul
+from marionette.model.inference import API
+from marionette.persistence.storage import Store
 
 
 def observe(line, facts):
@@ -53,14 +55,14 @@ def chat(api, capacity, store=None, session_id=None, *, on_startup=None):
     selected_identity = profiles.resolve('terminal', selected['uuid'])
     conversation.bind_soul(selected_identity)
     api.prepare([])
-    from marionette.skills import SkillLibrary
+    from marionette.skills.library import SkillLibrary
     conversation.skills = SkillLibrary(data)
     conversation.bind_skills(selected_identity)
-    from marionette.discord_access import DiscordAccess
+    from marionette.interfaces.discord_access import DiscordAccess
     conversation.discord_access = DiscordAccess(data)
     conversation.bind_scratchpads(selected['uuid'])
     conversation.bind_log_query()
-    from marionette.browser_tool import mode
+    from marionette.browser.tool import mode
     conversation.browser_mode = mode()
     conversation.bind_browser(selected_identity)
     diagnostics.log(f'Context policy: capacity={capacity}, reply_budget={conversation.reserve}, '
@@ -84,7 +86,7 @@ def chat(api, capacity, store=None, session_id=None, *, on_startup=None):
         connection = LocalConnection(address, conversation.submit_discord, diagnostics.log, status=operator_status, admits=conversation.admits_discord, setup_changed=lambda: getattr(conversation, 'setup_signal', lambda: None)())
     else:
         connection = nullcontext()
-    from marionette.discord_control import DiscordControl
+    from marionette.interfaces.discord_control import DiscordControl
     database = store.db.execute('PRAGMA database_list').fetchone()[2] if store is not None else None
     conversation.discord_control = DiscordControl(data, address, database, session_id)
     try:

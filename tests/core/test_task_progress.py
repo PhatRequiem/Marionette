@@ -4,9 +4,9 @@ import unittest
 from types import SimpleNamespace
 
 import tests.checkout
-from marionette.contacts import message_with_identity
-from marionette.coordination import TurnProgress
-from marionette.task_progress import TaskProgress
+from marionette.memory.contacts import message_with_identity
+from marionette.model.coordination import TurnProgress
+from marionette.model.task_progress import TaskProgress
 
 
 class ResearchProgressTests(unittest.TestCase):

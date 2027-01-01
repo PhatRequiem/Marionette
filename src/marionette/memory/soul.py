@@ -8,7 +8,7 @@ import uuid
 
 from qwen_agent.tools import BaseTool
 from jsonschema import ValidationError
-from marionette.contact_notes import ContactNotes, LIMIT
+from marionette.memory.contact_notes import ContactNotes, LIMIT
 
 
 class Soul:

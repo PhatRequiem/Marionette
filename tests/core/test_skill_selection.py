@@ -4,7 +4,7 @@ import unittest
 from unittest.mock import patch
 
 import tests.checkout
-from marionette.skills import SkillLibrary
+from marionette.skills.library import SkillLibrary
 
 
 class SelectionTests(unittest.TestCase):

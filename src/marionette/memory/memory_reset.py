@@ -8,9 +8,9 @@ import sys
 import time
 import uuid
 
-from marionette import diagnostics
-from marionette.storage import now
-from marionette.reset_boundary import marker
+from marionette.logs import diagnostics
+from marionette.persistence.reset_boundary import marker
+from marionette.persistence.storage import now
 
 
 def preflight(conversation):

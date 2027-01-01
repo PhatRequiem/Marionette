@@ -15,7 +15,7 @@ from urllib.parse import parse_qs, quote_plus, urlsplit
 from qwen_agent.tools import BaseTool
 
 from marionette import paths
-from marionette.browser_network import public_name, valid_url
+from marionette.browser.network import public_name, valid_url
 
 PYTHON = paths.environment_python('browser')
 DRIVER = paths.PACKAGE / 'browser_driver.py'

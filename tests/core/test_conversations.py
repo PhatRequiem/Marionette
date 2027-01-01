@@ -6,8 +6,8 @@ import unittest
 from unittest.mock import patch
 
 import tests.checkout
-from marionette.conversation import Conversation
-from marionette.contacts import ContactProfiles
+from marionette.chat.conversation import Conversation
+from marionette.memory.contacts import ContactProfiles
 
 
 class FakeAPI:
@@ -31,7 +31,7 @@ class ConversationsTests(unittest.TestCase):
         profiles = ContactProfiles(Path(temp.name) / 'profiles.json')
         self.api = FakeAPI()
         self.chat = Conversation(self.api, 512, profiles, profiles.profiles[0])
-        self.log = patch('marionette.diagnostics.log').start()
+        self.log = patch('marionette.logs.diagnostics.log').start()
         self.addCleanup(patch.stopall)
         self.addCleanup(self.chat.finish_preparation)
 

@@ -6,8 +6,8 @@ from unittest.mock import patch
 from threading import Event
 
 import tests.checkout
-from marionette.coordination import Coordinator, tool_action, tool_outcome
-from marionette.log_view import render
+from marionette.logs.view import render
+from marionette.model.coordination import Coordinator, tool_action, tool_outcome
 from tests.fixtures.model import EchoTool
 
 
@@ -35,7 +35,7 @@ class ToolSummaryTests(unittest.TestCase):
         agent.protocol_tool_id = 'call_123'
         agent.request_number = 2
         for error in (ValueError('private details'), RuntimeError('private details')):
-            with patch.object(tool, 'call', side_effect=error), patch('marionette.diagnostics.log') as log:
+            with patch.object(tool, 'call', side_effect=error), patch('marionette.logs.diagnostics.log') as log:
                 result = agent._call_tool(tool.name)
             self.assertIn('An error occurred', result)
             rows = [c.args[0] for c in log.call_args_list if 'summary: ' in c.args[0]]
@@ -44,7 +44,7 @@ class ToolSummaryTests(unittest.TestCase):
             self.assertIn('"protocol_tool_call_id": "call_123"', rows[-1])
             self.assertNotIn('private details', ''.join(rows))
         agent.closing.set()
-        with patch('marionette.diagnostics.log') as log, self.assertRaises(RuntimeError):
+        with patch('marionette.logs.diagnostics.log') as log, self.assertRaises(RuntimeError):
             agent._call_tool(tool.name)
         self.assertTrue(any('"outcome": "Failed"' in c.args[0] for c in log.call_args_list))
 

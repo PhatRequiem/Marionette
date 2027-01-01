@@ -24,60 +24,35 @@ The **last saved stable baseline** is **`baseline-v4` (2026-11-11)**: a delibera
 
 See [context policy and verified behavior](docs/context.md) for allowances, trimming, cache preparation, and limitations. See the [last saved stable baseline and its verification](docs/baseline.md) and [log guide](docs/logs.md). See [SQLite storage, export, and recovery](docs/storage.md). Historical experiments live under `docs/experiments/`.
 
-Terminal profiles and linked accounts use permanent contact UUIDs. The schema-2 registry also stores preferred names, timezones, and creation/update timestamps; see [identities and migration](docs/contacts.md). The current architecture is captured in `baseline-v4`; the previous [V3 guide](docs/archive/baseline-v3-2026-11-09.md) is archived and its tag stays unchanged. Each Discord DM and the terminal have separate histories. Linked accounts share the contact’s notes, not their message history. The main terminal displays messages and answers from both sources.
+Terminal profiles and linked accounts use permanent contact UUIDs. The schema-2 registry also stores preferred names, timezones and creation/update timestamps. See [identities and migration](docs/contacts.md). Each Discord DM and the terminal have separate histories. Linked accounts share the contact’s notes. The main terminal displays both sources. The [V3 guide](docs/archive/baseline-v3-2026-11-09.md) remains archived alongside earlier checkpoints.
 
 ## Reviewing the code
 
-Start with these files, in order:
+Start at [chat.sh](scripts/native-linux/chat.sh). It runs [startup checks](src/marionette/preflight.py), starts the recorder and opens three live views. [session.py](src/marionette/session.py) starts the local server, connects the components and handles shutdown. The [source layout guide](docs/setup.md#source-layout) explains imports and command entry points.
 
-| File | Responsibility |
+| Package under `src/marionette/` | Responsibility |
 |---|---|
-| [chat.sh](scripts/native-linux/chat.sh) | Launch options, private session files, recorder, and three log windows |
-| [paths.py](src/marionette/paths.py) and [preflight.py](src/marionette/preflight.py) | Resolve checkout and library paths, then check chat dependencies and prompts before startup |
-| [session.py](src/marionette/session.py) | Component startup, server lifetime, readiness, and shutdown |
-| [terminal.py](src/marionette/terminal.py) | Profile selector, typed input, colors, and display of terminal/Discord exchanges |
-| [conversation.py](src/marionette/conversation.py) | Separate histories, sequential turns, identity resolution, and permission checks |
-| [turn_clock.py](src/marionette/turn_clock.py) | Per-turn UTC, sender and city times from system timezone data |
-| [context.py](src/marionette/context.py) | Exact history fitting and between-turn rollover preparation |
-| [inference.py](src/marionette/inference.py) | Local HTTP, exact budgets, cache preparation, and Qwen-Agent response adapter |
-| [task_progress.py](src/marionette/task_progress.py) | Turn-local research topics and evidence checks |
-| [coordination.py](src/marionette/coordination.py) | Qwen-Agent tool loop with explicit tool registration |
-| [skills.py](src/marionette/skills.py) and [skill_tools.py](src/marionette/skill_tools.py) | Foundational procedures, private revisions and sender-scoped skill tools |
-| [contact_notes.py](src/marionette/contact_notes.py) | Bounded Markdown contact notes and current-contact add/patch/remove tool |
-| [soul.py](src/marionette/soul.py) | Permanent self UUID, revisioned soul, and self-editing tool |
-| [memory_reset.py](src/marionette/memory_reset.py) and [reset_boundary.py](src/marionette/reset_boundary.py) | Owner-only live memory reset and recorder boundaries |
-| [data_migration.py](src/marionette/data_migration.py) | Preserving legacy contact and soul paths during startup |
-| [scratchpads.py](src/marionette/scratchpads.py) | Per-contact working notes in RAM and model tools to read and edit them |
-| [contacts.py](src/marionette/contacts.py) | Saved profiles, linked accounts, and sender metadata |
-| [commands.py](src/marionette/commands.py) | Command recognition and conversation-scoped actions |
-| [permissions.py](src/marionette/permissions.py) | Restrict clearing to the sender’s own conversation |
-| [connection.py](src/marionette/connection.py) | Private local connection to the conversation manager |
-| [discord.sh](scripts/native-linux/discord.sh) | Attach Discord to the running chat and display its connection log |
-| [discord_bot.py](src/marionette/discord_bot.py) | Optional human one-to-one DM transport, sequential delivery, and local transcript |
-| [style.py](src/marionette/style.py) and [log_view.py](src/marionette/log_view.py) | Shared colors and human-readable log views |
-| [storage.py](src/marionette/storage.py) and [storage.sh](scripts/native-linux/storage.sh) | SQLite messages/events, live views, portable export, and verified backups |
-| [diagnostics.py](src/marionette/diagnostics.py) | Shared synchronized writer for client and runtime diagnostics |
-| [ram_logs.py](src/marionette/ram_logs.py) | Existing-recorder RAM buffer, live views, and shutdown saving |
-| [retention.py](src/marionette/retention.py) | [Rolling diagnostic batches and protected error windows](docs/log-retention.md) |
-| [log_router.py](src/marionette/log_router.py) | Diagnostic classification and reversible human-readable formatting |
-| [discord_control.py](src/marionette/discord_control.py) and [discord_access.py](src/marionette/discord_access.py) | Background Discord and DM rules |
-| [log-query.sh](scripts/native-linux/log-query.sh) and [log_tool.py](src/marionette/log_tool.py) | Operator and model access to structured diagnostics |
-| [log_snapshot.py](src/marionette/log_snapshot.py) | Standalone [on-demand message diagnostics](docs/log-snapshots.md); not connected to the model |
-| [view-log.sh](scripts/native-linux/view-log.sh) | Follow a saved log until the chat ends |
-| [setup.py](scripts/native-linux/setup.py) and [downloads.json](scripts/native-linux/downloads.json) | Install and verify the pinned runtime and model |
-| [setup-agent.sh](scripts/native-linux/setup-agent.sh) | Install pinned Qwen-Agent dependencies for main chat |
-| [setup-discord.sh](scripts/native-linux/setup-discord.sh) | Install pinned Discord dependencies and create the local credential template if missing |
-| [verify.sh](scripts/native-linux/verify.sh) | Run the [offline verification suite](docs/setup.md#verification) |
-| [tests/core](tests/core) | Core regression checks using synthetic data; no personal conversations or model downloads |
-| [tests/discord](tests/discord) | Optional Discord transport checks using mocked delivery |
+| [interfaces](src/marionette/interfaces/) | The [terminal](src/marionette/interfaces/terminal.py) renders replies. The [Discord bot](src/marionette/interfaces/discord_bot.py) sends DMs through the [local connection](src/marionette/interfaces/connection.py) for sequential processing. |
+| [chat](src/marionette/chat/) | [Conversations](src/marionette/chat/conversation.py) share command handling and permission checks across interfaces. [Context](src/marionette/chat/context.py) fits each history to the token budget. |
+| [model](src/marionette/model/) | [Inference](src/marionette/model/inference.py) handles local requests and cache preparation. [Coordination](src/marionette/model/coordination.py) runs the Qwen-Agent tool loop and tracks research progress. |
+| [memory](src/marionette/memory/) | [Contacts](src/marionette/memory/contacts.py), notes, scratchpads, the soul, migrations and [owner resets](src/marionette/memory/memory_reset.py). |
+| [skills](src/marionette/skills/) | The [library](src/marionette/skills/library.py) ranks procedures and manages revisions. [Skill tools](src/marionette/skills/tools.py) scope access to the sender. |
+| [browser](src/marionette/browser/) | The owner-only [browser tool](src/marionette/browser/tool.py) runs a separate [Chromium driver](src/marionette/browser/driver.py) with [network restrictions](src/marionette/browser/network.py). |
+| [persistence](src/marionette/persistence/) | [SQLite storage](src/marionette/persistence/storage.py) saves conversations. The [RAM recorder](src/marionette/persistence/ram_logs.py) keeps diagnostics until orderly shutdown under the [retention policy](docs/log-retention.md). |
+| [logs](src/marionette/logs/) | [Diagnostic output](src/marionette/logs/diagnostics.py), routing, [live views](src/marionette/logs/view.py), [queries](src/marionette/logs/query.py) and [operator-only snapshots](docs/log-snapshots.md). |
 
-`session.py` connects the components. `terminal.py` renders streamed text through a per-reply callback; inference and conversation code do not import terminal UI code. Future interfaces can supply their own callback while reusing identity, permissions, and conversation handling. The current Discord connection still queues work for the main terminal thread, preserving sequential generation across separate conversations. For diagnostic flow and test commands, see [operation and verification](docs/setup.md).
+| Native Linux scripts | Purpose |
+|---|---|
+| [setup.py](scripts/native-linux/setup.py), [downloads.json](scripts/native-linux/downloads.json), [setup-agent.sh](scripts/native-linux/setup-agent.sh) | Verify the pinned runtime and model and install the chat environment. |
+| [setup-browser.sh](scripts/native-linux/setup-browser.sh), [setup-discord.sh](scripts/native-linux/setup-discord.sh), [discord.sh](scripts/native-linux/discord.sh) | Install optional environments and attach Discord to chat. |
+| [storage.sh](scripts/native-linux/storage.sh), [view-log.sh](scripts/native-linux/view-log.sh), [log-query.sh](scripts/native-linux/log-query.sh), [log-snapshot.sh](scripts/native-linux/log-snapshot.sh) | Manage saved data, follow live views and inspect diagnostics. |
+| [verify.sh](scripts/native-linux/verify.sh) | Run the [offline verification suite](docs/setup.md#verification). |
 
 ## Folder map
 
 - `STARTUP.md`: step-by-step launch and stop guide, with optional features clearly marked.
 - `prompts/` contains guidance for [identity and contact notes](prompts/identity.md), skills and diagnostic tools.
-- `src/marionette/`: application code—terminal chat, optional Discord DMs, rollover, and diagnostic log processing.
+- [src/marionette/](src/marionette/) holds startup code, command entry points and the [application packages](#reviewing-the-code).
 - `scripts/native-linux/`: installation, terminal/Discord launchers, log-window launcher, and pinned dependency manifests.
 - `docs/`: setup requirements, operation, and decisions.
 - `docs/ideas/`: [discussion-only ideas](docs/ideas/README.md), separate from approved work and current behavior.
@@ -95,13 +70,13 @@ Start with these files, in order:
 - `data/discord/`: private bot credentials and connection/setup locks; ignored by Git.
 - `runtime/agent/`: project-specific, hash-locked Qwen-Agent environment; ignored by Git.
 - `runtime/discord/`: isolated optional Discord Python environment; ignored by Git.
-- `tests/discord/`: optional Discord transport tests—human one-to-one DM filtering, delivery, attachment to main chat, and reasoning isolation.
+- [tests/discord/](tests/discord/) checks DM filtering, delivery, attachment to main chat and reasoning isolation with mocked delivery.
 - `~/AI Infrastructure/AI Local Models/`: shared local model library outside the checkout; [setup and launch](docs/setup.md#shared-model-storage) use `Qwen/Qwen3.5/9B/Uncensored/HauhauCS-Aggressive/<revision>/`.
 - `data/downloads/`: verified runtime archive; ignored by Git.
 - `visual design/`: local visual references, independent of terminal chat; currently untracked.
 - `tests/behavior/` contains [synthetic skill evaluations](docs/skills.md#behavioral-evaluation), including opt-in local model runs.
 - `tests/fixtures/` provides disposable checkouts, a local fake server, and scripted tool and browser responses.
-- `tests/core/`: core application tests—setup, chat, shared connection, rollover, logging, and lifecycle.
+- [tests/core/](tests/core/) checks setup, chat, shared connections, rollover, logging and lifecycle with synthetic data.
 
 See [native Linux setup and operation](docs/setup.md) and [licenses](docs/licenses.md).
 

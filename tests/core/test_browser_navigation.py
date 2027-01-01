@@ -4,13 +4,13 @@ import unittest
 from unittest.mock import patch
 
 import tests.checkout
-from marionette.browser_tool import Browser, PAGE_SIZE
+from marionette.browser.tool import Browser, PAGE_SIZE
 
 
 class BrowserNavigationTests(unittest.TestCase):
     def setUp(self):
         self.browser = Browser('', 'headless', lambda: False)
-        mock = patch('marionette.browser_tool.navigate')
+        mock = patch('marionette.browser.tool.navigate')
         self.visit = mock.start()
         self.addCleanup(mock.stop)
         self.visit.return_value = dict(url='https://example.org/search', title='Filmography',

@@ -79,7 +79,7 @@ exit 2
         )
 
     def saved(self, view, session=None):
-        from marionette.storage import open_read, view_log
+        from marionette.persistence.storage import open_read, view_log
 
         database = self.logs / 'marionette.sqlite3'
         if session is None:

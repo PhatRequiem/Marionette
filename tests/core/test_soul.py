@@ -8,11 +8,11 @@ import unittest
 from unittest.mock import patch
 
 import tests.checkout
-from marionette.soul import Soul, UpdateSoul
-from marionette.inference import API
-from marionette.conversation import Conversation
-from marionette.contact_notes import ContactNotes, LIMIT
-from marionette.contacts import ContactProfiles
+from marionette.chat.conversation import Conversation
+from marionette.memory.contact_notes import ContactNotes, LIMIT
+from marionette.memory.contacts import ContactProfiles
+from marionette.memory.soul import Soul, UpdateSoul
+from marionette.model.inference import API
 
 
 class SoulTests(unittest.TestCase):
@@ -52,7 +52,7 @@ class SoulTests(unittest.TestCase):
         self.assertFalse(call(content='stale')['success'])
         self.assertEqual(tool.current['content'], 'external change')
         before = self.path.read_bytes()
-        with patch('marionette.soul.os.replace', side_effect=OSError('disk failure')):
+        with patch('marionette.memory.soul.os.replace', side_effect=OSError('disk failure')):
             self.assertFalse(call(content='new')['success'])
         self.assertEqual(self.path.read_bytes(), before)
         self.assertFalse(list(self.path.parent.glob('.self-*')))
@@ -85,8 +85,8 @@ class SoulTests(unittest.TestCase):
             return len(full)*10
         api.count = count
         convo = Conversation(api, 256, profiles, owner, chars, soul=self.store)
-        with (patch('marionette.inference.OpenAI', side_effect=make_sdk), patch('marionette.diagnostics.log'),
-              patch('marionette.inference.date') as clock):
+        with (patch('marionette.model.inference.OpenAI', side_effect=make_sdk), patch('marionette.logs.diagnostics.log'),
+              patch('marionette.model.inference.date') as clock):
             clock.today.return_value = date(2026, 12, 30)
             convo.turn('Your name is Test. You are my synthetic assistant.')
             convo.finish_preparation()
@@ -144,7 +144,7 @@ class SoulTests(unittest.TestCase):
         self.assertTrue(result['success'])
         migrated.bind(api)
         self.assertIsNone(api.system_prompt)
-        with patch('marionette.inference.date') as clock:
+        with patch('marionette.model.inference.date') as clock:
             clock.today.return_value = date(2026, 12, 30)
             self.assertEqual(api.body([{'role': 'user', 'content': 'hi'}])['messages'],
                              [{'role': 'system', 'content': 'Today is Wednesday, 12/30/2026.'},

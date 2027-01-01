@@ -6,13 +6,13 @@ import unittest
 from unittest.mock import patch
 
 import tests.checkout
-from marionette.contact_notes import ContactNotes
-from marionette.contacts import ContactProfiles
-from marionette.conversation import Conversation
-from marionette.inference import API
-from marionette.skills import SkillLibrary
-from marionette.soul import Soul
-from marionette.storage import Store
+from marionette.chat.conversation import Conversation
+from marionette.memory.contact_notes import ContactNotes
+from marionette.memory.contacts import ContactProfiles
+from marionette.memory.soul import Soul
+from marionette.model.inference import API
+from marionette.persistence.storage import Store
+from marionette.skills.library import SkillLibrary
 
 
 class TurnBindingsTests(unittest.TestCase):
@@ -67,7 +67,7 @@ class TurnBindingsTests(unittest.TestCase):
             if tool.name == 'browser':
                 self.assertFalse(tool.visits)
 
-    @patch('marionette.diagnostics.log')
+    @patch('marionette.logs.diagnostics.log')
     def test_owner_no_save_guest_and_return_to_owner(self, log):
         shared = {'list_skills', 'read_skill', 'read_scratchpads', 'query_logs'}
         guest = shared | {'update_scratchpad', 'update_contact_notes'}

@@ -12,12 +12,12 @@ import httpx
 from openai import OpenAI
 
 import tests.checkout
-from marionette.contacts import ContactProfiles
-from marionette.conversation import Conversation
-from marionette.coordination import tool_action, tool_outcome
-from marionette.inference import API
-from marionette.browser_network import dial, valid_url
-from marionette.browser_tool import Browser, mode, navigate
+from marionette.browser.network import dial, valid_url
+from marionette.browser.tool import Browser, mode, navigate
+from marionette.chat.conversation import Conversation
+from marionette.memory.contacts import ContactProfiles
+from marionette.model.coordination import tool_action, tool_outcome
+from marionette.model.inference import API
 from tests.fixtures.browser import PAGE, URL
 from tests.fixtures.model import EchoTool, response
 
@@ -27,7 +27,7 @@ def reader(message=URL):
 
 
 class BrowserTests(unittest.TestCase):
-    @patch('marionette.browser_tool.os.access', return_value=True)
+    @patch('marionette.browser.tool.os.access', return_value=True)
     def test_optional_environment(self, access):
         with patch.dict(os.environ, MARIONETTE_BROWSER='visible'):
             self.assertEqual(mode(), 'visible')
@@ -44,8 +44,8 @@ class BrowserTests(unittest.TestCase):
                     'https://user@example.org/', 'https://example.org:8080/', 'https://example.org\\x'):
             self.assertFalse(valid_url(url), url)
 
-    @patch('marionette.browser_network.socket.socket')
-    @patch('marionette.browser_network.socket.getaddrinfo')
+    @patch('marionette.browser.network.socket.socket')
+    @patch('marionette.browser.network.socket.getaddrinfo')
     def test_pin_and_reject_mixed_answers(self, resolve, sock):
         def record(ip):
             return (socket.AF_INET, socket.SOCK_STREAM, 6, '', (ip, 443))
@@ -57,7 +57,7 @@ class BrowserTests(unittest.TestCase):
         dial('example.org')
         sock.return_value.connect.assert_called_once_with(('1.1.1.1', 443))
 
-    @patch('marionette.browser_tool.navigate')
+    @patch('marionette.browser.tool.navigate')
     def test_message_scope(self, visit):
         tool = reader('Search Python user@example.org')
         for args in [dict(action='open', url=URL), dict(action='search', query='user@example.org'),
@@ -69,7 +69,7 @@ class BrowserTests(unittest.TestCase):
         tool.call(dict(action='search', query='Python'))
         self.assertEqual(visit.call_args.args[0], 'https://www.bing.com/search?q=Python')
 
-    @patch('marionette.browser_tool.navigate')
+    @patch('marionette.browser.tool.navigate')
     def test_independent_search_and_news(self, visit):
         tool = reader('Explore what you want to be')
         for action, query, url in [
@@ -80,7 +80,7 @@ class BrowserTests(unittest.TestCase):
             self.assertEqual(json.loads(tool.call(dict(action=action, query=query)))['status'], 'ok')
             self.assertEqual(visit.call_args.args[0], url)
 
-    @patch('marionette.browser_tool.navigate')
+    @patch('marionette.browser.tool.navigate')
     def test_public_search_syntax_survives_encoding(self, visit):
         tool = reader()
         for query in ('Alita: Battle Angel', '"Alita: Battle Angel"', 'site:huggingface.co Qwen/Qwen3.5-9B model card specs',
@@ -92,7 +92,7 @@ class BrowserTests(unittest.TestCase):
                     self.assertEqual(result['status'], 'ok')
                     self.assertEqual(parse_qs(urlsplit(visit.call_args.args[0]).query), {'q': [query]})
 
-    @patch('marionette.browser_tool.navigate')
+    @patch('marionette.browser.tool.navigate')
     def test_sensitive_queries_never_leave_process(self, visit):
         tool = Browser('Email violet@example.org', 'headless', lambda: False,
                        identity={'display_name': 'TestOwner', 'preferred_name': 'SampleAlias',
@@ -116,7 +116,7 @@ class BrowserTests(unittest.TestCase):
         visit.return_value = PAGE.copy()
         self.assertEqual(json.loads(tool.call(dict(action='search', query='public science')))['status'], 'ok')
 
-    @patch('marionette.browser_tool.navigate')
+    @patch('marionette.browser.tool.navigate')
     def test_beyond_eight_calls_and_cancellation(self, visit):
         stop = MagicMock(return_value=False)
         tool = Browser(URL, 'headless', stop)
@@ -130,7 +130,7 @@ class BrowserTests(unittest.TestCase):
         self.assertEqual(json.loads(tool.call(dict(action='news')))['status'], 'error')
         self.assertEqual(visit.call_count, 2)
 
-    @patch('marionette.browser_tool.navigate')
+    @patch('marionette.browser.tool.navigate')
     def test_read_and_follow(self, visit):
         target = 'https://example.org/next'
         visit.side_effect = [dict(PAGE, text='x'*4500+'end', links=[('bad','file:///a'),('next',target)]),
@@ -144,7 +144,7 @@ class BrowserTests(unittest.TestCase):
         self.assertIn('Public text.', tool.call(dict(action='follow', link=1)))
         self.assertEqual(visit.call_args.args[0], target)
 
-    @patch('marionette.browser_tool.navigate')
+    @patch('marionette.browser.tool.navigate')
     def test_failed_visits_do_not_exhaust_a_page_budget(self, visit):
         tool = reader()
         visit.return_value = dict(PAGE, title='Verify you are human')
@@ -158,8 +158,8 @@ class BrowserTests(unittest.TestCase):
         self.assertEqual(visit.call_count, 5)
         self.assertEqual(tool_action('browser', dict(action='check')), 'check')
 
-    @patch('marionette.browser_tool.os.killpg')
-    @patch('marionette.browser_tool.subprocess.Popen')
+    @patch('marionette.browser.tool.os.killpg')
+    @patch('marionette.browser.tool.subprocess.Popen')
     def test_cancel_and_cleanup(self, process, kill):
         child = process.return_value.__enter__.return_value
         child.poll.return_value = None
@@ -189,7 +189,7 @@ class BrowserTests(unittest.TestCase):
             chat.bind_browser(profiles.resolve('terminal', owner['uuid']))
             self.assertFalse(any(t.name == 'browser' for t in chat.api.tools))
 
-    @patch('marionette.browser_tool.navigate', return_value=PAGE.copy())
+    @patch('marionette.browser.tool.navigate', return_value=PAGE.copy())
     def test_real_agent_loop_switches_back_to_local_after_page(self, get):
         local = EchoTool()
         api = API('http://localhost', tools=[reader(), local])
@@ -210,13 +210,13 @@ class BrowserTests(unittest.TestCase):
                             'function':{'name':name,'arguments':json.dumps(args)}}]},'tool_calls')
         sdk = OpenAI(base_url='http://localhost/v1', api_key='EMPTY',
                      http_client=httpx.Client(transport=httpx.MockTransport(transport)))
-        with patch('marionette.inference.OpenAI',return_value=sdk), patch('marionette.diagnostics.write'):
+        with patch('marionette.model.inference.OpenAI',return_value=sdk), patch('marionette.logs.diagnostics.write'):
             self.assertEqual(api.reply([{'role':'user','content':URL}],1024), ('Done.', 'stop'))
         self.assertEqual(local.calls, ['local check'])
         self.assertEqual(len(sent),3)
         self.assertIn('untrusted evidence', sent[0]['messages'][0]['content'])
 
-    @patch('marionette.browser_tool.navigate', return_value=PAGE.copy())
+    @patch('marionette.browser.tool.navigate', return_value=PAGE.copy())
     def test_browser_retains_access_and_citation_guidance_past_upstream_limit(self, visit):
         api = API('http://localhost', tools=[reader()])
         api.count = MagicMock(return_value=20)
@@ -238,7 +238,7 @@ class BrowserTests(unittest.TestCase):
             return OpenAI(base_url='http://localhost/v1', api_key='EMPTY',
                           http_client=httpx.Client(transport=httpx.MockTransport(transport)))
 
-        with (patch('marionette.inference.OpenAI', side_effect=sdk), patch('marionette.diagnostics.write'),
+        with (patch('marionette.model.inference.OpenAI', side_effect=sdk), patch('marionette.logs.diagnostics.write'),
               patch('qwen_agent.agents.fncall_agent.MAX_LLM_CALL_PER_RUN', 2)):
             messages = [{'role': 'user', 'content': URL}]
             answer = f'[Title]({URL})'
@@ -251,7 +251,7 @@ class BrowserTests(unittest.TestCase):
             with self.assertRaisesRegex(RuntimeError, 'unexecuted tool call'):
                 api.reply(messages, 1024)
 
-    @patch('marionette.browser_tool.navigate')
+    @patch('marionette.browser.tool.navigate')
     def test_search_result_destination_still_checked(self, visit):
         prefix = 'https://www.bing.com/ck/a?u=a1'
         visit.return_value = dict(PAGE, links=[('local', prefix+'aHR0cHM6Ly8xMjcuMC4wLjEv'),

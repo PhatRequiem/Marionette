@@ -7,10 +7,10 @@ import unittest
 from unittest.mock import patch
 
 import tests.checkout
-from marionette.contact_notes import ContactNotes, UpdateContactNotes
-from marionette.coordination import Coordinator, tool_outcome, write_feedback
-from marionette.scratchpads import Scratchpads, UpdateScratchpad
-from marionette.soul import Soul, UpdateSoul
+from marionette.memory.contact_notes import ContactNotes, UpdateContactNotes
+from marionette.memory.scratchpads import Scratchpads, UpdateScratchpad
+from marionette.memory.soul import Soul, UpdateSoul
+from marionette.model.coordination import Coordinator, tool_outcome, write_feedback
 
 
 class WriteFeedbackTests(unittest.TestCase):
@@ -22,7 +22,7 @@ class WriteFeedbackTests(unittest.TestCase):
     def call(self, tool, **args):
         model = {'model': 'synthetic', 'model_server': 'http://localhost:1234/v1'}
         agent = Coordinator(model, [tool], Event())
-        with patch('marionette.diagnostics.log'):
+        with patch('marionette.logs.diagnostics.log'):
             return json.loads(agent._call_tool(tool.name, json.dumps(args)))
 
     def test_write_feedback_identifies_affected_store(self):

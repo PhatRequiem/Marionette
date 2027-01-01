@@ -6,7 +6,7 @@ from unittest.mock import patch
 import uuid
 
 import tests.checkout
-from marionette.contact_notes import ContactNotes, UpdateContactNotes, NoSaveRequested, check_note_source
+from marionette.memory.contact_notes import ContactNotes, UpdateContactNotes, NoSaveRequested, check_note_source
 
 
 class NoteDurabilityTests(unittest.TestCase):
@@ -19,7 +19,7 @@ class NoteDurabilityTests(unittest.TestCase):
 
     def call(self, message, **args):
         tool = UpdateContactNotes(self.store, self.identity, self.store.current(self.identity), message=message)
-        with patch('marionette.diagnostics.log'):
+        with patch('marionette.logs.diagnostics.log'):
             return json.loads(tool.call(json.dumps(args)))
 
     def test_context_is_advisory_not_a_veto(self):

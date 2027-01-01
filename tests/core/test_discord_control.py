@@ -8,8 +8,8 @@ import unittest
 from unittest.mock import patch
 
 import tests.checkout
-from marionette.discord_control import DiscordControl
-from marionette.storage import Store
+from marionette.interfaces.discord_control import DiscordControl
+from marionette.persistence.storage import Store
 
 from tests.fixtures.launcher import LauncherFixture, copy_files
 
@@ -74,7 +74,7 @@ while True:time.sleep(.01)
             def cleanup():
                 if control.watcher and control.watcher.is_alive(): control.stop()
             self.addCleanup(cleanup)
-            with patch('marionette.diagnostics.log'):
+            with patch('marionette.logs.diagnostics.log'):
                 for cycle in range(2):
                     self.assertIn('starting',control.start())
                     deadline=time.monotonic()+5

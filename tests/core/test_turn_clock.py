@@ -4,7 +4,7 @@ import unittest
 from unittest.mock import patch
 
 import tests.checkout
-from marionette.turn_clock import clock_context
+from marionette.chat.turn_clock import clock_context
 
 
 class TurnClockTests(unittest.TestCase):
@@ -27,7 +27,7 @@ class TurnClockTests(unittest.TestCase):
         self.assertNotIn('Europe/Paris', clock)
 
     def test_clock_sampled_once_per_call_across_dst(self):
-        with patch('marionette.turn_clock.datetime') as source:
+        with patch('marionette.chat.turn_clock.datetime') as source:
             source.now.side_effect = [datetime(2026, 3, 8, hour, tzinfo=timezone.utc) for hour in (6, 7)]
             before = clock_context('What time is it?', 'America/New_York')
             after = clock_context('What time is it?', 'America/New_York')

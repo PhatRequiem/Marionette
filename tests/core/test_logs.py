@@ -3,14 +3,25 @@ import io
 from pathlib import Path
 import re
 import subprocess
+import sys
 import tempfile
 import unittest
 
 from tests.checkout import ROOT
-from marionette import log_router as router
+from marionette.logs import router
 
 
 class LogTests(unittest.TestCase):
+    def test_router_entry_point_accepts_a_stream_from_another_directory(self):
+        with tempfile.TemporaryDirectory() as directory:
+            server = Path(directory) / 'server'
+            model = Path(directory) / 'model'
+            subprocess.run([sys.executable, '-E', '-S', '-B', ROOT / 'src/marionette/log_router.py',
+                            server, model], input=b'synthetic shared event\n', check=True,
+                           cwd=directory, timeout=5)
+            self.assertIn(b'synthetic shared event', server.read_bytes())
+            self.assertEqual(server.read_bytes(), model.read_bytes())
+
     def test_no_lines_lost_and_shared_events_identical(self):
         lines = [b'0.01.253.519 I srv server_on_li: listening on http://127.0.0.1:1234\n',
                  b'0.01.253.520 D srv decode: processing tokens\n',
@@ -51,7 +62,7 @@ class LogTests(unittest.TestCase):
             self.assertEqual(text, lines[number-1])
 
     def test_two_database_viewers_stop_when_session_ends(self):
-        from marionette.storage import Store
+        from marionette.persistence.storage import Store
         with tempfile.TemporaryDirectory() as directory:
             path = Path(directory) / 'logs.sqlite3'
             store = Store(path)

@@ -274,7 +274,7 @@ class SkillLibrary:
 
     def turn_guidance(self, message, *, previous_message=''):
         """Combine trusted advice. Only the caller's same-conversation text supplies continuity."""
-        from marionette.turn_clock import WORLD_QUERY
+        from marionette.chat.turn_clock import WORLD_QUERY
         text = ' '.join(message.casefold().split())
         scores = relevance(self._intents, text)
         sections = {'chromium-browser': 'Verification'}

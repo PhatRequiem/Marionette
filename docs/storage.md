@@ -1,6 +1,6 @@
 # Conversation and diagnostic storage
 
-Marionette stores conversations and shutdown-saved diagnostics in **`data/conversations/marionette.sqlite3`**. Python's standard-library `sqlite3` module provides local storage without a database service, account, or new pip dependency. `storage.py` is the small storage interface; `storage.sh` is the operator command. Character entries remain Markdown under `data/contact_notes/` with the 1,375-character limit. Identities remain JSON under `data/contacts/`.
+Marionette stores conversations and shutdown-saved diagnostics in **`data/conversations/marionette.sqlite3`**. Python's standard-library `sqlite3` module provides local storage without a database service, account, or new pip dependency. The application uses [`persistence/storage.py`](../src/marionette/persistence/storage.py). Operators use [`storage.sh`](../scripts/native-linux/storage.sh). Character entries remain Markdown under `data/contact_notes/` with the 1,375-character limit. Identities remain JSON under `data/contacts/`.
 
 ## What is stored
 

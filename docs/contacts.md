@@ -1,6 +1,6 @@
 # Profiles and sender identity
 
-`terminal.py` owns the menu and keyboard prompts; `contacts.py` stores and resolves profiles without reading terminal input. At main-chat startup, choose a saved terminal profile or **Add new terminal profile**. The initial profile is **Phat**. New names must be unique (ignoring case), printable, and 1–80 characters. A profile receives one random UUID when created; selecting it again never generates a new ID. Restart main chat to select a different terminal profile.
+[`interfaces/terminal.py`](../src/marionette/interfaces/terminal.py) owns the menu and keyboard prompts. `memory/contacts.py` stores and resolves profiles without reading terminal input. At main-chat startup, choose a saved terminal profile or **Add new terminal profile**. The initial profile is **Phat**. New names must be unique (ignoring case), printable, and 1–80 characters. A profile receives one random UUID when created; selecting it again never generates a new ID. Restart main chat to select a different terminal profile.
 
 ## Saved mapping
 
@@ -39,7 +39,7 @@ Selecting another terminal profile never transfers your Discord account to it. D
 
 ## What she receives
 
-`src/marionette/contacts.py` resolves the sender and prefixes ordinary task messages with a labeled JSON metadata block containing `source`, `sender_id`, `display_name`, `contact_uuid`, `preferred_name`, and `timezone`, followed by the original message. The conversation layer adds `conversation_id` and the current contact notes. Terminal sender IDs use the selected profile's UUID; Discord sender IDs use the Discord account number. Thus Phat has the same contact UUID across both sources. On a first Discord message, the main chat creates and saves a distinct UUID linked to that numeric account, named `Discord <account-id>` (with a numeric suffix if the name is taken). It does not assume that matching names mean the same contact. These profiles also appear in the terminal selector. The configured owner account retains its existing mapping.
+[`memory/contacts.py`](../src/marionette/memory/contacts.py) resolves the sender and prefixes ordinary task messages with a labeled JSON metadata block containing `source`, `sender_id`, `display_name`, `contact_uuid`, `preferred_name`, and `timezone`, followed by the original message. The conversation layer adds `conversation_id` and the current contact notes. Terminal sender IDs use the selected profile's UUID; Discord sender IDs use the Discord account number. Thus Phat has the same contact UUID across both sources. On a first Discord message, the main chat creates and saves a distinct UUID linked to that numeric account, named `Discord <account-id>` (with a numeric suffix if the name is taken). It does not assume that matching names mean the same contact. These profiles also appear in the terminal selector. The configured owner account retains its existing mapping.
 
 The main diagnostic logs record **Sender identity** with these fields; the normal transcript records profile selection, messages and replies. Metadata is counted before generation and retained with each user message. `/clear` resets only the originating conversation history without deleting profiles. The application interprets `/clear` before adding metadata; it is not sent as ordinary message content.
 

@@ -1,6 +1,6 @@
 """Recognize supported chat commands and execute conversation-scoped actions."""
-from marionette import diagnostics
-from marionette.permissions import require_command
+from marionette.chat.permissions import require_command
+from marionette.logs import diagnostics
 
 HELP_TEXT = """Available commands:
 /help — Show all commands and their descriptions.
@@ -24,7 +24,7 @@ HELP_TEXT = """Available commands:
 
 def render_help(source='terminal', *, colored=False):
     """Keep ANSI presentation in terminal output, never Discord replies."""
-    from marionette.style import paint
+    from marionette.interfaces.style import paint
     colored = colored and source == 'terminal'
     lines = [paint('Available commands:', 'success', colored)]
     for line in HELP_TEXT.splitlines()[1:]:
@@ -80,7 +80,7 @@ def execute_clear(conversation, identity):
 
 def execute_operator(conversation, command, identity):
     """Operator observations/actions use existing local components, never generation."""
-    from marionette.permissions import require_reset
+    from marionette.chat.permissions import require_reset
     import json
     import time
     import http.client
@@ -103,7 +103,7 @@ def execute_operator(conversation, command, identity):
     control = c.discord_control
     if control is None:
         return 'Operator connections are unavailable in this session.'
-    from marionette.operator_status import probe
+    from marionette.interfaces.operator_status import probe
     discord = probe(control.address) if control.address else None
     lines = ['Terminal: attached',
              'Discord: ' + (discord['discord'] if discord else 'unavailable')]

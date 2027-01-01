@@ -120,7 +120,7 @@ class DatasheetTests(unittest.TestCase):
 
     def test_application_tools_and_interfaces_are_truthful_and_private(self):
         from types import SimpleNamespace
-        from marionette.storage import Store
+        from marionette.persistence.storage import Store
         store=Store(None);self.addCleanup(store.close)
         api=SimpleNamespace(tools=(SimpleNamespace(name='update_soul'),))
         conversation=SimpleNamespace(contact_notes=object(),soul=object())
@@ -156,7 +156,7 @@ class RefreshTests(unittest.TestCase):
         self.c.discord_control.observed_state.return_value='Not observed running'
         self.controller=sheet.SetupRefresh(self.path,{}, {},self.c,True,['runtime','--temp','1'])
         self.addCleanup(patch.stopall)
-        patch('marionette.diagnostics.log').start()
+        patch('marionette.logs.diagnostics.log').start()
 
     def test_events_and_manual_refresh_skip_unchanged_state_and_remove_old_tools(self):
         from types import SimpleNamespace

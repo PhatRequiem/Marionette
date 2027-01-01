@@ -13,8 +13,8 @@ from qwen_agent.llm.oai import TextChatAtOAI
 from qwen_agent.llm.schema import Message
 from qwen_agent.tools.base import ToolServiceError
 
-from marionette import diagnostics
-from marionette.coordination import Coordinator, WRITE_TOOLS
+from marionette.logs import diagnostics
+from marionette.model.coordination import Coordinator, WRITE_TOOLS
 from marionette.paths import PROMPTS, Prompt
 
 

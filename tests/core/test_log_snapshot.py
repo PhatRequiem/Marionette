@@ -8,8 +8,8 @@ import unittest
 from unittest.mock import patch
 
 from tests.checkout import ROOT
-from marionette import log_snapshot as snapshot
-from marionette.log_router import format_event, route
+from marionette.logs import snapshot
+from marionette.logs.router import format_event, route
 
 ID = 'discord:1234'
 CONVERSATION = 'discord:5678'
@@ -108,8 +108,8 @@ class SnapshotTests(unittest.TestCase):
 
     def test_actual_failure_logging_and_raw_runtime_not_attributed(self):
         import threading
-        from marionette import diagnostics
-        from marionette.conversation import Conversation
+        from marionette.logs import diagnostics
+        from marionette.chat.conversation import Conversation
         class API:
             closing = threading.Event()
             def count(self, messages): return 100
@@ -118,7 +118,7 @@ class SnapshotTests(unittest.TestCase):
                 raise RuntimeError('synthetic generation error')
         chat = Conversation(API(), 512)
         records = []
-        with patch('marionette.diagnostics.write', side_effect=records.append):
+        with patch('marionette.logs.diagnostics.write', side_effect=records.append):
             with self.assertRaises(RuntimeError):
                 chat.turn('synthetic text', source='discord', sender_id='5678', message_id=ID)
         records.insert(3, b'0.001 E srv send_error: unrelated raw error\n')

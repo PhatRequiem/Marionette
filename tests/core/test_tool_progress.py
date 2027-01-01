@@ -4,7 +4,7 @@ import unittest
 from unittest.mock import patch
 
 import tests.checkout
-from marionette.scratchpads import ReadScratchpads
+from marionette.memory.scratchpads import ReadScratchpads
 from tests.fixtures.model import EchoTool
 from tests.fixtures.tool_loop import ToolLoop
 

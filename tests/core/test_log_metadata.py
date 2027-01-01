@@ -4,9 +4,9 @@ import tempfile
 import unittest
 
 import tests.checkout
-from marionette.storage import Store
-from marionette.ram_logs import RamLogs
-from marionette.log_metadata import COLUMNS, extract
+from marionette.persistence.log_metadata import COLUMNS, extract
+from marionette.persistence.ram_logs import RamLogs
+from marionette.persistence.storage import Store
 
 
 class MetadataTests(unittest.TestCase):

@@ -12,8 +12,8 @@ import unittest
 from unittest.mock import patch
 
 from tests.checkout import ROOT
-from marionette.storage import Store, view_log, open_read, backup
-from marionette.ram_logs import RamLogs, LiveView, read_live
+from marionette.persistence.ram_logs import RamLogs, LiveView, read_live
+from marionette.persistence.storage import Store, view_log, open_read, backup
 
 
 class RamLogTests(unittest.TestCase):
@@ -31,9 +31,9 @@ class RamLogTests(unittest.TestCase):
         return buffer
 
     def test_reasoning_stream_is_live_and_saved_without_chat_or_query_pollution(self):
-        from marionette.log_router import category
-        from marionette.log_view import render
-        from marionette.log_query import records as query_records
+        from marionette.logs.router import category
+        from marionette.logs.view import render
+        from marionette.logs.query import records as query_records
         buffer = self.buffer()
         prefix = b'Client: [message discord:123] '
         def emit(text):
@@ -185,7 +185,7 @@ class RamLogTests(unittest.TestCase):
     def test_save_failure_is_atomic_and_retryable(self):
         buffer=self.buffer()
         buffer.append(b'0.1 E runtime: retained error\n','both')
-        with patch('marionette.retention.prune',side_effect=RuntimeError('synthetic save failure')):
+        with patch('marionette.persistence.retention.prune',side_effect=RuntimeError('synthetic save failure')):
             with self.assertRaises(RuntimeError): buffer.save()
         self.assertFalse(buffer.saved)
         self.assertEqual(self.disk.db.execute('SELECT count(*) FROM events').fetchone()[0],0)
@@ -215,7 +215,7 @@ class RamLogTests(unittest.TestCase):
 
     def test_id_reservations_do_not_collide_with_conversation_streams(self):
         buffer=self.buffer()
-        with patch('marionette.ram_logs.ID_BLOCK',2):
+        with patch('marionette.persistence.ram_logs.ID_BLOCK',2):
             first=buffer.append(b'first\n','both')
             terminal=self.disk.event(self.session,'terminal',b'conversation')
             second=buffer.append(b'second\n','both')

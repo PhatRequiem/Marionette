@@ -6,9 +6,9 @@ import unittest
 from unittest.mock import patch
 
 import tests.checkout
-from marionette.contacts import ContactProfiles
-from marionette.permissions import require_command
-from marionette.conversation import Conversation
+from marionette.chat.conversation import Conversation
+from marionette.chat.permissions import require_command
+from marionette.memory.contacts import ContactProfiles
 
 
 class PermissionTests(unittest.TestCase):
@@ -25,7 +25,7 @@ class PermissionTests(unittest.TestCase):
     def test_each_person_clears_only_their_originating_conversation(self):
         class API:
             closing = threading.Event()
-        with tempfile.TemporaryDirectory() as directory, patch('marionette.diagnostics.log'):
+        with tempfile.TemporaryDirectory() as directory, patch('marionette.logs.diagnostics.log'):
             profiles = ContactProfiles(Path(directory) / 'profiles.json')
             owner = profiles.profiles[0]
             owner['linked_accounts'] = [{'service': 'discord', 'account_id': '123'}]

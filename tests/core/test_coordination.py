@@ -11,8 +11,8 @@ import httpx
 from openai import OpenAI
 
 import tests.checkout
-from marionette.inference import API
-from marionette.conversation import Conversation
+from marionette.chat.conversation import Conversation
+from marionette.model.inference import API
 from tests.fixtures.model import EchoTool, response
 
 
@@ -20,7 +20,7 @@ class CoordinationTests(unittest.TestCase):
     def test_local_date_refreshes_between_turns_and_stays_stable_within_turn(self):
         api = API('http://localhost')
         history = [{'role': 'user', 'content': 'What day is it?'}]
-        with patch('marionette.inference.date') as clock:
+        with patch('marionette.model.inference.date') as clock:
             clock.today.side_effect = [date(2026, 12, 30), date(2026, 12, 31), date(2027, 1, 1)]
             first = api.body(history)['messages']
             self.assertEqual(first[0], {'role': 'system', 'content': 'Today is Wednesday, 12/30/2026.'})
@@ -53,7 +53,7 @@ class CoordinationTests(unittest.TestCase):
         conversation = Conversation(api, 8192)
         received = []
         self.log_records = []
-        with patch('marionette.inference.OpenAI', return_value=sdk), patch('marionette.diagnostics.write', side_effect=self.log_records.append), patch('marionette.conversation.Preparation'):
+        with patch('marionette.model.inference.OpenAI', return_value=sdk), patch('marionette.logs.diagnostics.write', side_effect=self.log_records.append), patch('marionette.chat.conversation.Preparation'):
             if name != tool.name or finish != 'tool_calls' or budget_failure or exhausted:
                 with self.assertRaises((RuntimeError, ValueError)):
                     conversation.turn('test', on_delta=lambda *x: received.append(x), message_id='discord:1234')
@@ -86,8 +86,8 @@ class CoordinationTests(unittest.TestCase):
         self.assertIn(prefix + '[request 02] ---------- MODEL REQUEST END | completed', text)
         self.assertIn(prefix + 'Reply completed:', text)
         # End-to-end routed logs remain readable by the disconnected snapshot reader.
-        from marionette.log_router import route
-        from marionette.log_snapshot import snapshot
+        from marionette.logs.router import route
+        from marionette.logs.snapshot import snapshot
         with tempfile.TemporaryDirectory() as directory:
             server = Path(directory) / 'synthetic-server.txt'
             model = Path(directory) / 'synthetic-model.txt'
@@ -152,7 +152,7 @@ class CoordinationTests(unittest.TestCase):
             return response({'content': 'done'}, 'stop')
         sdk = OpenAI(base_url='http://localhost/v1', api_key='EMPTY',
             http_client=httpx.Client(transport=httpx.MockTransport(handle)))
-        with patch('marionette.inference.OpenAI', return_value=sdk), patch('marionette.diagnostics.write', side_effect=logs.append), patch('marionette.conversation.Preparation'):
+        with patch('marionette.model.inference.OpenAI', return_value=sdk), patch('marionette.logs.diagnostics.write', side_effect=logs.append), patch('marionette.chat.conversation.Preparation'):
             Conversation(api, 8192).turn('synthetic', message_id='discord:1234')
         text = b''.join(logs).decode()
         for n in range(2):

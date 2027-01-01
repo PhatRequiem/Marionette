@@ -10,7 +10,7 @@ from unittest.mock import patch
 
 from tests.behavior import run as evaluation
 from tests.behavior.cases import CASES, SEARCH
-from marionette import diagnostics
+from marionette.logs import diagnostics
 
 
 class BehavioralChecks(unittest.TestCase):

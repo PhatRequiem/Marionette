@@ -24,7 +24,7 @@ During [research](browser.md) the same seven protocols apply. Check whether a pa
 
 ### Automatic guidance
 
-[Local ranking](../src/marionette/skills.py) weights exact names, keywords, English intent phrases and words in descriptions. For likely follow-ups, the preceding user message in this conversation contributes lower-weight matches. Up to three relevant public sections of up to 1,500 characters each travel with the current message. For example, a question about slow replies can combine log querying with diagnostic interpretation. A greeting can surface communication advice. Diagnostics record each selection separately from requested reads.
+[Local ranking](../src/marionette/skills/library.py) weights exact names, keywords, English intent phrases and words in descriptions. For likely follow-ups, the preceding user message in this conversation contributes lower-weight matches. Up to three relevant public sections of up to 1,500 characters each travel with the current message. For example, a question about slow replies can combine log querying with diagnostic interpretation. A greeting can surface communication advice. Diagnostics record each selection separately from requested reads.
 
 The owner can also receive up to three matching private names. Read the effective procedure with `read_skill` to see an override or learned body. The index and hints stay separate from saved chat history. These are prompt-size choices. [Tool execution](qwen-agent.md) has no call-count limit. Matching can miss an intent or suggest an irrelevant skill. The model may ignore advice. Authorization remains with the application.
 
@@ -60,7 +60,7 @@ For a portable backup or export, stop chat and copy the complete private skills 
 For offline recovery of an earlier revision, stop chat, verify the data directory and run from the checkout, substituting the skill name and revision.
 
 ```bash
-PYTHONPATH=src runtime/agent/bin/python -P -c 'from marionette.paths import data_dir; from marionette.skills import SkillLibrary; print(SkillLibrary(data_dir()).restore("outline-review", 1))'
+PYTHONPATH=src runtime/agent/bin/python -P -c 'from marionette.paths import data_dir; from marionette.skills.library import SkillLibrary; print(SkillLibrary(data_dir()).restore("outline-review", 1))'
 ```
 
 ## Resets and verification
