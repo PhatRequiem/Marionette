@@ -1,98 +1,123 @@
-# Project workflow
+# Marionette project workflow
 
 These instructions apply throughout this repository.
 
-## Direction and change scope
+## Project direction
 
-- Future scaling is intended. Prioritize a reliable, understandable base and incremental additions; simplicity must not be mistaken for abandoning scalability.
-- Consult README.md, docs/baseline.md, and the relevant component guide before making changes. Treat experiment reports as historical evidence, not current configuration. Preserve established launch commands and behavior unless the requested change requires otherwise.
-- When the user requests discussion or confirmation first, investigate and present a concrete proposal without editing. Once implementation is authorized, complete the agreed scope without adding unrelated features.
+Build a reliable local application that can grow incrementally. Keep the design understandable without development chats. Preserve established launch commands and behavior unless the requested change requires otherwise.
 
-- Treat `docs/ideas/` as discussion-only notes. Saving or editing an idea does not authorize implementation; require a separate explicit user instruction before acting on it. Ideas do not override the current baseline or project rules.
+## Authorization and change scope
 
-## Skills for new tools
+- Keep reviews, explanations, discussions and planning read-only. If the user asks for confirmation first, investigate, propose a concrete change and wait for approval.
+- Once authorized, complete the agreed work without unrelated features. Roadmap entries and [ideas](docs/ideas/README.md) do not override project rules or authorize implementation. After saving or editing an idea, wait for a separate explicit request to implement it.
+- Changes to autonomy, memory-writing policy, tool execution limits or model behavior require a separate design decision.
 
-- Every new tool available to Marionette must ship with a dedicated foundational skill in `skills/foundational/<name>/SKILL.md` in the same change. Tool descriptions and system prompts alone do not satisfy this requirement.
-- Follow [the skills guide](docs/skills.md). Teach when to use the tool, required permissions, valid inputs, how to verify results and how to handle failures. Include a realistic example using synthetic data.
-- Verify that Marionette can discover and read the skill. Keep it current when the tool changes.
+## Authoritative documentation
 
-## Complete and sync changes
+Start with the [README](README.md) for current status. Use the [guide index](docs/README.md) to find the relevant component guide. Read it and the [architecture guide](docs/architecture.md) before editing. Check [setup](docs/setup.md) and [startup](STARTUP.md) for current configuration and commands.
 
-- Work in small, focused changes. Run appropriate checks, update relevant documentation, and review the diff.
-- Commit only intended files with a clear message, then push to the configured GitHub remote and tracking branch. Routine commits and pushes are authorized without asking again.
-- Verify the remote contains the commit before reporting success. If checks, committing, or pushing fail, report the problem and what remains local.
-- Preserve unrelated user changes. Never force-push, overwrite remote history, or discard user changes without explicit permission; resolve conflicts safely.
-- Review-only and explanatory requests do not require edits or commits.
-- Explain what changed, why, and how it was checked. Distinguish planned features from verified behavior.
+Consult [the saved baseline](docs/baseline.md) for recovery or historical comparison. Its settings describe the tagged revision. Treat [archived guides](docs/archive/README.md) and [experiments](docs/experiments/README.md) as historical evidence.
 
-## Protect private files
+## Architecture and folder responsibilities
 
-- Never commit secrets, `.env`, conversations, memory databases, model weights, runtime binaries, VM disks, logs, or local backups. Do not bypass `.gitignore` to add them.
-- Keep private application data under `data/` and safe configuration examples in `.env.example`.
-- Use synthetic profiles and separate data directories for tests. Never add test conversations or facts to real profiles.
+Follow the [folder map](README.md#folder-map) and document new folders. Extend existing interfaces before introducing parallel implementations. Keep entry points thin and logic in the [responsible package](docs/architecture.md#reviewing-the-code).
 
-## Preserve long-term independence
+| Location | Responsibility |
+|---|---|
+| `src/marionette/` | Application code. Its `tools/` package registers and binds tools. Implement each tool in the component that owns it. |
+| `prompts/` and `skills/foundational/` | System guidance and original procedures |
+| `scripts/native-linux/` | Reproducible setup, launch, stop and maintenance commands, including supported background operation and logging. Run directly from the Git checkout. |
+| `runtime/` | Installed project environments and local runtime dependencies |
+| `tests/core/` | Component tests by package and cross-component tests in `integration/` |
+| `data/` | Private application state by default, including transcripts and diagnostics under `conversations/` |
+| `../Marionette Workspace/` | Personal notes, canvases and design work outside the checkout |
 
-- Choose free, open-source dependencies for core software. Verify actual licenses; distinguish open source from source available, and disclose paid feature restrictions before adoption. Review model licenses separately.
-- Keep `docs/licenses.md` limited to software actively used by the application, runtime, setup, and maintenance workflows, including required runtime dependencies. Update it in the same change when those dependencies change. Exclude proposed tools and dependencies used only in tests or experiments, even if those tests have run.
-- Keep core operation local, without required subscriptions, hosted APIs, vendor accounts, or license-server access.
-- Keep conversations, identities, and memories exportable in documented, portable formats with provenance. Test backup restoration and migration before relying on a storage system for real memories. Report same-version restoration and cross-database migration separately; keep unverified requirements visible.
-- Keep storage and memory integrations replaceable through small interfaces. Weigh project maintenance, upgrade paths, and custom-code burden alongside features; open source alone does not guarantee future support.
-- Record dependency versions, setup steps, and significant tradeoffs in project documentation so another maintainer can rebuild and operate Marionette.
-- When dependencies, download versions, paths, or setup requirements change, update the affected component's setup/bootstrap scripts, lockfiles, download manifests (including checksums), and rebuild instructions in the same change. Change the core bootstrap only when affected; verify the changed rebuild steps.
+## Development workflow
+
+- Make small, focused changes. Update the relevant guide with the implementation. Keep current guides directly under `docs/` and reports under `docs/experiments/`.
+- Give each topic one authoritative explanation. Record significant decisions and reasons in `docs/` and link them from the README. Keep the README focused on purpose, status, quick start, architecture, folder map and guide links.
+- When dependencies, versions, paths or setup requirements change, update affected setup scripts, lockfiles, download manifests with checksums and rebuild instructions together. Change the core bootstrap only when affected. Verify the changed rebuild steps.
+
+## Testing and verification
+
+- Add regression tests for fixes. Follow [test organization](docs/architecture.md#checking-a-change), including `__init__.py` in core test subfolders.
+- Run `./scripts/native-linux/verify.sh` after implementation changes. It runs [offline checks](docs/setup.md#verification) in an isolated environment. Exercise affected live paths where appropriate. Report failed, skipped and unverified checks separately.
+- Use synthetic profiles and separate data directories for all tests. Never add test conversations or facts to real profiles.
+- For tests outside the verifier, use a temporary home and clear inherited credentials and live connection settings. For live model checks, set `MARIONETTE_MODELS_DIR` and `MARIONETTE_APPS_DIR` to the verified shared roots before switching homes.
+- Set `MARIONETTE_DATA_DIR` to disposable storage for tests. Unset `MARIONETTE_LOG_DIR` and `MARIONETTE_SETUP_DATASHEET_PATH` or point each to a disposable location. Verify [effective paths](docs/setup.md#private-paths) before launch.
+
+## Git and recovery checkpoints
+
+- Inspect the working tree and index before editing. Preserve unrelated work, including staged changes. Review the diff and commit only intended files with a clear message. Resolve conflicts safely. Never force-push, overwrite remote history or discard user changes without explicit permission.
+- Routine commits and pushes for authorized changes need no further approval. Push to the configured GitHub remote and tracking branch. Verify the remote contains the commit before reporting success. Explain what changed, why and how it was checked. Report any check, commit or push failure and what remains local.
+- Keep `baseline-v4` fixed. Preserve existing recovery tags. Creating or replacing any stable tag requires explicit approval. Follow the [checkpoint decision](docs/roadmap.md#phase-9--recovery-checkpoint-decision) and identify the exact commit, configuration, recovery instructions and verification record.
+
+## Privacy and data protection
+
+- Use [private paths](docs/setup.md#private-paths) and separate data directories for concurrent checkouts. Keep safe configuration examples in `.env.example`.
+- Never commit secrets, `.env`, conversations, memory databases, model weights, runtime binaries, VM disks, logs or local backups. Never bypass [Git exclusions](.gitignore) to add them. Keep private values out of reports.
+
+## Tools and foundational skills
+
+Every new model tool must ship with a dedicated `skills/foundational/<name>/SKILL.md` in the same change. Register it in the [tool registry](src/marionette/tools/registry.py). Descriptions, prompts and private skills cannot substitute for the original.
+
+Follow the [skills guide](docs/skills.md#what-ships). Teach when to use the tool, permissions, valid inputs, verification and failure handling with a realistic synthetic example. Update the skill when the tool changes. Test [discovery and reading](tests/core/tools/test_tool_selection.py) as owner and guest, authorized and denied calls, and no-save behavior for writers.
+
+## Open-source independence
+
+- Keep core operation local without required subscriptions, hosted APIs, vendor accounts or license servers. Choose free, open-source core dependencies. Verify licenses, distinguish source-available software and disclose paid restrictions before adoption. Review model licenses separately.
+- Update [licenses](docs/licenses.md) in the same change for software used by the application, runtime, setup or maintenance, including required runtime dependencies. Exclude proposals and test-only or experiment-only dependencies. Document versions, setup and significant tradeoffs.
+- Keep storage and memory replaceable through small interfaces. Consider maintenance, upgrades and custom code. Keep conversations, identities and memories exportable in documented portable formats with provenance.
+- Test [restoration](docs/storage.md#backup-and-restore) and migration before relying on storage for real memories. Report same-version restoration and cross-database migration separately. Keep unverified requirements visible.
 
 ## Shared AI infrastructure
 
-- Before downloading or installing an AI model or inference engine, check the existing shared libraries under `~/AI Infrastructure/`. Reuse a compatible installation or verified model file when available.
-- Verify compatibility using the required version, model variant, format, precision, and checksum where available. Matching filenames alone are not enough. Do not substitute a different model or precision without approval.
-- Store model weights under `~/AI Infrastructure/AI Local Models/<Provider>/<Family>/<Parameter Size>/<Variant>/`. Use appropriate variants such as `Instruct`, `Base`, `Heretic`, or `Embedding`, based on verified source information. Preserve original filenames and keep supporting files together.
-- Provider means the original model developer. Record the actual download publisher, source URL, revision, precision, and checksum in the shared library’s `catalog.json`. Keep distinct derivatives or revisions in separate subfolders.
-- Store inference engines under `~/AI Infrastructure/AI Apps/Inference Engines/<Category>/<Engine>/<Version>/`. Categories include `Language Models`, `Image Generation`, and `Speech`. Keep each installation’s bundled libraries and licenses together.
-- Preserve versions required by other projects. Do not overwrite, remove, or relocate shared files without checking their consumers and obtaining authorization for destructive changes.
-- Keep project-specific code, environments, credentials, conversations, profiles, and memories in their established project locations. System packages such as Vulkan and GPU drivers remain managed by Linux.
-- Make setup and launch scripts use the same shared locations. Setup should verify and reuse existing files before downloading replacements. Update relevant manifests and documentation, and verify setup and generation after changes.
+Before downloading or installing models or engines, inspect `~/AI Infrastructure/`. Reuse compatible installations and verified files. Check version, variant, format, precision and available checksums. A filename alone is insufficient. Obtain approval before substituting a model or precision.
 
-## Model configuration and sampling
+- Store [weights](docs/setup.md#shared-model-storage) under `~/AI Infrastructure/AI Local Models/<Provider>/<Family>/<Parameter Size>/<Variant>/`. Use the original developer as provider and a verified variant such as `Instruct`, `Base`, `Heretic` or `Embedding`. Preserve filenames and supporting files. Separate derivatives and revisions. Record actual publisher, source URL, revision, precision and checksum in the shared library’s `catalog.json`.
+- Store [engines](docs/setup.md#shared-inference-runtime) under `~/AI Infrastructure/AI Apps/Inference Engines/<Category>/<Engine>/<Version>/`. Categories include `Language Models`, `Image Generation` and `Speech`. Keep bundled libraries and licenses together.
+- Preserve versions other projects use. Check consumers before overwriting, removing or relocating shared files and obtain authorization for destructive changes. Keep project code, environments and private state in their established locations. Leave system packages and GPU drivers to Linux.
+- Use the same locations for setup and launch. Verify existing files before downloading replacements. Update manifests and guides and verify setup and generation after changes.
 
-On initial setup or changes to the model, weight precision, reasoning mode, or runtime, review the model publisher's official guidance for sampling, chat templates, token limits, and reasoning handling. Use the recommended sampling settings for the selected model, mode (thinking or non-thinking), and task. Do not silently inherit runtime defaults or the previous model's settings. Explain material quality, speed, and memory tradeoffs before selecting a default. Do not choose quantization solely because it is common or smaller. Verify the effective settings in the runtime logs, document the source and any deliberate deviations, and test generation before calling the change complete. If official recommendations are unavailable, state that explicitly and document the chosen settings.
+## Model configuration and evaluation
 
-## Evidence and evaluation
+On initial setup or changes to the model, precision, reasoning mode or runtime, check the publisher’s official guidance on sampling, chat templates, token limits and reasoning. Use the recommended sampling settings for the model, mode and task. Never silently inherit defaults or previous settings. Explain quality, speed and memory tradeoffs before choosing a default. Size or popularity alone cannot justify quantization.
 
-- Distinguish successful loading, functional tests, answer quality, performance, and long-session reliability. A passing smoke test does not establish all five. When comparing configurations, keep other variables consistent where practical and record what changed.
-- Use configuration, model metadata, runtime logs, and process observations to establish how the system works. The model's statements about its identity, hardware, hosting, or capabilities are not verification.
+Document sources, [chosen settings](docs/setup.md#runtime-decision), deliberate deviations and any missing official guidance. Verify effective settings in runtime logs and server observations, then test generation. Use configuration, metadata, logs and process observations to verify system claims. Model self-reports are insufficient.
 
-## Organize for human maintainers
-
-Keep the project understandable without reading development chats.
-
-1. **Clear folder responsibilities:** Follow the folder map in the README and document new folders. Keep application guides directly under `docs/`; keep platform-specific launch and setup scripts under `scripts/native-linux/`. Store session transcripts and diagnostic logs under `data/conversations/`; keep project-specific tools under `runtime/` and shared inference engines in the shared AI infrastructure locations above.
-2. **Concise documentation:** Keep the main README focused on purpose, status, quick start, architecture, folder map, and guide links. Give each topic one authoritative explanation and link to it. Put experiment reports under `docs/experiments/`.
-3. **Repeatable scripts:** Save documented setup, start, and stop commands in `scripts/`, including supported background operation and logging.
-4. **Documented decisions:** Record significant architecture choices and their reasons in `docs/`, linked from the README.
-5. **Source and operation:** Native Linux runs directly from its Git checkout using scripts/native-linux/. Keep setup and operation reproducible from this checkout.
+Distinguish plans from verified behavior. Report loading, functional tests, answer quality, performance and long-session reliability separately. A smoke test cannot establish all five. Keep comparison conditions consistent where practical and record what changed.
 
 ## Diagnostic RAM policy
 
-- Routine diagnostic capture must remain in the existing recorder's RAM: a 500,000,000-byte raw-event rolling budget in 20,000,000-byte batches. Do not silently restore per-event disk logging or add a helper process.
-- Keep conversations durable in SQLite. Save the surviving diagnostic buffer and protected latest-20 error windows on orderly recorder shutdown; keep 20 events before/after each recognized error. Document that recorder SIGKILL, OOM, OS crash, or power loss can lose unsaved RAM.
-- Preserve live operator views and IDs across shutdown saving. Keep model snapshot access disconnected unless separately authorized.
-- Any change to this storage/durability policy requires an explicit decision and updates to docs/log-retention.md and the RAM recorder regression tests, including the no-routine-payload-writes and shutdown-save checks.
+- Keep routine diagnostics in the existing recorder’s RAM with a 500,000,000-byte raw-event rolling budget in 20,000,000-byte batches. Do not add a helper process or write routine diagnostic payloads to disk per event.
+- Keep conversations durable in SQLite. Protect the latest 20 recognized errors with 20 diagnostic events before and after each where available. On orderly shutdown atomically save the surviving buffer and merge protected windows. Preserve live operator views, event IDs, bytes and timestamps across saving. Keep model snapshot access disconnected unless separately authorized.
+- Document that recorder SIGKILL, OOM, OS crash or power loss can lose unsaved diagnostics. Any policy change requires an explicit decision and updates to [log retention](docs/log-retention.md) and [RAM regression tests](tests/core/persistence/test_ram_logs.py), including no routine payload writes and shutdown saving.
 
-## Operator instruction: reset memory
+## Operator instruction (reset memory)
 
-When the user explicitly asks to **reset memory**, perform this fresh personal-data reset. This is an instruction to the development agent, not a model tool or in-chat slash command. Requests to **reset** or **restart the instance** alone mean restarting the application without deleting saved memory. Discussion or editing these instructions alone does not authorize a reset.
+These instructions govern development-agent maintenance. Only an explicit user request authorizes deletion. **Reset** or **restart the instance** alone means restart without deleting saved memory or skills. Discussing or editing these instructions authorizes no reset.
 
-- Stop this checkout's main chat and Discord cleanly, wait for all recorders to finish shutdown saving, and hold the existing chat/connection locks during maintenance. Never delete an open database or allow shutdown writers to recreate cleared logs afterward.
-- Preserve the soul's existing permanent UUID. Reset its name and personal description to empty, and remove all previous revisions; retain only the minimal blank initial snapshot required by the schema. Do not generate a replacement UUID.
-- Preserve Phat's existing contact UUID, name `Phat`, linked Discord account ID(s), and owner status. Clear other personal fields and all other contact profiles. Keep only required schema metadata and fresh reset timestamps.
-- Clear all active conversation context, saved conversations, logs, diagnostics, protected error windows, the soul and all contact notes (including Phat's), and stale session state. Reset the conversation database to an empty valid schema, including safe handling of its WAL/SHM sidecars after shutdown.
-- Remove project-local backups, exports, archives, and revision copies of the cleared memory as well, including copies under `data/conversations/`, `data/contacts/`, `data/contact_notes/`, and `data/soul/`. Do not silently make a new backup that retains the erased memory. Scope deletion to verified application memory paths; inspect any configured alternate data/log locations before acting, and do not follow symlinks into unrelated files.
-- Preserve source code, documentation (including historical starting-prompt references), configuration, Discord bot credentials, installed environments, model weights, inference runtimes, downloads, and unrelated files. This operation does not alter the diagnostic RAM retention policy.
-- Do not delete Discord-hosted messages, system backups, or backups outside the project without separate authorization. Local file deletion is not a secure-erasure guarantee.
-- Verify both UUIDs and Phat's Discord/owner mapping are unchanged; only Phat's contact profile remains; soul name/description are empty; old revisions, contact notes, and local memory copies are gone; and the database has no session, message, or event records. Keep private values out of Git and reports. Leave the application stopped unless the user asks to restart it, and report the result.
+| Explicit request | Scope while stopped |
+|---|---|
+| **Reset memory** | Clear personal memory only. Preserve private skills, their text and revision metadata, even if they contain personal details. |
+| **Reset skills** | Remove only the private skills directory under the active data root (default `data/skills/`). Preserve memory and logs. |
+| **Reset both** | Perform both scopes only when explicitly requested. |
 
-A stopped memory-only reset preserves `data/skills/`, including private text and revision metadata. For an explicitly requested skills-only reset, stop cleanly, hold the same locks, verify the active data directory and remove only its private skills directory without following symlinks. A combined reset includes both scopes. Verify that tracked `skills/foundational/` remains intact and the requested private state is gone. Do not infer a combined reset from a request to reset memory alone.
+### Stopped maintenance
 
-### In-application reset command
+1. Identify the active data and log paths, including overrides, before shutdown. Stop this checkout’s chat and Discord cleanly. Wait for all recorders to finish saving. Hold the checkout’s `data/.chat.lock` and the active data directory’s `discord/.connection.lock` throughout maintenance. Verify no other checkout or writer uses the targets. Never delete an open database.
+2. Validate all requested scopes before any deletion. Limit removal to verified application paths. Never follow symlinks into unrelated files. For skills, use the [removal checks](src/marionette/skills/validation.py) to reject database overlap, symlinks, mounts, invalid metadata and unexpected entries. For memory, verify both existing permanent UUIDs and the owner mapping. Stop and report ambiguity.
+3. Preserve source, documentation including historical prompts, configuration, Discord credentials, environments, weights, inference runtimes, downloads, unrelated files and the diagnostic policy. Discord-hosted messages, system backups and backups outside the project require separate deletion authorization. Local deletion cannot guarantee secure erasure.
 
-Owner-only terminal/Discord commands `/resetmemory`, `/resetskills` and `/resetall` handle memory, skills and combined resets respectively. Memory and combined resets perform the memory scope above while keeping the model loaded and the live connection/session metadata active, coordinating recorder generation boundaries rather than deleting open database files. See `docs/reset-memory.md` for authorization, failures, and retained live session metadata. Development-agent requests to stop/reset/relaunch still use the orderly stopped maintenance procedure above.
+**Apply only the requested scopes.** For a skills reset, remove only validated private skill entries and their directories. For a memory reset, complete all of the following steps.
+
+- Preserve the soul UUID with an empty name and description and only the required blank initial snapshot. Preserve Phat’s UUID, name `Phat`, linked Discord account IDs and owner status. Keep only required schema metadata and fresh reset timestamps. Clear other personal fields, previous revisions and all other profiles. Never generate replacement UUIDs.
+- Clear active context, conversations, logs, diagnostics, protected error windows, all contact notes including Phat’s and stale session state. Restore an empty valid database schema, handling WAL/SHM sidecars safely after shutdown.
+- Remove project-local backups, exports, archives and revision copies of cleared memory, including under `conversations/`, `contacts/`, `contact_notes/` and `soul/`. Never silently create a backup retaining erased memory.
+- Confirm unchanged UUIDs and owner mapping, only Phat’s profile, a blank soul and no old revisions, notes or local memory copies. Check SQLite integrity and confirm zero sessions, messages, events, diagnostic batches and protected evidence.
+
+For every reset, verify the requested private state is gone, retained state is preserved and `skills/foundational/` remains intact. Report the result without private values. Leave the application stopped unless the user requested a restart.
+
+### Live application commands
+
+Never substitute a live command for stopped maintenance. The owner can use `/resetmemory`, `/resetskills` or `/resetall` in the terminal or a Discord DM. Memory and combined resets keep the model and session active and coordinate recorder generations with the database open. Extra owner or account fields can survive and unrelated files inside reset directories can be removed. See the [live reset guide](docs/reset-memory.md) for authorization, failure handling and retained metadata.
