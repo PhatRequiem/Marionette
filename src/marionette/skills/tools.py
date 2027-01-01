@@ -4,7 +4,6 @@ import json
 from jsonschema import validate, ValidationError
 from qwen_agent.tools import BaseTool
 
-from marionette.chat.permissions import require_owner
 from marionette.logs import diagnostics
 
 
@@ -98,15 +97,3 @@ class ManageSkill(ListSkills):
             return self.library.restore(args['name'], args['restore_revision'],
                                         expected=args['revision'], source=self.source)
         return self.library.save(source=self.source, **args)
-
-
-def bind(api, library, identity, profiles, source, message=''):
-    try:
-        require_owner(identity, profiles)
-        owner = True
-    except PermissionError:
-        owner = False
-    classes = (ListSkills, ReadSkill, ManageSkill)
-    names = {cls.name for cls in classes}
-    api.tools = tuple(t for t in api.tools if t.name not in names) + tuple(
-        cls(library, owner, source) for cls in classes if owner or cls is not ManageSkill)

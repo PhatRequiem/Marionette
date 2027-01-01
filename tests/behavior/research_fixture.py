@@ -16,9 +16,11 @@ PAGES = {
 
 @contextmanager
 def simulate(chat):
+    from dataclasses import replace
     from marionette.logs.tool import QueryLogs
+    from marionette.tools.registry import REGISTRY
     chat.browser_mode = 'headless'
-    chat.api.tools += (QueryLogs(),)
+    synthetic_logs = replace(REGISTRY['query_logs'], factory=lambda ctx: QueryLogs(), requires=lambda ctx: True)
     visits = []
 
     def load(url, display, cancelled):
@@ -41,7 +43,8 @@ def simulate(chat):
             return {'status': 'ok', 'data': {'model': 'TestModel42', 'runtime': 'local'}}
         return {'status': 'unavailable', 'error': 'No other synthetic logs.'}
 
-    with patch('marionette.browser.tool.navigate', load), patch('marionette.logs.tool.handle', logs):
+    with (patch.dict(REGISTRY, query_logs=synthetic_logs), patch('marionette.browser.tool.navigate', load),
+          patch('marionette.logs.tool.handle', logs)):
         yield visits
 
 

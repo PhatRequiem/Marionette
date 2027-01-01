@@ -263,6 +263,12 @@ class Browser(BaseTool):
         super().__init__()
         self.display = display
         self.cancelled = cancelled
+        self._reset(message, identity, history)
+
+    def clear(self):
+        self._reset('', None, ())
+
+    def _reset(self, message, identity, history):
         self.privacy = SearchPrivacy(message, identity or {}, history)
         self.urls = re.findall(r'https://[^\s<>"\x60]+', message)
         self.links = {}

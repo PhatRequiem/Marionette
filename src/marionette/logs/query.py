@@ -247,17 +247,28 @@ def current(socket_path):
     return result
 
 
-def handle(form, *, database=None, session=None, conversation=None, before_message_id=None, datasheet=None, socket_path=None, live=True):
+def handle(form, *, database=None, session=None, conversation=None, before_message_id=None, datasheet=None,
+           socket_path=None, live=True, tool_names=None):
     validate(form)
     result={'lookup':form['lookup'],'status':'ok','queried_at':now(),'data':{},'evidence':[],'limitations':[], 'field_meanings':FIELD_MEANINGS[form['lookup']]}
     if form['lookup']=='setup':
         result['data']=setup(datasheet)
         result['evidence']=[{'source':'setup-datasheet.md','observed_at':result['data']['observed_at']}]
         result['limitations']=['Recorded startup information, not current status.']
+        if tool_names is not None:
+            # The dated operator sheet can describe the preceding sender.
+            result['data']['fields'] = [
+                field for field in result['data']['fields']
+                if field['name'] not in ('Registered tools', 'Log access') and not field['name'].startswith('Tool: ')
+            ]
+            result['limitations'].append('Tool availability varies by turn. Use status/current for callable tools.')
         if not result['data']['fields']:result['status']='unavailable'
         elif result['data']['startup_status']!='ready':result['status']='partial'
     elif form['lookup']=='status':
         result['data']=current(socket_path)
+        if tool_names is not None:
+            result['data']['tools'] = sorted(tool_names)
+            result['evidence'].append({'source': 'current turn tool registry', 'observed_at': result['queried_at']})
         if socket_path:
             from marionette.interfaces.operator_status import probe
             discord=probe(socket_path)

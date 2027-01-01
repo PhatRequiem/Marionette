@@ -13,7 +13,7 @@ from marionette.chat.conversation import Conversation
 from marionette.logs.tool import QueryLogs
 from marionette.model.inference import API
 from marionette.persistence.storage import Store
-from marionette.tools.binding import bind_log_query
+from marionette.tools.binding import bind_turn
 from tests.fixtures.model import response
 
 
@@ -65,7 +65,7 @@ class LogToolTests(unittest.TestCase):
         self.assertNotIn(reminder, api.with_system(chat.history)[0]['content'])
         old = api.tools[0]
         chat.key = 'discord:99'
-        bind_log_query(chat, 'discord:999')
+        bind_turn(chat, None, 'discord:999')
         self.assertIsNot(old, api.tools[0])
         denied = api.tools[0].call(json.dumps({'lookup':'processing','target':'message_id','message_id':'discord:123'}))
         self.assertEqual(json.loads(denied)['status'], 'error')

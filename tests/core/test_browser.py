@@ -18,7 +18,7 @@ from marionette.chat.conversation import Conversation
 from marionette.memory.contacts import ContactProfiles
 from marionette.model.coordination import tool_action, tool_outcome
 from marionette.model.inference import API
-from marionette.tools.binding import bind_browser, bind_turn
+from marionette.tools.binding import bind_turn
 from tests.fixtures.browser import PAGE, URL
 from tests.fixtures.model import EchoTool, response
 
@@ -185,9 +185,9 @@ class BrowserTests(unittest.TestCase):
                                             ('discord','123',True), ('discord','456',False)]:
                 bind_turn(chat, profiles.resolve(source, sender), None, count_only=True)
                 self.assertEqual(any(t.name == 'browser' for t in chat.api.tools), enabled)
-            bind_browser(chat, profiles.resolve('terminal', owner['uuid']))
+            bind_turn(chat, profiles.resolve('terminal', owner['uuid']), None, count_only=True)
             chat.browser_mode = None
-            bind_browser(chat, profiles.resolve('terminal', owner['uuid']))
+            bind_turn(chat, profiles.resolve('terminal', owner['uuid']), None, count_only=True)
             self.assertFalse(any(t.name == 'browser' for t in chat.api.tools))
 
     @patch('marionette.browser.tool.navigate', return_value=PAGE.copy())
@@ -231,7 +231,7 @@ class BrowserTests(unittest.TestCase):
                                  'function': {'name': 'browser', 'arguments': json.dumps(
                                      {'action': 'open', 'url': URL})}}]}, 'tool_calls')
             self.assertEqual([t['function']['name'] for t in body['tools']], ['browser'])
-            self.assertEqual(api.count.call_args.kwargs['tools'], body['tools'])
+            self.assertEqual(api.body(api.count.call_args.args[0])['tools'], body['tools'])
             self.assertIn('exact final url', body['messages'][0]['content'])
             return response({'content': answer}, 'stop')
 

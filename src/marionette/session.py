@@ -27,7 +27,7 @@ from marionette.memory.data_migration import migrate_personal_paths
 from marionette.memory.soul import Soul
 from marionette.model.inference import API
 from marionette.persistence.storage import Store
-from marionette.tools import binding
+from marionette.tools import binding, registry
 
 
 def observe(line, facts):
@@ -55,18 +55,14 @@ def chat(api, capacity, store=None, session_id=None, *, on_startup=None):
     conversation = Conversation(api, capacity, profiles, selected, ContactNotes(data / 'contact_notes'),
                                 store, session_id, soul=soul)
     selected_identity = profiles.resolve('terminal', selected['uuid'])
-    binding.bind_soul(conversation, selected_identity)
-    api.prepare([])
     from marionette.skills.library import SkillLibrary
     conversation.skills = SkillLibrary(data)
-    binding.bind_skills(conversation, selected_identity)
     from marionette.interfaces.discord_access import DiscordAccess
     conversation.discord_access = DiscordAccess(data)
-    binding.bind_scratchpads(conversation, selected['uuid'])
-    binding.bind_log_query(conversation)
     from marionette.browser.tool import mode
     conversation.browser_mode = mode()
-    binding.bind_browser(conversation, selected_identity)
+    binding.bind_turn(conversation, selected_identity, None, count_only=True)
+    api.prepare([])
     diagnostics.log(f'Context policy: capacity={capacity}, reply_budget={conversation.reserve}, '
         f'next_message_allowance={next_input_allowance(capacity)}; setup facts available through query_logs.')
     address = os.environ.get('MARIONETTE_SESSION_SOCKET')
@@ -81,7 +77,7 @@ def chat(api, capacity, store=None, session_id=None, *, on_startup=None):
             except (OSError, ValueError):
                 pass
             return {'model_server': health, 'discord': 'unknown',
-                    'tools': sorted(tool.name for tool in api.tools),
+                    'tools': sorted(tool.name for tool in registry.effective_tools(api)),
                     'processing': 'busy' if conversation.lock.locked() else 'idle',
                     'cache_preparation': bool(api.worker and api.worker.is_alive()),
                     'observed_at': datetime.now(timezone.utc).isoformat()}

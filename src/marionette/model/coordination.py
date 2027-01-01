@@ -9,6 +9,7 @@ from qwen_agent.tools import BaseTool
 
 from marionette.logs import diagnostics
 from marionette.model.task_progress import TaskProgress
+from marionette.tools.registry import REGISTRY, WRITE_TOOLS
 
 
 def tool_action(name, arguments):
@@ -19,13 +20,10 @@ def tool_action(name, arguments):
         return None
     if not isinstance(args, dict):
         return None
-    key, allowed = {
-        'browser': ('action', ('check', 'search', 'news', 'open', 'follow', 'more', 'find', 'history', 'revisit')),
-        'query_logs': ('lookup', ('setup', 'status', 'processing', 'delivery', 'errors')),
-        'manage_skill': ('action', ('create', 'patch', 'edit', 'restore')),
-        'update_scratchpad': ('pad', ('focus', 'working_space', 'intentions')),
-        'update_contact_notes': ('action', ('add', 'patch', 'remove')),
-    }.get(name, ('', ()))
+    spec = REGISTRY.get(name)
+    if spec is None or spec.action is None:
+        return None
+    key, allowed = spec.action
     value = args.get(key)
     return value if isinstance(value, str) and value in allowed else None
 
@@ -38,24 +36,21 @@ def tool_outcome(name, result):
         data = json.loads(result) if isinstance(result, str) else result
     except (ValueError, TypeError):
         return 'Returned (unverified)'
-    if isinstance(data, dict):
-        if name in ('update_soul', 'update_contact_notes', 'update_scratchpad', 'read_scratchpads',
-                    'list_skills', 'read_skill', 'manage_skill'):
+    spec = REGISTRY.get(name)
+    if spec is not None and isinstance(data, dict):
+        if not spec.status_result:
             if data.get('success') is True:
                 if name in WRITE_TOOLS and data.get('changed') is False:
                     return 'Unchanged'
                 return 'Success'
             if data.get('success') is False:
                 return 'Failed'
-        elif name in ('query_logs', 'browser'):
+        else:
             status = data.get('status')
             if isinstance(status, str):
                 return {'ok': 'Success', 'partial': 'Partial', 'unavailable': 'Unavailable',
                         'no_matches': 'No matches', 'error': 'Failed'}.get(status, 'Returned (unverified)')
     return 'Returned (unverified)'
-
-
-WRITE_TOOLS = frozenset({'update_scratchpad', 'update_contact_notes', 'update_soul', 'manage_skill'})
 
 
 def _object(value):

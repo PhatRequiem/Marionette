@@ -12,13 +12,14 @@ MANIFEST = ROOT / 'scripts/native-linux/downloads.json'
 
 
 class Prompt(StrEnum):
+    """Feature prompts in their stable system message order."""
     BROWSER = 'browser.md'
     BROWSER_RESULTS = 'browser-results.md'
     IDENTITY = 'identity.md'
     LOG_QUERIES = 'log-queries.md'
     LOG_RESULTS = 'log-results.md'
-    PROTOCOLS = 'protocols.md'
     SKILLS = 'skills.md'
+    PROTOCOLS = 'protocols.md'
 
 
 def data_dir():

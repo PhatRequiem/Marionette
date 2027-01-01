@@ -4,11 +4,21 @@ Marionette uses pinned **Qwen-Agent 0.0.34** for model streaming and explicit to
 
 ## Responsibilities
 
-- [Tool binding](../src/marionette/tools/binding.py) refreshes the shared API for the selected sender after the previous preparation worker finishes. It applies no-save restrictions, binds contact notes, soul, scratchpads, skills and log queries, and scopes browsing to the owner. [Permissions](../src/marionette/chat/permissions.py) recheck the saved account mapping for owner actions. The same binding path supplies tool schemas for `/context` without creating a note or requesting a reply.
+- [Tool binding](../src/marionette/tools/binding.py) prepares the selected sender’s data after the previous preparation worker finishes. [Permissions](../src/marionette/chat/permissions.py) recheck the saved account mapping for owner actions. The [registry](../src/marionette/tools/registry.py) determines which tools are callable.
 - `coordination.py` runs its own model → tool → result → model loop. It accepts only explicit `BaseTool` objects with JSON Schema parameter objects (required by llama.cpp’s native tool API); no tool names, MCP configurations, or automatic file attachments are accepted. Other tools must be separately implemented, authorized, and registered in code.
 - The coordinator uses Qwen-Agent's public `Agent` initializer instead of `FnCallAgent`'s file-memory initializer. This avoids constructing its document parser and retrieval components. The inference adapter includes [identity guidance](../prompts/identity.md) when either memory tool is registered, the current soul, diagnostic guidance, skill guidance and public foundation index in the system prompt. The local loop and adapter hooks are tested against the pinned release.
 - `inference.py` supplies the local OpenAI-compatible transport with proxy inheritance and automatic retries disabled. Qwen-Agent assembles streamed messages; the SDK parses HTTP events. Our adapter preserves completion status and actual token usage, and normalizes the pinned framework's legacy tool-result `id` to `tool_call_id` for llama.cpp.
 - `conversation.py` and `context.py` maintain separate conversation histories, exact token fitting, whole-exchange removal, and background cache preparation after replies. Qwen-Agent trimming is disabled with `max_input_tokens=0`. Launch commands, shared terminal/Discord identity, colors, logs, model, context capacity, and sampling configuration remain unchanged.
+
+## Tool selection
+
+Each entry in `REGISTRY` names a factory, prerequisites, access level, write and external access, a foundational skill and a purpose. A tool can also declare system guidance, safe action labels and its result format. The application creates new instances for the current sender in registry order. Browser availability requires owner access and an enabled local browser installation. Log queries require a session and a file-backed conversation database.
+
+One selection covers the model request and all its follow-ups. `api.tools` exposes the bound instances for internal inspection. Use `api.turn_tools` for callable tools. A recognized no-save request excludes every writer. A request to copy another contact’s private information excludes the contact-note writer. Both restrictions expire on the next binding. Public skill descriptions can mention tools that the sender cannot call.
+
+The effective selection supplies system guidance, schemas, exact token counts, dispatch, the diagnostic list of callable tools and [status reports](log-queries.md#results-and-limits). The adapter checks that the outgoing schemas match the selection before sending a tool request. Startup, reset and `/context` use the same selection process without creating a note or requesting a reply. The browser discards private comparisons and page state on completion, cancellation or failure.
+
+When adding a tool, register its factory and policy in one entry, ship its [foundational skill](skills.md#what-ships) and extend the [selection tests](../tests/core/test_tool_selection.py). Test both allowed and denied calls. A new write tool must also pass the no-save checks.
 
 ### Turn clock
 

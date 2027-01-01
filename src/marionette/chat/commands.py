@@ -35,9 +35,14 @@ class Command:
             try:
                 require_owner(turn.identity, turn.conversation.profiles)
             except PermissionError as error:
-                turn.setup_reason = None
                 return str(error), 'stop'
-        return self.handler(turn)
+        answer, finish = self.handler(turn)
+        if self.refresh_setup:
+            turn.setup_reason = 'command'
+            # Memory reset already rebound the surviving terminal profile.
+            if finish != 'resetmemory' and turn.conversation.setup_refresh is not None:
+                binding.bind_turn(turn.conversation, turn.identity, turn.identifier, count_only=True)
+        return answer, finish
 
 
 @dataclass(frozen=True, slots=True)
@@ -145,7 +150,11 @@ def _reset_skills(turn):
 
 def _refresh_setup(turn):
     refresh = turn.conversation.setup_refresh
-    return ('Setup datasheet: ' + refresh(force=True) if refresh else 'Setup refresh unavailable.'), 'stop'
+    if refresh is None:
+        return 'Setup refresh unavailable.', 'stop'
+    # The last model turn may have belonged to a guest or opted out of writes.
+    binding.bind_turn(turn.conversation, turn.identity, turn.identifier, count_only=True)
+    return 'Setup datasheet: ' + refresh(force=True), 'stop'
 
 
 def _discord_control(turn):

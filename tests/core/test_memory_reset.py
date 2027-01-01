@@ -19,7 +19,7 @@ from marionette.persistence.ram_logs import RamLogs
 from marionette.persistence.reset_boundary import BoundaryReader, marker
 from marionette.persistence.storage import Store
 from marionette.skills.library import SkillLibrary
-from marionette.tools.binding import bind_scratchpads
+from marionette.tools.binding import scratchpads_for
 
 
 class MemoryResetTests(unittest.TestCase):
@@ -63,9 +63,9 @@ class MemoryResetTests(unittest.TestCase):
                 conversation.skills = SkillLibrary(root)
                 conversation.skills.save('create', 'example', source='test', description='Demo', content='One')
                 conversation.skills.save('edit', 'example', source='test', revision=1, content='Two')
-                old_pads = bind_scratchpads(conversation, 'other')
+                old_pads = scratchpads_for(conversation, 'other')
                 old_pads.update('focus', 'OLD_SECRET')
-                bind_scratchpads(conversation, owner['uuid']).update('intentions', 'OLD_SECRET')
+                scratchpads_for(conversation, owner['uuid']).update('intentions', 'OLD_SECRET')
                 conversation.histories={'terminal:test':[{'role':'user','content':'OLD_SECRET'}], 'discord:123':[{'role':'user','content':'old'}]}
                 capture=ROOT/'src/marionette/storage.py'
                 processes=[]

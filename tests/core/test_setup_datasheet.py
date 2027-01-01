@@ -126,7 +126,9 @@ class DatasheetTests(unittest.TestCase):
         conversation=SimpleNamespace(contact_notes=object(),soul=object())
         details=sheet.application(api,conversation,store,True)
         self.assertEqual(details['Registered tools'][0],'update_soul')
-        self.assertEqual(details['Tool: update_contact_notes'][0],'Available')
+        self.assertEqual(details['Contact notes'][0], 'Enabled')
+        self.assertNotIn('Tool: update_contact_notes', details)
+        self.assertEqual(details['Tool: update_soul'], ('Available', sheet.REGISTRY['update_soul'].purpose))
         self.assertEqual(details['Discord'][0],'Offline')
         self.assertEqual(details['Diagnostic limit'][0],'500000000 bytes')
         sheet.update(self.path,'ready',{},capacity=8192,details=details)
@@ -171,8 +173,36 @@ class RefreshTests(unittest.TestCase):
         self.assertIn('| Discord | Running |',self.path.read_text())
         self.c.api.tools=(SimpleNamespace(name='synthetic_tool'),)
         self.controller.refresh()
-        self.assertIn('Tool: synthetic_tool',self.path.read_text())
+        self.assertIn('| Tool: synthetic_tool | Available | Registered tool |', self.path.read_text())
+        self.assertIn('| Log access | Unverified |', self.path.read_text())
         self.c.api.tools=();self.controller.refresh()
         self.assertNotIn('Tool: synthetic_tool',self.path.read_text())
         self.assertEqual(self.controller.refresh(force=True),'updated')
         self.assertIn('| Temperature | 0.8 | Server defaults (/props)',self.path.read_text())
+
+    def test_refresh_tracks_effective_tools_when_components_stay_enabled(self):
+        from types import SimpleNamespace
+        notes = SimpleNamespace(name='update_contact_notes')
+        logs = SimpleNamespace(name='query_logs')
+        self.c.contact_notes = object()
+        self.c.api.tools = (notes, logs)
+        self.c.api.turn_tools = self.c.api.tools
+        self.assertEqual(self.controller.refresh(), 'updated')
+        self.assertIn('| Registered tools | query_logs, update_contact_notes |', self.path.read_text())
+
+        self.c.api.turn_tools = (logs,)
+        self.assertEqual(self.controller.refresh(), 'updated')
+        report = self.path.read_text()
+        self.assertIn('| Registered tools | query_logs |', report)
+        self.assertIn('| Log access | Connected |', report)
+        self.assertIn('| Contact notes | Enabled |', report)
+        self.assertNotIn('Tool: update_contact_notes', report)
+        self.assertEqual(self.controller.refresh(), 'unchanged')
+
+        self.c.api.turn_tools = ()
+        self.assertEqual(self.controller.refresh(), 'updated')
+        self.assertIn('| Registered tools | None |', self.path.read_text())
+        self.assertIn('| Log access | Not connected |', self.path.read_text())
+        self.c.api.turn_tools = self.c.api.tools
+        self.assertEqual(self.controller.refresh(), 'updated')
+        self.assertIn('| Tool: update_contact_notes | Available |', self.path.read_text())

@@ -9,6 +9,8 @@ from pathlib import Path
 import re
 import tempfile
 
+from marionette.tools.registry import REGISTRY, effective_tools
+
 START = '<!-- startup-observations:start -->'
 END = '<!-- startup-observations:end -->'
 PATTERNS = {
@@ -168,10 +170,13 @@ def configuration(command, props, runtime_output=''):
     return details
 
 
+def _tool_names(api):
+    return tuple(sorted(tool.name for tool in effective_tools(api)))
+
+
 def application(api, conversation, store, bridge_bound):
-    """Inspect initialized components before accepting any external request."""
-    tools = tuple(api.tools)
-    names = sorted(tool.name for tool in tools)
+    """Record initialized components and the tools available at observation time."""
+    names = _tool_names(api)
     try:
         framework = version('qwen-agent')
     except PackageNotFoundError:
@@ -183,7 +188,7 @@ def application(api, conversation, store, bridge_bound):
         'Discord': ('Offline', 'Initial startup state'),
         'Discord bridge': ('Bound' if bridge_bound else 'Disabled', 'Local connection initialized' if bridge_bound else 'No local connection'),
         'Tool coordinator': ('Qwen-Agent ' + framework, 'Installed package'),
-        'Registered tools': (', '.join(names) or 'None', 'Tool registry'),
+        'Registered tools': (', '.join(names) or 'None', 'Effective tool registry at observation time'),
         'Contact notes': ('Enabled' if conversation.contact_notes is not None else 'Disabled', 'Initialized components'),
         'Soul': ('Enabled' if conversation.soul is not None else 'Disabled', 'Initialized components'),
         'Conversation history': ('Separate histories; fresh on restart', 'Application design'),
@@ -195,20 +200,10 @@ def application(api, conversation, store, bridge_bound):
         policy = access.policy()
         result['Discord DM exceptions'] = (f"{len(policy.get('allowed', []))} allowed; {len(policy.get('blocked', []))} blocked", 'Local admission policy; IDs omitted')
         result['Discord DMs from others'] = ('Allowed' if access.enabled() else 'Blocked', 'Local admission policy; owner remains allowed')
-    purposes = {'browser': 'Read public HTTPS sources (owner only)',
-                'update_soul': 'Edit persistent self name and description',
-                'list_skills': 'Discover visible procedures',
-                'read_skill': 'Read a procedure by name',
-                'manage_skill': 'Create or revise procedures (owner conversations only)',
-                'read_scratchpads': 'Read temporary working notes for the current contact',
-                'update_scratchpad': 'Edit temporary working notes for the current contact',
-                'update_contact_notes': 'Edit notes for the current contact',
-                'query_logs': 'Read setup, status and current-conversation diagnostics'}
-    for tool in tools:
-        result['Tool: ' + tool.name] = ('Available', purposes.get(tool.name, 'Registered tool'))
-    if conversation.contact_notes is not None and 'update_contact_notes' not in names:
-        result['Tool: update_contact_notes'] = ('Available', 'Contact-note component')
-    known = set(names) <= set(purposes)
+    for name in names:
+        spec = REGISTRY.get(name)
+        result['Tool: ' + name] = ('Available', spec.purpose if spec else 'Registered tool')
+    known = all(name in REGISTRY for name in names)
     result['Log access'] = ('Connected' if 'query_logs' in names else 'Not connected' if known else 'Unverified', 'Tool registry')
     if store is not None:
         policy = store.db.execute('SELECT * FROM retention_state WHERE id=1').fetchone()
@@ -237,7 +232,7 @@ class SetupRefresh:
     def refresh(self, reason=None, force=False):
         from marionette.logs import diagnostics
         c = self.conversation
-        signature = (tuple(sorted(tool.name for tool in c.api.tools)), c.capacity, c.epoch)
+        signature = (_tool_names(c.api), c.capacity, c.epoch)
         if not force and not reason and not self.pending.is_set() and signature == self.signature:
             return 'unchanged'
         self.pending.clear()

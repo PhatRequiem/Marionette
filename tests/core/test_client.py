@@ -213,8 +213,10 @@ class ClientTests(unittest.TestCase):
                         self.assertIn('8192 tokens', report)
                         self.assertIn('| Model name | Unverified |', report)
                         self.assertIn('| Discord | Not observed running |', report)
-                        self.assertIn('| Registered tools | list_skills, manage_skill, read_scratchpads, read_skill, update_scratchpad, update_soul |', report)
+                        self.assertIn('| Registered tools | list_skills, manage_skill, read_scratchpads, read_skill, '
+                                      'update_contact_notes, update_scratchpad, update_soul |', report)
                         self.assertIn('| Tool: update_contact_notes | Available |', report)
+                        self.assertFalse((Path(os.environ['MARIONETTE_DATA_DIR']) / 'contact_notes').exists())
                         with self.assertRaises(ProcessLookupError):
                             os.kill(pid, 0)
                     finally:

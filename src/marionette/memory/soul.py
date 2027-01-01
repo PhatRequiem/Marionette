@@ -85,14 +85,13 @@ class Soul:
     def current_name(self):
         return self.read()['revisions'][-1].get('name', '')
 
-    def bind(self, api):
-        current = self.read()['revisions'][-1]
+    @staticmethod
+    def prompt(current):
         # A blank soul contributes no identity text to the system guidance.
         parts = (["Name: " + current['name']] if current['name'] else [])
         if current['content']:
             parts.append(current['content'])
-        api.system_prompt = '\n\n'.join(parts) or None
-        return UpdateSoul(self, current)
+        return '\n\n'.join(parts) or None
 
 
 class UpdateSoul(BaseTool):

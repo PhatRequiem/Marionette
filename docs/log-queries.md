@@ -50,11 +50,8 @@ Defaults point to this checkout's normal paths. Run `--help` for all options.
 
 ## Results and limits
 
-- `setup` reads only the marked, dated startup section. It is not current status.
-- `status` probes model health and processing/tools through main chat, and Discord
-  through its existing bot process. Restart main chat and Discord after updating
-  code to enable these endpoints. Unreachable probes return `unknown`, not
-  `offline`. Observations carry their own timestamps and need not be simultaneous.
+- `setup` reads the marked, dated section of the setup sheet. The operator CLI includes the tools observed when the sheet was updated. Model queries omit those availability rows because the previous turn may belong to another sender.
+- `status` reports the [callable tools](qwen-agent.md#tool-selection) for the current model turn, including any write restrictions. The model receives that list directly from the registry even without a status socket. The operator CLI probes main chat for the latest selection and reports an unknown list if the probe is unavailable. Model health, processing and Discord state still depend on live probes. Each observation carries its own timestamp.
 - `processing` returns recorded outcome, per-request tokens, tools, budgets and
   available timings. Receipt elapsed time is not pure model generation time.
   An owner cancellation that stops a reply has outcome `cancelled` on the

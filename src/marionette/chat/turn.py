@@ -36,8 +36,6 @@ class Turn:
             raise RuntimeError('Session is closing.')
         source = self.message.source
         command = self.message.command
-        if command and command.refresh_setup:
-            self.setup_reason = 'command'
         if source == 'discord' and not conversation.admits_discord(self.sender_id):
             return 'Discord DM access denied.', 'blocked'
         # Help is available without registering a contact or selecting a history.
@@ -81,6 +79,15 @@ class Turn:
         conversation = self.conversation
         text = self.message.text
         request_identity = binding.bind_turn(conversation, self.identity, self.identifier, message=text)
+        try:
+            return self._complete(request_identity, on_delta)
+        finally:
+            if conversation.browser_mode:
+                binding.release_browser(conversation.api)
+
+    def _complete(self, request_identity, on_delta):
+        conversation = self.conversation
+        text = self.message.text
         content = message_with_identity(text, request_identity) if self.identity else text
         candidate, removed, tokens = fit_history(conversation.history, content, conversation.api.count,
                                                  conversation.capacity, conversation.reserve)
@@ -129,8 +136,6 @@ class Turn:
             finish = 'cancelled'
             return 'Generation cancelled. Active history is unchanged; completed tool actions remain.', finish
         finally:
-            if conversation.browser_mode:
-                binding.bind_browser(conversation, self.identity)
             if reasoning:
                 self.save('assistant', 'reasoning', ''.join(reasoning), finish)
 

@@ -13,10 +13,18 @@ from openai import OpenAI
 import tests.checkout
 from marionette.chat.conversation import Conversation
 from marionette.model.inference import API
+from marionette.tools.registry import REGISTRY, ToolSpec
 from tests.fixtures.model import EchoTool, response
 
 
 class CoordinationTests(unittest.TestCase):
+    def register_echo(self):
+        tool = EchoTool()
+        spec = ToolSpec(lambda ctx: tool, lambda ctx: True, 'synthetic', 'Test local dispatch',
+                        owner_only=False, writes=False, external=False)
+        self.enterContext(patch.dict(REGISTRY, {tool.name: spec}))
+        return tool
+
     def test_local_date_refreshes_between_turns_and_stays_stable_within_turn(self):
         api = API('http://localhost')
         history = [{'role': 'user', 'content': 'What day is it?'}]
@@ -31,8 +39,8 @@ class CoordinationTests(unittest.TestCase):
         self.assertIsNone(api.system_prompt)
 
     def run_turn(self, *, name='synthetic_echo', finish='tool_calls', budget_failure=False, exhausted=False):
-        tool = EchoTool()
-        api = API('http://localhost', tools=[tool])
+        tool = self.register_echo()
+        api = API('http://localhost')
         counts = []
         def count(messages):
             counts.append(messages)
@@ -138,8 +146,8 @@ class CoordinationTests(unittest.TestCase):
         self.assertIn(b'TOOL CALL END | failed', b''.join(self.log_records))
 
     def test_multiple_calls_of_same_tool_have_distinct_ids(self):
-        tool = EchoTool()
-        api = API('http://localhost', tools=[tool])
+        tool = self.register_echo()
+        api = API('http://localhost')
         api.count = lambda messages: 20
         sent, logs = [], []
         def handle(request):

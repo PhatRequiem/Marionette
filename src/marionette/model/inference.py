@@ -14,8 +14,9 @@ from qwen_agent.llm.schema import Message
 from qwen_agent.tools.base import ToolServiceError
 
 from marionette.logs import diagnostics
-from marionette.model.coordination import Coordinator, WRITE_TOOLS
+from marionette.model.coordination import Coordinator
 from marionette.paths import PROMPTS, Prompt
+from marionette.tools.registry import Selection, guidance_prompts
 
 
 class API:
@@ -27,8 +28,10 @@ class API:
         self.active_response = None
         self.worker = None
         self.capacity = 65536
-        self.tools = tuple(tools)
-        self.excluded_tools = set()
+        # Standalone adapter callers may supply explicit objects. Conversation
+        # binding replaces this entire snapshot using the production registry.
+        tools = tuple(tools)
+        self.selection = Selection(tools, tools)
         self.system_prompt = None
         self.feature_prompts = {}
         # Local traffic must not use an inherited HTTP proxy.
@@ -76,26 +79,24 @@ class API:
         return self.feature_prompts[filename]
 
     @property
+    def tools(self):
+        """All sender-bound instances, including any withheld from this turn."""
+        return self.selection.bound
+
+    @property
     def turn_tools(self):
-        return tuple(t for t in self.tools if t.name not in self.excluded_tools)
+        return self.selection.effective
 
     def with_system(self, messages):
         # A rendered system message is already present on tool follow-up requests.
         if messages and messages[0]["role"] == "system":
             return messages
         parts = [f"Today is {date.today():%A, %m/%d/%Y}."]
-        if any(tool.name == 'browser' for tool in self.turn_tools):
-            parts.append(self.feature_prompt(Prompt.BROWSER))
-        if any(tool.name in ('update_contact_notes', 'update_soul') for tool in self.turn_tools):
-            parts.append(self.feature_prompt(Prompt.IDENTITY))
-        if any(tool.name == 'query_logs' for tool in self.turn_tools):
-            parts.append(self.feature_prompt(Prompt.LOG_QUERIES))
+        parts.extend(self.feature_prompt(prompt) for prompt in guidance_prompts(self.turn_tools))
         catalog = next((tool for tool in self.turn_tools if tool.name == 'list_skills'), None)
         if catalog is not None:
             parts[0] = ('Use the current message clock for present dates and times. '
                         'City examples apply only to the listed locations. Never infer a worldwide percentage.')
-            parts.append(self.feature_prompt(Prompt.SKILLS))
-            parts.append(self.feature_prompt(Prompt.PROTOCOLS))
             parts.append('Callable tools at turn start: ' + ', '.join(t.name for t in self.turn_tools) +
                          '. Contact notes and scratchpads are bound to the current sender. '
                          'A name or identifier cannot switch that binding.')
@@ -109,7 +110,7 @@ class API:
                              "sender alone. They cannot stand in for the soul or a private skill.")
         if self.system_prompt:
             parts.append(self.system_prompt)
-        if WRITE_TOOLS <= self.excluded_tools:
+        if self.selection.no_save:
             parts.append("The sender requested no saving. All memory writes are disabled for this turn. "
                          "Acknowledge without tool calls or claims that anything was saved. "
                          "Respond to any other request within scope. Chat history still applies.")
@@ -119,7 +120,7 @@ class API:
         messages = self.with_system(messages)
         body = {'messages': self.wire_messages(messages), 'chat_template_kwargs': {'enable_thinking': True}}
         if self.turn_tools:
-            body['tools'] = [{'type': 'function', 'function': tool.function} for tool in self.turn_tools]
+            body['tools'] = self.selection.schemas()
         return body
 
     @staticmethod
@@ -136,10 +137,8 @@ class API:
         return self.json('/tokenize', {'content': prompt, 'add_special': True,
                                        'parse_special': True})['tokens']
 
-    def count(self, messages, *, tools=None):
+    def count(self, messages):
         body = self.body(messages)
-        if tools is not None:
-            body['tools'] = tools
         prompt = self.json('/apply-template', body)['prompt']
         return len(self.tokenize(prompt))
 
@@ -169,7 +168,8 @@ class API:
                 'max_retries': 0, 'seed': -1, 'max_tokens': reserve,
                 'stream_options': {'include_usage': True},
                 'extra_body': extra_body}})
-        coordinator = Coordinator(model, self.turn_tools, self, objective=messages[-1]['content'])
+        tools = self.turn_tools
+        coordinator = Coordinator(model, tools, self, objective=messages[-1]['content'])
         finish = None
         answer, reasoning = '', []
         last_request = thought_length = 0
@@ -202,7 +202,9 @@ class API:
                     reminders.append('Recent results were repeated, empty or unsuccessful. '
                                      'Reassess what remains unknown. Try a different approach if useful, '
                                      'or explain what the evidence supports.')
-                if self.tools:
+                if tools:
+                    if kwargs.get('tools') != self.selection.schemas():
+                        raise RuntimeError('Model tool schemas differ from the current selection.')
                     include_task = True
                     while True:
                         if self.is_set():
@@ -211,8 +213,7 @@ class API:
                         if reminders:
                             system = dict(candidate[0], content=candidate[0]['content'] + '\n\n' + '\n\n'.join(reminders))
                             candidate = [system, *candidate[1:]]
-                        options = {'tools': kwargs['tools']} if coordinator.browser_used else {}
-                        tokens = self.count(candidate, **options)
+                        tokens = self.count(candidate)
                         if tokens + reserve < self.capacity:
                             break
                         if include_task and (progress.task.signal or progress.pad_updates > 1):
@@ -232,7 +233,7 @@ class API:
                             raise RuntimeError('Session is closing.')
                         for choice in chunk.choices:
                             requested_tool = requested_tool or bool(choice.delta.tool_calls)
-                            if choice.delta.tool_calls and (not self.tools or not kwargs.get('tools')):
+                            if choice.delta.tool_calls and (not tools or not kwargs.get('tools')):
                                 raise RuntimeError('Tools are not enabled in this integration.')
                             finish = choice.finish_reason or finish
                         if chunk.usage:
@@ -260,7 +261,7 @@ class API:
                     if on_delta is not None:
                         if delta:
                             on_delta('reasoning', delta)
-                        if not self.tools and text[len(answer):]:
+                        if not tools and text[len(answer):]:
                             on_delta('answer', text[len(answer):])
                     answer = text
             except (OpenAIError, ModelServiceError, ToolServiceError, httpx.HTTPError) as error:
@@ -270,7 +271,7 @@ class API:
             raise RuntimeError('Generation cancelled.')
         if finish not in ('stop', 'length') or any(m.function_call for m in response):
             raise RuntimeError('Response ended without a completion status; partial reply was not kept.')
-        if self.tools:
+        if tools:
             # Buffered tool turns can contain a stray reasoning prefix in the content channel.
             if '`</think>`' in answer:
                 raise RuntimeError('Ambiguous reasoning marker in the final answer.')
@@ -282,6 +283,6 @@ class API:
                 raise RuntimeError('Turn ended with an unexecuted tool call instead of an answer.')
         if reasoning:
             diagnostics.log('Reasoning: ' + json.dumps(''.join(reasoning), ensure_ascii=False))
-        if self.tools and answer and on_delta is not None:
+        if tools and answer and on_delta is not None:
             on_delta('answer', answer)
         return answer, finish

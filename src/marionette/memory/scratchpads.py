@@ -34,11 +34,6 @@ class Scratchpads:
         self.contents[pad] = content
         return changed
 
-    def bind(self, api):
-        names = {'read_scratchpads', 'update_scratchpad'}
-        api.tools = tuple(t for t in api.tools if t.name not in names) + (
-            ReadScratchpads(self), UpdateScratchpad(self))
-
 
 class ReadScratchpads(BaseTool):
     name = 'read_scratchpads'

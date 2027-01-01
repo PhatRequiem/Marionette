@@ -47,8 +47,7 @@ def reset_memory(conversation, *, include_skills=False):
     generation = str(uuid.uuid4())
     # Clear the native KV/cache through its existing empty-context preparation path.
     # No new prompt, inference setting, or model process is introduced.
-    conversation.api.system_prompt = None
-    conversation.api.tools = ()
+    binding.clear(conversation)
     conversation.api.prepare([])
     conversation.resetting = True
     try:
@@ -89,12 +88,7 @@ def reset_memory(conversation, *, include_skills=False):
                 if path.is_dir(): shutil.rmtree(path)
                 else: path.unlink()
         selected = conversation.profiles.resolve('terminal', owner_id) if conversation.terminal_profile else None
-        binding.bind_soul(conversation, selected)
-        if selected:
-            binding.bind_scratchpads(conversation, owner_id)
-        binding.bind_skills(conversation, selected)
-        binding.bind_log_query(conversation)
-        binding.bind_browser(conversation, selected)
+        binding.bind_turn(conversation, selected, None, count_only=True)
         descriptor = root/'session/log-session.json'
         info = json.loads(descriptor.read_text())
         info['generation'] = generation
