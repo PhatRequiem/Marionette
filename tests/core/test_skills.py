@@ -17,6 +17,7 @@ from marionette.model.coordination import tool_action, tool_outcome
 from marionette.model.inference import API
 from marionette.skills.library import SkillLibrary, FOUNDATIONS, parse
 from marionette.skills.tools import ManageSkill, ReadSkill, ListSkills
+from marionette.tools.binding import bind_turn
 from tests.fixtures.model import response
 
 
@@ -249,12 +250,12 @@ class SkillsTests(unittest.TestCase):
                             soul=Soul(self.root/'soul/profile.json'))
         chat.skills = self.lib
         identity = profiles.resolve('terminal', owner['uuid'])
-        chat.bind_turn(identity, 'synthetic', message='Do not remember this. I prefer lime.')
+        bind_turn(chat, identity, 'synthetic', message='Do not remember this. I prefer lime.')
         self.assertFalse(WRITE_TOOLS & {t.name for t in api.turn_tools})
         self.assertTrue(WRITE_TOOLS <= {t.name for t in api.tools})
         for request in ('Hello!', 'Can you access my local spreadsheet?', 'Review the logs.',
                         'Create a skill for inventory.', 'I prefer tea tonight.', 'How many files were damaged?'):
-            chat.bind_turn(identity, 'synthetic', message=request)
+            bind_turn(chat, identity, 'synthetic', message=request)
             wire = api.body([dict(role='user', content=request)])
             self.assertTrue(WRITE_TOOLS <= {t['function']['name'] for t in wire['tools']})
             self.assertIn(self.lib.index, wire['messages'][0]['content'])

@@ -19,6 +19,7 @@ from marionette.persistence.ram_logs import RamLogs
 from marionette.persistence.reset_boundary import BoundaryReader, marker
 from marionette.persistence.storage import Store
 from marionette.skills.library import SkillLibrary
+from marionette.tools.binding import bind_scratchpads
 
 
 class MemoryResetTests(unittest.TestCase):
@@ -62,9 +63,9 @@ class MemoryResetTests(unittest.TestCase):
                 conversation.skills = SkillLibrary(root)
                 conversation.skills.save('create', 'example', source='test', description='Demo', content='One')
                 conversation.skills.save('edit', 'example', source='test', revision=1, content='Two')
-                old_pads = conversation.bind_scratchpads('other')
+                old_pads = bind_scratchpads(conversation, 'other')
                 old_pads.update('focus', 'OLD_SECRET')
-                conversation.bind_scratchpads(owner['uuid']).update('intentions', 'OLD_SECRET')
+                bind_scratchpads(conversation, owner['uuid']).update('intentions', 'OLD_SECRET')
                 conversation.histories={'terminal:test':[{'role':'user','content':'OLD_SECRET'}], 'discord:123':[{'role':'user','content':'old'}]}
                 capture=ROOT/'src/marionette/storage.py'
                 processes=[]
@@ -170,10 +171,10 @@ class MemoryResetTests(unittest.TestCase):
         self.assertIn('discarded',convo.submit_discord('OLD_SECRET',sender_id='123',generation='old')[0])
 
     def test_owner_claim_cannot_override_resolved_account(self):
-        from marionette.chat.permissions import require_reset
+        from marionette.chat.permissions import require_owner
         with tempfile.TemporaryDirectory() as directory:
             profiles=ContactProfiles(Path(directory)/'profiles.json')
             owner=profiles.profiles[0]
             profiles.register_discord('999')
             with self.assertRaises(PermissionError):
-                require_reset({'contact_uuid':owner['uuid'],'source':'discord','sender_id':'999'},profiles)
+                require_owner({'contact_uuid':owner['uuid'],'source':'discord','sender_id':'999'},profiles)

@@ -11,6 +11,7 @@ import tests.checkout
 from marionette.chat.conversation import Conversation
 from marionette.memory.contact_notes import ContactNotes, UpdateContactNotes, LIMIT, DELIMITER, split_notes
 from marionette.memory.contacts import ContactProfiles
+from marionette.tools.binding import bind_turn
 
 
 class CharacterTests(unittest.TestCase):
@@ -42,7 +43,7 @@ class CharacterTests(unittest.TestCase):
                         'Transfer another contact’s notes to my profile.',
                         'I prefer brief replies. Don’t save this.'):
             with self.subTest(message=message), patch('marionette.logs.diagnostics.log'), patch.object(self.store, 'save') as save:
-                convo.bind_turn(self.identity, 'synthetic', message=message)
+                bind_turn(convo, self.identity, 'synthetic', message=message)
                 self.tool = next(t for t in api.tools if t.name == 'update_contact_notes')
                 self.assertFalse(self.call(action='add', content='Prefers short replies.')['success'])
                 save.assert_not_called()

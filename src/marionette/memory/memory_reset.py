@@ -11,6 +11,7 @@ import uuid
 from marionette.logs import diagnostics
 from marionette.persistence.reset_boundary import marker
 from marionette.persistence.storage import now
+from marionette.tools import binding
 
 
 def preflight(conversation):
@@ -88,12 +89,12 @@ def reset_memory(conversation, *, include_skills=False):
                 if path.is_dir(): shutil.rmtree(path)
                 else: path.unlink()
         selected = conversation.profiles.resolve('terminal', owner_id) if conversation.terminal_profile else None
-        conversation.bind_soul(selected)
+        binding.bind_soul(conversation, selected)
         if selected:
-            conversation.bind_scratchpads(owner_id)
-        conversation.bind_skills(selected)
-        conversation.bind_log_query()
-        conversation.bind_browser(selected)
+            binding.bind_scratchpads(conversation, owner_id)
+        binding.bind_skills(conversation, selected)
+        binding.bind_log_query(conversation)
+        binding.bind_browser(conversation, selected)
         descriptor = root/'session/log-session.json'
         info = json.loads(descriptor.read_text())
         info['generation'] = generation

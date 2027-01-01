@@ -6,11 +6,11 @@ import re
 import threading
 import time
 
-from marionette import paths
 from marionette.chat.commands import render_help, execute_clear, recognize
 from marionette.chat.context import Preparation, fit_history
 from marionette.logs import diagnostics
 from marionette.memory.contacts import message_with_identity
+from marionette.tools import binding
 
 
 class Conversation:
@@ -41,118 +41,6 @@ class Conversation:
         self.started_at = time.monotonic()
         self.generating = False
         self.generation_lock = threading.Lock()
-
-    def bind_soul(self, identity):
-        if self.soul is None:
-            return
-        from marionette.chat.permissions import require_reset
-        # Every contact sees the shared identity. Only the resolved owner can change it.
-        tool = self.soul.bind(self.api)
-        self.api.tools = tuple(t for t in getattr(self.api, "tools", ()) if t.name != tool.name)
-        try:
-            require_reset(identity, self.profiles)
-        except PermissionError:
-            return
-        self.api.tools += (tool,)
-
-    def bind_browser(self, identity, message=''):
-        if not isinstance(getattr(self.api, 'tools', None), (tuple, list)):
-            return
-        self.api.tools = tuple(t for t in self.api.tools if t.name != 'browser')
-        if not self.browser_mode:
-            return
-        from marionette.chat.permissions import require_reset
-        from marionette.browser.tool import Browser
-        try:
-            require_reset(identity, self.profiles)
-        except PermissionError:
-            return
-        history = (entry['content'] for entry in self.history if entry['role'] == 'user') if message else ()
-        self.api.tools += (Browser(message, self.browser_mode, self.api.is_set,
-                                   identity=identity, history=history),)
-
-    def bind_turn(self, identity, identifier, *, count_only=False, message=''):
-        """Refresh the same sender-specific schemas for /context and generation."""
-        # Keep capabilities independent of intent classification. Honor explicit privacy requests.
-        if hasattr(self.api, 'excluded_tools'):
-            self.api.excluded_tools = set()
-            if message:
-                from marionette.memory.contact_notes import NoSaveRequested, UnsupportedNote, check_note_source
-                try:
-                    check_note_source(message, {})
-                except NoSaveRequested:
-                    from marionette.model.coordination import WRITE_TOOLS
-                    self.api.excluded_tools.update(WRITE_TOOLS)
-                except UnsupportedNote:
-                    self.api.excluded_tools.add('update_contact_notes')
-        if self.contact_notes is not None:
-            if identity is None:
-                raise ValueError('Contact notes require a resolved sender identity.')
-            from marionette.memory.contact_notes import LIMIT, UpdateContactNotes
-            content = None if count_only else self.contact_notes.current(identity)
-            # turn() joins the previous worker before rebinding the current-contact tool.
-            notes = UpdateContactNotes(self.contact_notes, identity, content, message=message)
-            self.api.tools = tuple(t for t in getattr(self.api, "tools", ())
-                                   if t.name != "update_contact_notes") + (notes,)
-            if not count_only:
-                identity['contact_notes'] = {'content': content, 'characters': len(content),
-                                             'character_limit': LIMIT}
-                diagnostics.log(f"Contact notes supplied: contact_uuid={identity['contact_uuid']}; characters={len(content)}; limit={LIMIT}.")
-        self.bind_soul(identity)
-        # Keep working data in the current request only. Never replay stale copies.
-        request_identity = identity
-        # Lightweight transports without a model tool registry need no Qwen-Agent imports.
-        if identity is not None and hasattr(self.api, 'tools'):
-            pads = self.bind_scratchpads(identity['contact_uuid'])
-            if any(pads.contents.values()):
-                request_identity = dict(identity, scratchpads=pads.read())
-        self.bind_skills(identity, identifier, message)
-        self.bind_log_query(identifier)
-        if self.skills is not None and message and identity is not None and not count_only:
-            from marionette.chat.turn_clock import clock_context
-            request_identity = dict(request_identity, clock=clock_context(message, identity.get('timezone')))
-            # Only use the preceding input in this fitted conversation, never its profile metadata.
-            previous = next((entry['content'].partition('\n\nMessage:\n')[2]
-                             for entry in reversed(self.history) if entry['role'] == 'user'), '')
-            guidance = self.skills.turn_guidance(message, previous_message=previous)
-            if guidance:
-                request_identity['foundational_skills'] = guidance
-                for excerpt in guidance:
-                    diagnostics.log('Automatic skill guidance: ' + excerpt['name'])
-            catalog = next((t for t in self.api.tools if t.name == 'list_skills'), None)
-            if catalog and catalog.owner:
-                matches = self.skills.private_matches(message, owner=catalog.owner)
-                if matches:
-                    request_identity['private_skill_matches'] = matches
-        self.bind_browser(request_identity, message)
-        return request_identity
-
-    def bind_skills(self, identity, identifier=None, message=''):
-        if self.skills is not None:
-            from marionette.skills.tools import bind
-            bind(self.api, self.skills, identity, self.profiles, identifier, message)
-
-    def bind_scratchpads(self, contact_uuid):
-        from marionette.memory.scratchpads import Scratchpads
-        if contact_uuid not in self.scratchpads:
-            self.scratchpads[contact_uuid] = Scratchpads()
-        pads = self.scratchpads[contact_uuid]
-        pads.bind(self.api)
-        return pads
-
-    def bind_log_query(self, identifier=None):
-        if self.store is None or not self.session_id:
-            return
-        import os
-        from marionette.logs.tool import QueryLogs
-        database = self.store.db.execute('PRAGMA database_list').fetchone()[2]
-        if not database:
-            return  # RAM-only test stores have no read-only database path.
-        tool = QueryLogs(database=database, session=self.session_id,
-                         conversation=self.key, before_message_id=identifier,
-                         datasheet=paths.datasheet_path(),
-                         socket_path=os.environ.get('MARIONETTE_SESSION_SOCKET'))
-        self.api.tools = tuple(t for t in getattr(self.api, 'tools', ()) if t.name != tool.name) + (tool,)
 
     @property
     def history(self):
@@ -201,10 +89,10 @@ class Conversation:
         raise RuntimeError('Session is closing.')
 
     def cancel(self, source='terminal', sender_id=None):
-        from marionette.chat.permissions import require_reset
+        from marionette.chat.permissions import require_owner
         try:
             sender = str(sender_id) if source == 'discord' else self.terminal_profile['uuid']
-            require_reset(self.profiles.resolve(source, sender), self.profiles)
+            require_owner(self.profiles.resolve(source, sender), self.profiles)
         except (PermissionError, ValueError, TypeError, AttributeError, KeyError):
             return 'Access Denied'
         with self.generation_lock:
@@ -262,13 +150,13 @@ class Conversation:
                                    sender_id, role, kind, content, status)
         if recognize(message, source) in ('status', 'connections', 'context', 'cancel'):
             if recognize(message, source) == 'context':
-                self.bind_turn(identity, identifier, count_only=True)
+                binding.bind_turn(self, identity, identifier, count_only=True)
             from marionette.chat.commands import execute_operator
             return execute_operator(self, recognize(message, source), identity), 'stop'
         if recognize(message, source) == 'ddm':
-            from marionette.chat.permissions import require_reset
+            from marionette.chat.permissions import require_owner
             try:
-                require_reset(identity, self.profiles)
+                require_owner(identity, self.profiles)
             except PermissionError as error:
                 return str(error), 'stop'
             parts = message.strip().split()
@@ -297,9 +185,9 @@ class Conversation:
             state = ('ON' if policy['allow_other_dms'] else 'OFF') + ' — general access; allowed exceptions: ' + str(len(policy.get('allowed', []))) + '; blocked: ' + str(len(policy.get('blocked', []))) + '.'
             return 'Discord DMs: ' + state + ' Your access stays open.', 'stop'
         if recognize(message, source) in ('startdiscord', 'stopdiscord', 'refreshsetup'):
-            from marionette.chat.permissions import require_reset
+            from marionette.chat.permissions import require_owner
             try:
-                require_reset(identity, self.profiles)
+                require_owner(identity, self.profiles)
             except PermissionError as error:
                 return str(error), 'stop'
             if recognize(message, source) == 'refreshsetup':
@@ -309,9 +197,9 @@ class Conversation:
             action = self.discord_control.start if recognize(message, source) == 'startdiscord' else self.discord_control.stop
             return action(), 'stop'
         if recognize(message, source) == 'shutdown':
-            from marionette.chat.permissions import require_reset
+            from marionette.chat.permissions import require_owner
             try:
-                require_reset(identity, self.profiles)  # Same saved-owner authorization, no reset.
+                require_owner(identity, self.profiles)  # Same saved-owner authorization, no reset.
             except PermissionError as error:
                 return str(error), 'stop'
             save('user', 'input', message, 'received')
@@ -322,10 +210,10 @@ class Conversation:
             return answer, 'shutdown'
         command = recognize(message, source)
         if command in ('resetmemory', 'resetskills', 'resetall'):
-            from marionette.chat.permissions import require_reset
+            from marionette.chat.permissions import require_owner
             from marionette.memory.memory_reset import reset_memory
             try:
-                require_reset(identity, self.profiles)
+                require_owner(identity, self.profiles)
             except PermissionError as error:
                 return str(error), 'stop'
             if command == 'resetskills':
@@ -341,7 +229,7 @@ class Conversation:
             answer = execute_clear(self, identity)
             save('assistant', 'notice', answer, 'stop')
             return answer, 'stop'
-        request_identity = self.bind_turn(identity, identifier, message=message)
+        request_identity = binding.bind_turn(self, identity, identifier, message=message)
         candidate, removed, tokens = fit_history(
             self.history, message_with_identity(message, request_identity) if identity else message,
             self.api.count, self.capacity, self.reserve)
@@ -377,7 +265,7 @@ class Conversation:
             with self.generation_lock:
                 self.generating = False
             if self.browser_mode:
-                self.bind_browser(identity)
+                binding.bind_browser(self, identity)
             if reasoning:
                 save('assistant', 'reasoning', ''.join(reasoning), finish)
         if not answer.strip():

@@ -26,6 +26,7 @@ from marionette.memory.data_migration import migrate_personal_paths
 from marionette.memory.soul import Soul
 from marionette.model.inference import API
 from marionette.persistence.storage import Store
+from marionette.tools import binding
 
 
 def observe(line, facts):
@@ -53,18 +54,18 @@ def chat(api, capacity, store=None, session_id=None, *, on_startup=None):
     conversation = Conversation(api, capacity, profiles, selected, ContactNotes(data / 'contact_notes'),
                                 store, session_id, soul=soul)
     selected_identity = profiles.resolve('terminal', selected['uuid'])
-    conversation.bind_soul(selected_identity)
+    binding.bind_soul(conversation, selected_identity)
     api.prepare([])
     from marionette.skills.library import SkillLibrary
     conversation.skills = SkillLibrary(data)
-    conversation.bind_skills(selected_identity)
+    binding.bind_skills(conversation, selected_identity)
     from marionette.interfaces.discord_access import DiscordAccess
     conversation.discord_access = DiscordAccess(data)
-    conversation.bind_scratchpads(selected['uuid'])
-    conversation.bind_log_query()
+    binding.bind_scratchpads(conversation, selected['uuid'])
+    binding.bind_log_query(conversation)
     from marionette.browser.tool import mode
     conversation.browser_mode = mode()
-    conversation.bind_browser(selected_identity)
+    binding.bind_browser(conversation, selected_identity)
     diagnostics.log(f'Context policy: capacity={capacity}, reply_budget={conversation.reserve}, '
         f'next_message_allowance={min(2048, capacity // 8)}; setup facts available through query_logs.')
     address = os.environ.get('MARIONETTE_SESSION_SOCKET')

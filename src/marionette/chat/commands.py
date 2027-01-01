@@ -80,14 +80,14 @@ def execute_clear(conversation, identity):
 
 def execute_operator(conversation, command, identity):
     """Operator observations/actions use existing local components, never generation."""
-    from marionette.chat.permissions import require_reset
+    from marionette.chat.permissions import require_owner
     import json
     import time
     import http.client
     c = conversation
     if command != 'context':
         try:
-            require_reset(identity, c.profiles)
+            require_owner(identity, c.profiles)
         except PermissionError as error:
             return str(error)
     if command == 'cancel':

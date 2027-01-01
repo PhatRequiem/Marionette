@@ -1,4 +1,4 @@
-"""Command authorization for the resolved sender's own conversation."""
+"""Authorize actions against the resolved sender and saved account mapping."""
 
 
 def require_command(command, identity, conversation_id):
@@ -10,7 +10,8 @@ def require_command(command, identity, conversation_id):
         raise PermissionError('Permission denied: you can only clear your own conversation.')
 
 
-def require_reset(identity, profiles):
+def require_owner(identity, profiles):
+    """Recheck the source account even when the supplied contact UUID matches."""
     if not identity or profiles is None or identity.get('contact_uuid') != profiles.data['owner_uuid']:
         raise PermissionError('Access Denied')
     try:

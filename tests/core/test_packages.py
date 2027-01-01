@@ -7,7 +7,7 @@ import unittest
 from tests.checkout import ROOT
 
 SRC = ROOT / 'src'
-GROUPS = ('chat', 'model', 'memory', 'skills', 'browser', 'interfaces', 'persistence', 'logs')
+GROUPS = ('chat', 'model', 'tools', 'memory', 'skills', 'browser', 'interfaces', 'persistence', 'logs')
 RUNNERS = {'storage', 'log_query', 'log_snapshot', 'log_router', 'log_view', 'browser_driver', 'discord_bot'}
 
 

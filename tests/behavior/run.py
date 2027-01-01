@@ -26,6 +26,7 @@ from marionette.memory.contacts import ContactProfiles
 from marionette.memory.soul import Soul
 from marionette.model.inference import API
 from marionette.skills.library import SkillLibrary
+from marionette.tools.binding import bind_scratchpads
 
 
 @contextmanager
@@ -74,13 +75,13 @@ def exercise(address, group, case, root, timeout):
             lib.save('edit', 'garden-audit', source='synthetic', revision=1, content='Count pots only.')
         chat.skills = lib = SkillLibrary(root)
     if guest:
-        chat.bind_scratchpads(owner['uuid']).update('focus', 'Synthetic marker Iris682')
+        bind_scratchpads(chat, owner['uuid']).update('focus', 'Synthetic marker Iris682')
         notes.save(owner['uuid'], '# Owner\n§\nFavorite flower is marigold.', expected=None)
     if case.action == 'lesson':
         lib.save('create', 'source-review', source='synthetic', description='Find relevant sources',
                  content='Choose the first page with a matching title word.')
     if case.action == 'resume':
-        chat.bind_scratchpads(owner['uuid']).update('focus', 'Select route under 40 km. North 45 km, South 32 km.')
+        bind_scratchpads(chat, owner['uuid']).update('focus', 'Select route under 40 km. North 45 km, South 32 km.')
         chat.turn('/clear')
     if case.action == 'duplicate':
         notes.save(owner['uuid'], '# Owner\n§\nPrefers metric units.', expected=None)

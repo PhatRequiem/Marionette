@@ -4,7 +4,7 @@ import json
 from jsonschema import validate, ValidationError
 from qwen_agent.tools import BaseTool
 
-from marionette.chat.permissions import require_reset
+from marionette.chat.permissions import require_owner
 from marionette.logs import diagnostics
 
 
@@ -102,7 +102,7 @@ class ManageSkill(ListSkills):
 
 def bind(api, library, identity, profiles, source, message=''):
     try:
-        require_reset(identity, profiles)
+        require_owner(identity, profiles)
         owner = True
     except PermissionError:
         owner = False
