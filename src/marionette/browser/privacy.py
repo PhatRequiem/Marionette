@@ -55,7 +55,8 @@ class SearchPrivacy:
             self.blocked.update(terms(identity.get(key) or ''))
         self.private_names = {tuple(terms(name)) for name in identity.get('private_skill_matches', ())}
         private = [identity.get('contact_notes', {}).get('content', '')]
-        private.extend(pad['content'] for pad in identity.get('scratchpads', {}).values())
+        for key in ('scratchpads', 'personal_scratchpads'):
+            private.extend(pad['content'] for pad in identity.get(key, {}).values())
         self.phrases = set()
         for text in private:
             self.protect_text(text)

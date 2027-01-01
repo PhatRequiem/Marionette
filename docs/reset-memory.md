@@ -14,7 +14,8 @@ This is an application command, processed before model inference. It does not de
 
 ## What /resetmemory and /resetall clear
 
-- All terminal and Discord model histories, all [contact scratchpads](scratchpads.md), pending preparation, soul name and personal description, and previous soul revisions.
+- All terminal and Discord model histories, pending preparation, soul name and personal description, and previous soul revisions.
+- Marionette’s own [scratchpad](scratchpads.md) and every contact pad, including saved sections in SQLite.
 - All contact notes and all contacts except Phat. The [fresh registry](../src/marionette/memory/contacts.py) preserves the owner UUID, name `Phat`, owner status and Discord service/account ID pairs. It sets fresh timestamps, clears preferred name and timezone, and discards other fields on both the profile and account links.
 - Saved conversation messages, old sessions, logs, protected error windows, and the recorder's RAM buffer.
 - Recognized local memory backups and exports in the active data directory. No new memory backup is made.
@@ -30,7 +31,7 @@ The [file planner](../src/marionette/memory/reset_files.py) checks the entire me
 | `contacts/` | Active `profiles.json` and an optional matching `profiles.v1.backup.json` |
 | `contact_notes/` | Valid contact notes named by canonical UUID with the `.md` extension |
 | `soul/` | Active `profile.json` and an optional valid `export.json` with the same UUID |
-| `conversations/` | Active `marionette.sqlite3` and its WAL/SHM sidecars, recognized current-format `backup.sqlite3` and `export.sql`, and empty `archive/` or `exports/` directories |
+| `conversations/` | Active `marionette.sqlite3` and its WAL/SHM sidecars, recognized schema 5 or 6 copies of `backup.sqlite3` and `export.sql`, and empty `archive/` or `exports/` directories |
 | `session/` | Live `log-session.json` and the chat socket when present |
 
 Unexpected entries, links, mounted folders or files, ambiguous archives, legacy identity directories or an alternate database location block the command. The application checks Linux `/proc/self/mountinfo` for bind mounts, including those on the same disk. It refuses the reset if it cannot read the mount table.

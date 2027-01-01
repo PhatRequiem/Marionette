@@ -16,7 +16,7 @@ Select a terminal profile and wait for **Ready**. Use `/help` for commands and `
 
 ## Reviewing the code
 
-[chat.sh](scripts/native-linux/chat.sh) starts recording and launches [session.py](src/marionette/session.py), which owns the local server. Terminal and Discord share one model slot. Each conversation has separate active history. Linked accounts share contact notes and a temporary scratchpad. Restarting chat starts fresh histories. SQLite keeps saved messages.
+[chat.sh](scripts/native-linux/chat.sh) starts recording and launches [session.py](src/marionette/session.py), which owns the local server. Terminal and Discord share one model slot. Each conversation has a separate active history that starts fresh on restart. Linked accounts share contact notes and a scratchpad. SQLite keeps saved messages, each contact’s scratchpad and Marionette’s own [shared scratchpad](docs/scratchpads.md).
 
 Use the [architecture guide](docs/architecture.md) to [locate a module](docs/architecture.md#reviewing-the-code), [trace a request](docs/architecture.md#request-lifecycle) or extend the application. Run `./scripts/native-linux/verify.sh` for [offline verification](docs/setup.md#verification).
 

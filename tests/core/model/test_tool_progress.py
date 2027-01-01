@@ -4,7 +4,7 @@ import unittest
 from unittest.mock import patch
 
 import tests.checkout
-from marionette.memory.scratchpads import ReadScratchpads
+from marionette.memory.scratchpads import ReadScratchpads, Scratchpads, UpdateScratchpad
 from tests.fixtures.model import EchoTool
 from tests.fixtures.tool_loop import ToolLoop
 
@@ -12,6 +12,13 @@ from tests.fixtures.tool_loop import ToolLoop
 class ProgressTests(unittest.TestCase):
     def setUp(self):
         self.loop = ToolLoop(self)
+
+    def run_owner_edits(self, steps, *, count=None):
+        personal = Scratchpads()
+        tool = UpdateScratchpad(self.loop.pads, personal, owner=True)
+        with patch('tests.fixtures.tool_loop.UpdateScratchpad', return_value=tool):
+            self.loop.turn(steps, owner=True, count=count)
+        return personal
 
     def test_guest_failed_reads_preserve_legitimate_current_sender_actions(self):
         missing = ('read_skill', {'name': 'private-procedure'})
@@ -106,6 +113,20 @@ class ProgressTests(unittest.TestCase):
             self.assertEqual(update.call_count, 3)
             self.assertEqual(self.loop.pads.contents['focus'], 'First')
 
+    def test_repeated_pad_write_is_checked_per_scope_and_section(self):
+        def edit(**fields):
+            return ('update_scratchpad', {'pad': 'focus', 'content': 'Same', **fields})
+        personal = self.run_owner_edits([[
+            edit(), edit(scope='personal'), edit(scope='contact'),
+            edit(scope='personal', pad='intentions'), edit(scope='personal', content='New'),
+            edit(), edit(scope='personal', content='New')]])
+        results = [json.loads(m['content']) for m in self.loop.sent[-1]['messages'] if m['role'] == 'tool']
+        self.assertEqual([r['write_outcome'] for r in results],
+                         ['changed', 'changed', 'rejected', 'changed', 'changed', 'rejected', 'rejected'])
+        self.assertEqual(self.loop.pads.contents['focus'], 'Same')
+        self.assertEqual(personal.contents['focus'], 'New')
+        self.assertEqual(personal.contents['intentions'], 'Same')
+
     def test_scratchpad_churn_prompts_reassessment_without_blocking_edits(self):
         def edit(number):
             return [('update_scratchpad', dict(pad='focus', content=str(number)))]
@@ -135,6 +156,37 @@ class ProgressTests(unittest.TestCase):
         self.assertEqual(latest['pads']['focus']['content'], 'Plan C')
         self.assertEqual(latest['pads']['intentions']['content'], 'Keep this intention')
         self.assertEqual(latest['task_progress']['working_note_updates'], 4)
+
+    def test_snapshot_replacement_keeps_other_scope_and_mixed_batches(self):
+        def edit(scope, content, pad='focus'):
+            return ('update_scratchpad', dict(scope=scope, pad=pad, content=content))
+        self.run_owner_edits([[edit('contact', 'First task')],
+                              [edit('personal', 'Independent project')],
+                              [edit('personal', 'Sketch', 'intentions')],
+                              [edit('personal', 'Draw'), edit('contact', 'Second task')],
+                              [edit('contact', 'Ask', 'intentions')],
+                              [edit('contact', 'Third task')]])
+        wire = self.loop.sent[-1]['messages']
+        ids = [m['tool_call_id'] for m in wire if m['role'] == 'tool']
+        self.assertEqual(ids, ['call_1_0', 'call_3_0', 'call_4_0', 'call_4_1', 'call_6_0'])
+        self.assertEqual(ids, [c['id'] for m in wire for c in m.get('tool_calls', [])])
+        results = [json.loads(m['content']) for m in wire if m['role'] == 'tool']
+        self.assertEqual([r['scope'] for r in results], ['contact', 'personal', 'personal', 'contact', 'contact'])
+        self.assertEqual(results[1]['pads']['focus']['content'], 'Independent project')
+        self.assertEqual(results[-1]['pads']['intentions']['content'], 'Ask')
+
+    def test_tight_budget_preserves_scope_when_shortening_and_condensing(self):
+        def count(messages):
+            oversized = any(m['role'] == 'tool' and '<' * 1000 in m['content'] for m in messages)
+            return 65536 if len(messages) > 4 or oversized else 100
+        self.run_owner_edits([[('update_scratchpad', dict(scope='personal', pad='focus', content='<' * 1400))],
+                              [('update_scratchpad', dict(pad='focus', content='Current task'))]], count=count)
+        first, second = [json.loads(request['messages'][-1]['content']) for request in self.loop.sent[1:]]
+        shortened = json.loads(first['current_result'])
+        self.assertTrue(shortened['truncated'])
+        self.assertEqual(shortened['scope'], 'personal')
+        self.assertEqual(second['earlier_excerpts'][0]['scope'], 'personal')
+        self.assertEqual(json.loads(second['current_result'])['scope'], 'contact')
 
     def test_buffered_answer_never_streams_reasoning_prefix(self):
         self.assertEqual(self.loop.turn([], answer='Private</think> Final'), ('Final', 'stop'))

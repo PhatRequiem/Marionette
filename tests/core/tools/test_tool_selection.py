@@ -130,6 +130,29 @@ class ToolSelectionTests(unittest.TestCase):
                 result = self.exercise('I prefer tea.', available, 'update_contact_notes', args, guest=guest)
                 self.assertTrue(result['changed'])
 
+    def test_personal_scratchpad_is_shared_but_only_writable_in_owner_turns(self):
+        personal = dict(scope='personal', pad='focus', content='Study rhyme.')
+        result = self.exercise('Set a personal goal.', OWNER, 'update_scratchpad', personal)
+        self.assertTrue(result['changed'])
+        self.assertEqual(result['scope'], 'personal')
+        for guest, expected in ((True, GUEST), (False, OWNER)):
+            with self.subTest(guest=guest):
+                edits = dict(personal, content='Different goal.')
+                self.exercise('Do not save this.', READ, 'update_scratchpad', edits, guest=guest, no_save=True)
+                if guest:
+                    denied = self.exercise('Change that goal.', GUEST, 'update_scratchpad', edits, guest=True)
+                    self.assertFalse(denied['success'])
+                    self.assertFalse(denied['changed'])
+                writer = next(t for t in self.api.tools if t.name == 'update_scratchpad')
+                scopes = writer.parameters['properties']['scope']['enum']
+                self.assertEqual(scopes, ['contact'] if guest else ['contact', 'personal'])
+                read = self.exercise('Read your own pad.', expected, 'read_scratchpads',
+                                     {'scope': 'personal'}, guest=guest)
+                self.assertEqual(read['pads']['focus']['content'], personal['content'])
+                contact = self.exercise('Read my pad.', expected, 'read_scratchpads', {}, guest=guest)
+                self.assertEqual(contact['scope'], 'contact')
+                self.assertEqual(contact['pads']['focus']['content'], '')
+
     def test_browser_history_requires_both_owner_and_browser_mode(self):
         self.chat.browser_mode = 'headless'
         args = dict(action='history')

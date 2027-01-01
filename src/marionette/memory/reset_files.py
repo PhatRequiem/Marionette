@@ -10,7 +10,16 @@ from marionette import paths
 from marionette.memory.contact_notes import ContactNotes, split_notes
 from marionette.memory.contacts import valid_name
 from marionette.memory.soul import Soul
-from marionette.persistence.migrations import SCHEMA_VERSION, schema_version
+from marionette.persistence.migrations import schema_version
+
+# A pending reset can still refer to a backup or export made before an upgrade.
+# Recognize only the specific formats checked here, independently of writable opens.
+_TABLES_V5 = {
+    'sessions', 'messages', 'events', 'diagnostic_batches', 'retention_state',
+    'failures', 'error_evidence', 'failure_events', 'recent_diagnostics',
+    'memory_epoch', 'sqlite_sequence',
+}
+_BACKUP_TABLES = {5: _TABLES_V5, 6: _TABLES_V5 | {'scratchpads'}}
 
 
 def _profile_backup(path: Path) -> bool:
@@ -41,11 +50,7 @@ def _database_backup(path: Path) -> bool:
     uri = path.absolute().as_uri() + '?mode=ro&immutable=1'
     with closing(sqlite3.connect(uri, uri=True)) as db:
         tables = {row[0] for row in db.execute("SELECT name FROM sqlite_schema WHERE type='table'")}
-        return schema_version(db) == SCHEMA_VERSION and tables == {
-            'sessions', 'messages', 'events', 'diagnostic_batches', 'retention_state',
-            'failures', 'error_evidence', 'failure_events', 'recent_diagnostics',
-            'memory_epoch', 'sqlite_sequence',
-        }
+        return tables == _BACKUP_TABLES.get(schema_version(db))
 
 
 def _sql_export(path: Path) -> bool:
@@ -57,7 +62,8 @@ def _sql_export(path: Path) -> bool:
     return (start.startswith(b'BEGIN TRANSACTION;\nCREATE TABLE diagnostic_batches (')
             and b'CREATE INDEX messages_conversation ON messages(session_id, conversation_id, id);' in end
             and b'CREATE INDEX evidence_message ON error_evidence(session_id,message_id,event_id);' in end
-            and end.endswith(f'COMMIT;\nPRAGMA user_version={SCHEMA_VERSION};\n'.encode()))
+            and any(end.endswith(f'COMMIT;\nPRAGMA user_version={version};\n'.encode())
+                    for version in _BACKUP_TABLES))
 
 
 def _recognized(path: Path) -> bool:

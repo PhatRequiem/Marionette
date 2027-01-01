@@ -92,6 +92,33 @@ class ResetFileTests(unittest.TestCase):
         self.descriptor.parent.rmdir()
         self.assertEqual(memory_files(self.root, self.database, live=False), [self.legacy])
 
+    def test_pre_upgrade_copies_are_recognized_without_migration_during_recovery(self):
+        self.store.db.execute('DROP TABLE scratchpads')
+        self.store.db.execute('PRAGMA user_version=5')
+        copy = self.database.with_name('backup.sqlite3')
+        backup(self.database, copy)
+        sql = self.database.with_name('export.sql')
+        with closing(open_read(self.database)) as source, sql.open('w') as stream:
+            export_sql(source, stream)
+        original = copy.read_bytes(), sql.read_bytes()
+        with closing(Store(self.database)) as upgraded:
+            self.assertEqual(upgraded.db.execute('PRAGMA user_version').fetchone()[0], 6)
+        self.assertCountEqual(memory_files(self.root, self.database, live=False), [copy, sql, self.legacy])
+        self.assertEqual((copy.read_bytes(), sql.read_bytes()), original)
+        sql.write_bytes(original[1].replace(b'user_version=5;', b'user_version=7;'))
+        self.assert_refused()
+
+    def test_backup_table_set_must_match_its_version(self):
+        copy = self.database.with_name('backup.sqlite3')
+        backup(self.database, copy)
+        with closing(sqlite3.connect(copy)) as db:
+            db.execute('PRAGMA user_version=5')  # The v6 table is unexpected in this version.
+        self.assert_refused()
+        with closing(sqlite3.connect(copy)) as db:
+            db.execute('PRAGMA user_version=6')
+            db.execute('DROP TABLE scratchpads')
+        self.assert_refused()
+
     def test_unknown_files_and_legacy_trees_block_the_whole_plan(self):
         for name in ('contacts/SECRET.json', 'soul/identity.json', 'session/SECRET',
                      'session/log-session.tmp', 'conversations/custom.sqlite3', 'conversations/archive',

@@ -6,7 +6,7 @@ import json
 from typing import TYPE_CHECKING
 
 from marionette.chat import commands
-from marionette.chat.context import fit_history
+from marionette.chat.context import MessageTooLarge, fit_history
 from marionette.logs import diagnostics
 from marionette.memory.contacts import message_with_identity
 from marionette.tools import binding
@@ -85,12 +85,33 @@ class Turn:
             if conversation.browser_mode:
                 binding.release_browser(conversation.api)
 
+    def _fit(self, request_identity):
+        conversation = self.conversation
+        text = self.message.text
+
+        def fit(identity):
+            content = message_with_identity(text, identity) if identity else text
+            return fit_history(conversation.history, content, conversation.api.count,
+                               conversation.capacity, conversation.reserve)
+
+        try:
+            return fit(request_identity)
+        except MessageTooLarge:
+            # Persistent, character-limited pads can still exceed the token budget.
+            # Leave room to inspect or clear them without deleting saved work.
+            compact = dict(request_identity or {})
+            omitted = [scope for key, scope in (('scratchpads', 'contact'), ('personal_scratchpads', 'personal'))
+                       if compact.pop(key, None)]
+            if not omitted:
+                raise
+            compact['scratchpads_omitted'] = {'scopes': omitted, 'reason': 'Input budget. Use read_scratchpads.'}
+            diagnostics.log('Scratchpad snapshots omitted to fit input budget.')
+            return fit(compact)
+
     def _complete(self, request_identity, on_delta):
         conversation = self.conversation
         text = self.message.text
-        content = message_with_identity(text, request_identity) if self.identity else text
-        candidate, removed, tokens = fit_history(conversation.history, content, conversation.api.count,
-                                                 conversation.capacity, conversation.reserve)
+        candidate, removed, tokens = self._fit(request_identity)
         diagnostics.log(f'Prompt budget: {tokens} tokens + {conversation.reserve} reply allowance < '
                         f'{conversation.capacity}; removed_exchanges={removed}.')
         if removed:

@@ -45,6 +45,10 @@ class ResetInterruptionTests(unittest.TestCase):
                               content='SYNTHETIC_SKILL', description='Demo')
         self.private = self.root/'skills/learned/private-example/SKILL.md'
         self.store.event(self.session, 'terminal', b'SYNTHETIC_HISTORY')
+        with self.store.db:
+            self.store.db.execute("INSERT INTO scratchpads VALUES ('contact', ?, 'focus', 'SYNTHETIC_PAD', "
+                                  "'2027-01-01T00:00:00+00:00', ?, 'terminal:example')",
+                                  (self.owner['uuid'], self.session))
         self.enterContext(patch('marionette.logs.diagnostics.log'))
 
     def interrupt(self, command='/resetmemory'):
@@ -68,6 +72,7 @@ class ResetInterruptionTests(unittest.TestCase):
                                  BEGIN SELECT RAISE(ABORT, 'synthetic transaction failure'); END""")
         self.interrupt('/resetall')
         self.assertEqual(self.store.db.execute('SELECT raw FROM events').fetchone()[0], b'SYNTHETIC_HISTORY')
+        self.assertEqual(self.store.db.execute('SELECT content FROM scratchpads').fetchone()[0], 'SYNTHETIC_PAD')
         self.assertEqual(self.store.db.execute('SELECT generation FROM memory_epoch').fetchone()[0], '')
         self.recover()
         self.assertFalse(self.marker.exists())
@@ -144,5 +149,6 @@ class ResetInterruptionTests(unittest.TestCase):
         self.recover()
         self.assertFalse(self.marker.exists())
         with closing(sqlite3.connect(self.db)) as db:
+            self.assertEqual(db.execute('SELECT * FROM scratchpads').fetchall(), [])
             self.assertEqual(db.execute('PRAGMA integrity_check').fetchone()[0], 'ok')
             self.assertEqual(db.execute('PRAGMA foreign_key_check').fetchall(), [])

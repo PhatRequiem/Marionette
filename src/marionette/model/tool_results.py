@@ -69,7 +69,9 @@ def write_feedback(name: str, result: object, *, pad_updates: int = 0) -> str:
     elif data.get('success') is True and data.get('changed') is True:
         verdict = 'changed'
         report = {
-            'update_scratchpad': 'Only this sender’s temporary working notes changed.',
+            'update_scratchpad': ('Your personal scratchpad changed. It is saved and shared across contacts.'
+                                  if data.get('scope') == 'personal' else
+                                  'Only this sender’s saved scratchpad changed.'),
             'update_contact_notes': 'Only this sender’s notes changed. This cannot change the shared soul or skills.',
             'update_soul': 'Shared identity updated. This does not edit sender notes.',
             'manage_skill': 'Private procedure updated. This does not grant new tool access.',

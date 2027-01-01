@@ -45,7 +45,8 @@ class TaskProgress:
 
     def observe(self, name, args, data, outcome):
         if name != 'browser':
-            if name == 'update_scratchpad' and data.get('success') and args.get('pad') == 'focus':
+            if (name == 'update_scratchpad' and data.get('success') and args.get('pad') == 'focus'
+                    and data.get('scope', args.get('scope', 'contact')) == 'contact'):
                 self.focus = str(args.get('content', ''))[:160]
             if name in ('list_skills', 'read_skill', 'query_logs', 'manage_skill', 'update_soul'):
                 self.local[name] = outcome

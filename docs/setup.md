@@ -82,7 +82,7 @@ Use the same absolute overrides for setup and every process that needs the corre
 | Override | Default | Applies to |
 |---|---|---|
 | `MARIONETTE_DATA_DIR` | `data/` | Contacts, notes, soul, private skills, browser sessions, Discord configuration, session sockets and the defaults below |
-| `MARIONETTE_LOG_DIR` | `conversations/` under the active data directory | The `marionette.sqlite3` database used by chat, storage and queries. [Live memory reset](reset-memory.md) requires the standard location. |
+| `MARIONETTE_LOG_DIR` | `conversations/` under the active data directory | The `marionette.sqlite3` database used by chat, [scratchpads](scratchpads.md), storage and queries. [Live memory reset](reset-memory.md) requires the standard location. |
 | `MARIONETTE_SETUP_DATASHEET_PATH` | `setup-datasheet.md` under the active data directory | The [private setup report](setup-datasheet.md) used by chat and queries |
 
 Explicit [query options](log-queries.md#run-a-form) take precedence. The checkout’s `data/downloads/` cache and `data/.chat.lock` stay in place even with an alternate data directory.

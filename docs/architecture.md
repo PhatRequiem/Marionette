@@ -34,7 +34,7 @@ Choose a package under [src/marionette/](../src/marionette/) according to the be
 
 1. **Receive and parse.** The terminal parses input locally. Discord sends an admitted DM through the [Unix socket](../src/marionette/interfaces/connection.py). `Conversation.submit_discord` queues the parsed message with its sender, correlation ID and reset generation. Owner cancellation can interrupt generation without waiting in that queue.
 2. **Select the conversation.** Under the turn lock, `Conversation.process` joins the previous preparation worker and commits its result to the originating history. `Turn.run` checks admission and resolves the sender for conversation actions. Help can return before registration. Command handlers perform their own actions without generating a model reply.
-3. **Prepare the request.** For an ordinary message, the application records the input, binds sender data and tools, then fits the history to the available budget. The clock, scratchpad snapshot and skill hints stay with the current request.
+3. **Prepare the request.** For an ordinary message, the application records the input, binds sender data and tools, then fits the history to the available budget. The clock, scratchpad snapshots and skill hints stay with the current request.
 4. **Generate and dispatch.** The [model adapter](qwen-agent.md#tool-selection) uses the same tool selection for prompt guidance, schemas, token counting, dispatch and capability reports. A completed tool batch can lead to another request. Tool results stay in the working exchange.
 5. **Commit and deliver.** A valid final answer commits the fitted exchange and schedules [cache preparation](context.md#between-turn-preparation). Cancellation or generation failure leaves active history unchanged. Previously committed input, captured reasoning and completed tool changes can remain. A later Discord delivery failure also leaves a completed exchange intact.
 
@@ -43,9 +43,9 @@ Choose a package under [src/marionette/](../src/marionette/) according to the be
 | Scope | What to preserve |
 |---|---|
 | Conversation | `terminal:<contact UUID>` and `discord:<account ID>` select separate [in-memory histories](context.md#conversation-routing). A new session starts with empty histories. |
-| Contact | Linked accounts share durable notes and a session scratchpad by contact UUID. Resolve authority from the [saved account mapping](contacts.md#saved-mapping). Terminal profile selection assumes a trusted local operator. |
-| Shared identity and procedures | Contacts share the soul. Only the owner may edit it or manage private procedures. Public [foundational skills](skills.md#what-ships) guide the model. The application enforces access independently of instructions in skills, messages and web pages. |
-| Records | [SQLite](storage.md#what-is-stored) holds durable messages. Routine diagnostics live in the recorder’s [rolling RAM buffer](log-retention.md#shutdown-saving-and-limits) until orderly shutdown. A crash can lose unsaved diagnostics. Model log queries have [bounded access](log-queries.md#results-and-limits). |
+| Contact | Linked accounts share persistent notes and a scratchpad by contact UUID. Resolve authority from the [saved account mapping](contacts.md#saved-mapping). Terminal profile selection assumes a trusted local operator. |
+| Shared identity and procedures | The soul and Marionette’s own [scratchpad](scratchpads.md) are shared across contacts. Only owner turns may change either or manage private procedures. Public [foundational skills](skills.md#what-ships) guide the model. The application enforces access independently of instructions in skills, messages and web pages. |
+| Records | [SQLite](storage.md#what-is-stored) holds durable messages and scratchpads. Routine diagnostics live in the recorder’s [rolling RAM buffer](log-retention.md#shutdown-saving-and-limits) until orderly shutdown. A crash can lose unsaved diagnostics. Model log queries have [bounded access](log-queries.md#results-and-limits). |
 
 ## Python conventions
 

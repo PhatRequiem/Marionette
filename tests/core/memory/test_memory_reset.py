@@ -74,9 +74,11 @@ class MemoryResetTests(unittest.TestCase):
                 conversation.skills = SkillLibrary(root)
                 conversation.skills.save('create', 'example', source='test', description='Demo', content='One')
                 conversation.skills.save('edit', 'example', source='test', revision=1, content='Two')
-                old_pads = scratchpads_for(conversation, 'other')
-                old_pads.update('focus', 'OLD_SECRET')
-                scratchpads_for(conversation, owner['uuid']).update('intentions', 'OLD_SECRET')
+                old_pads = scratchpads_for(conversation, other['uuid'])
+                personal = scratchpads_for(conversation, uid, scope='personal')
+                for pads in (old_pads, personal, scratchpads_for(conversation, owner['uuid'])):
+                    pads.update('focus', 'OLD_SECRET', message_id='local:00000000-0000-0000-0000-000000000001')
+                self.assertEqual(store.db.execute('SELECT count(*) FROM scratchpads').fetchone()[0], 3)
                 conversation.histories={'terminal:test':[{'role':'user','content':'OLD_SECRET'}], 'discord:123':[{'role':'user','content':'old'}]}
                 capture=ROOT/'src/marionette/storage.py'
                 processes=[]
@@ -114,9 +116,14 @@ class MemoryResetTests(unittest.TestCase):
                     self.assertFalse(api.closing.is_set())
                     self.assertEqual(conversation.histories,{})
                     self.assertFalse(any(old_pads.contents.values()))
+                    self.assertFalse(any(personal.contents.values()))
+                    self.assertEqual(store.db.execute('SELECT count(*) FROM scratchpads').fetchone()[0], 0)
+                    with self.assertRaisesRegex(ValueError, 'reset'):
+                        personal.update('focus', 'OLD_SECRET', message_id='discord:11')
                     if source == 'terminal':
-                        self.assertEqual(list(conversation.scratchpads), [owner['uuid']])
-                        self.assertFalse(any(conversation.scratchpads[owner['uuid']].contents.values()))
+                        self.assertEqual(set(conversation.scratchpads), {('contact', owner_id), ('personal', uid)})
+                        for pads in conversation.scratchpads.values():
+                            self.assertFalse(any(pads.contents.values()))
                     else:
                         self.assertEqual(conversation.scratchpads, {})
                     self.assert_reset_owner(profiles, owner_id, reset_started)

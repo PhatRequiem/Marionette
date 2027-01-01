@@ -9,11 +9,16 @@ if TYPE_CHECKING:
     from marionette.chat.conversation import Conversation
 
 
-def scratchpads_for(conversation, contact_uuid):
+def scratchpads_for(conversation: 'Conversation', owner_uuid: str, *, scope: str = 'contact'):
+    from marionette.memory.scratchpad_storage import ScratchpadStore
     from marionette.memory.scratchpads import Scratchpads
-    if contact_uuid not in conversation.scratchpads:
-        conversation.scratchpads[contact_uuid] = Scratchpads()
-    return conversation.scratchpads[contact_uuid]
+    key = (scope, owner_uuid)
+    if key not in conversation.scratchpads:
+        storage = None
+        if conversation.store is not None:
+            storage = ScratchpadStore(conversation.store, conversation.session_id, scope, owner_uuid)
+        conversation.scratchpads[key] = Scratchpads(storage)
+    return conversation.scratchpads[key]
 
 
 def _supply_notes(conversation, identity):
@@ -89,13 +94,18 @@ def _context(conversation, identity, identifier, count_only, message):
         if identity is None:
             raise ValueError('Contact notes require a resolved sender identity.')
         notes = _supply_notes(conversation, identity)
-    soul = conversation.soul.read()['revisions'][-1] if conversation.soul is not None else None
-    pads = None
+    profile = conversation.soul.read() if conversation.soul is not None else None
+    soul = profile['revisions'][-1] if profile is not None else None
+    pads = personal = None
     request_identity = identity
     if identity is not None:
         pads = scratchpads_for(conversation, identity['contact_uuid'])
         if any(pads.contents.values()):
             request_identity = dict(identity, scratchpads=pads.read())
+        if profile is not None:
+            personal = scratchpads_for(conversation, profile['uuid'], scope='personal')
+            if any(personal.contents.values()):
+                request_identity = dict(request_identity, personal_scratchpads=personal.read())
         if conversation.skills is not None and message and not count_only:
             request_identity = _add_guidance(conversation, request_identity, message, owner)
 
@@ -104,7 +114,8 @@ def _context(conversation, identity, identifier, count_only, message):
         database = conversation.store.db.execute('PRAGMA database_list').fetchone()[2]
     return registry.ToolContext(
         conversation=conversation, identity=identity, request_identity=request_identity, owner=owner,
-        identifier=identifier, message=message, notes=notes, soul=soul, pads=pads, database=database)
+        identifier=identifier, message=message, notes=notes, soul=soul, pads=pads,
+        personal_pads=personal, database=database)
 
 
 def release_browser(api):

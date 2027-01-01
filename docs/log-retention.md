@@ -28,10 +28,10 @@ on exit. Payload limits are not a strict process-RSS limit: SQLite indexes/free
 pages, Python objects, temporary copies, and protected error evidence need
 additional RAM. Old batches are discarded, not periodically written to disk.
 
-Structured conversation messages, terminal transcripts, and the Discord stream
-continue using the on-disk database. Those are outside the routine diagnostic
-RAM buffer and can still generate disk writes. This change reduces diagnostic
-writes; it does not promise zero SSD activity or a measured endurance gain.
+Structured conversation messages, [scratchpad edits](scratchpads.md), terminal
+transcripts and the Discord stream use the on-disk database. These writes are
+independent of the routine diagnostic RAM buffer. The buffer reduces diagnostic
+writes. Actual SSD endurance gains remain unmeasured.
 
 ## Live views and IDs
 
@@ -103,8 +103,8 @@ The saved 500 MB payload budget does not cap the entire database file. Conversat
 records, terminal/Discord output, protected evidence, indexes, and WAL need extra
 space. SQLite reuses deleted pages; the file need not shrink. No live `VACUUM`,
 compression, or rotated text files are added. Schema 2 introduced the retention
-tables. The [current database](storage.md#what-is-stored) uses schema 5. The RAM
-buffer requires no separate on-disk format.
+tables in the [conversation database](storage.md#what-is-stored). The RAM buffer
+requires no separate on-disk format.
 
 ## Operator commands
 

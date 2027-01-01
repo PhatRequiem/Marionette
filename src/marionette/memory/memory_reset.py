@@ -89,4 +89,4 @@ def reset_memory(conversation, *, include_skills=False):
     conversation.resetting = False
     skills = ('Original skills restored. Personal skills and revisions removed.' if include_skills
               else 'Skills retained, including any personal details in them.')
-    return 'Memory reset. Soul, contact notes, and all chat histories cleared. Your owner profile and both permanent IDs were preserved. ' + skills
+    return 'Memory reset. Soul, contact notes, scratchpads and all chat histories cleared. Your owner profile and both permanent IDs were preserved. ' + skills

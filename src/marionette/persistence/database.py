@@ -85,7 +85,7 @@ class Store:
             if not self.db.execute('SELECT 1 FROM sessions WHERE id=?', (session,)).fetchone():
                 raise ValueError('Unknown active session.')
             for table in ('failure_events', 'failures', 'error_evidence', 'recent_diagnostics',
-                          'events', 'diagnostic_batches', 'messages'):
+                          'events', 'diagnostic_batches', 'messages', 'scratchpads'):
                 self.db.execute('DELETE FROM ' + table)
             self.db.execute('DELETE FROM sessions WHERE id<>?', (session,))
             self.db.execute('UPDATE sessions SET started_at=?,ended_at=NULL WHERE id=?', (now(), session))

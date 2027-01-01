@@ -3,7 +3,7 @@ import sqlite3
 
 from marionette.persistence import log_metadata, retention
 
-SCHEMA_VERSION = 5
+SCHEMA_VERSION = 6
 
 SCHEMA = '''
 CREATE TABLE sessions (id TEXT PRIMARY KEY, started_at TEXT NOT NULL, ended_at TEXT);
@@ -44,6 +44,18 @@ def _migrate_reset_boundary(db: sqlite3.Connection) -> None:
     db.execute('PRAGMA user_version=4')
 
 
+def _migrate_scratchpads(db: sqlite3.Connection) -> None:
+    # Start empty. Earlier scratchpads existed only in a running chat.
+    db.execute("""CREATE TABLE scratchpads (
+        scope TEXT NOT NULL CHECK(scope IN ('personal', 'contact')),
+        owner_uuid TEXT NOT NULL,
+        section TEXT NOT NULL CHECK(section IN ('focus', 'working_space', 'intentions')),
+        content TEXT NOT NULL, updated_at TEXT NOT NULL,
+        session_id TEXT NOT NULL REFERENCES sessions(id), message_id TEXT NOT NULL,
+        PRIMARY KEY(scope, owner_uuid, section))""")
+    db.execute('PRAGMA user_version=6')
+
+
 def initialize(db: sqlite3.Connection) -> None:
     """Reject unknown databases before changing their journal or schema."""
     version = schema_version(db)
@@ -67,3 +79,5 @@ def initialize(db: sqlite3.Connection) -> None:
             _migrate_reset_boundary(db)
         if schema_version(db) == 4:
             log_metadata.migrate(db)
+        if schema_version(db) == 5:
+            _migrate_scratchpads(db)

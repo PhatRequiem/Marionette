@@ -27,7 +27,7 @@ Type `/startdiscord` in main chat to connect in the background. For foreground o
 
 ## Commands
 
-- Everyone can use `/help`, inspect context usage with `/context` and clear their own active history with `/clear`. Saved messages and notes remain.
+- Everyone can use `/help`, inspect context usage with `/context` and clear their own active history with `/clear`. Saved messages, notes and scratchpads remain.
 - The owner can use `/status`, `/connections`, `/ddm`, `/cancel` and `/shutdown` from either interface. The terminal owner can also control Discord and run `/refreshsetup` to update the [private setup report](docs/setup-datasheet.md).
 - **Owner resets run without confirmation.** Read [what each reset clears](docs/reset-memory.md) before using `/resetmemory`, `/resetskills` or `/resetall`. Successful resets keep the model loaded. If a memory reset is interrupted, follow [restart recovery](docs/reset-memory.md#interrupted-reset-recovery).
 
@@ -37,4 +37,4 @@ Use `/stopdiscord` in the owner terminal or press Ctrl+C in the foreground Disco
 
 To stop everything, type `/exit` in main chat or press Ctrl+C there. Allow the recorder to finish saving. Press Enter in each diagnostic window afterward to close it.
 
-The next launch starts with fresh active histories. [SQLite](docs/storage.md) keeps saved conversations. Routine diagnostics stay in [recorder RAM](docs/log-retention.md) until orderly shutdown. A forced kill or crash can lose unsaved diagnostics.
+The next launch starts with fresh active histories. [SQLite](docs/storage.md) keeps saved conversations. Marionette automatically receives her own [scratchpad](docs/scratchpads.md) and the current contact’s pad when they have content. Routine diagnostics stay in [recorder RAM](docs/log-retention.md) until orderly shutdown. A forced kill or crash can lose unsaved diagnostics.

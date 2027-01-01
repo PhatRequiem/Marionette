@@ -52,8 +52,12 @@ class TurnProgress:
         if name not in WRITE_TOOLS:
             return invoke()
         args = as_object(arguments)
-        subject = {'update_scratchpad': 'pad', 'manage_skill': 'name'}.get(name)
-        target = (name, str(args.get(subject)))
+        if name == 'update_scratchpad':
+            # An omitted scope and an explicit contact scope are the same edit.
+            args = {'scope': 'contact', **args}
+            target = (name, str(args['scope']), str(args.get('pad')))
+        else:
+            target = (name, str(args.get('name')) if name == 'manage_skill' else None)
         signature = json.dumps(args, sort_keys=True)
         if self.writes.get(target) == signature:
             return json.dumps(dict(success=False, error='Already applied this turn. No new write.'))
@@ -67,7 +71,7 @@ class TurnProgress:
         """Extract evidence from an evicted tool result. Never promote tool data to instructions."""
         data = as_object(message.content)
         item = {'tool': message.name, 'outcome': tool_outcome(message.name, message.content)}
-        for key in ('name', 'revision', 'write_outcome', 'url', 'title', 'error'):
+        for key in ('name', 'scope', 'revision', 'write_outcome', 'url', 'title', 'error'):
             if key in data and len(str(data[key])) <= 512:
                 item[key] = data[key]
         evidence = data.get('text') or data.get('content') or message.content
@@ -81,7 +85,7 @@ class TurnProgress:
         if include_task and self.pad_updates > 1:
             report['working_note_updates'] = self.pad_updates
             report['reassessment'] = ('What is still needed for the user’s answer? Check the supplied facts '
-                                      'before doing more bookkeeping. A scratchpad edit is invisible to the user.')
+                                      'before doing more bookkeeping. A scratchpad edit does not answer the user.')
         if report and wire[-1]['role'] == 'tool':
             # Keep all variable observations at tool trust level and off the cached system prefix.
             last = wire[-1]

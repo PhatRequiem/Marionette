@@ -348,11 +348,11 @@ class SkillsTests(unittest.TestCase):
             self.assertIn('manage_skill', {t.name for t in api.tools})
             self.assertNotIn('Guest conversation.', sent[-1]['messages'][0]['content'])
             histories = c.histories.copy()
-            c.scratchpads[owner['uuid']].update('focus', 'Keep this')
+            c.scratchpads['contact', owner['uuid']].update('focus', 'Keep this')
             self.assertIn('Skills reset', c.turn('/resetskills', source='discord', sender_id='123')[0])
             self.assertFalse(self.lib.root.exists())
             self.assertEqual(c.histories, histories)
-            self.assertEqual(c.scratchpads[owner['uuid']].contents['focus'], 'Keep this')
+            self.assertEqual(c.scratchpads['contact', owner['uuid']].contents['focus'], 'Keep this')
 
     def test_automatic_guidance_is_bounded_and_foundational(self):
         self.lib.save('edit', 'contact-management', revision=1, content='Private marker', source='test')

@@ -12,6 +12,7 @@ from unittest.mock import patch
 
 from tests.checkout import ROOT
 from marionette.logs.router import format_event
+from marionette.persistence import migrations
 from marionette.persistence.storage import Store, open_read, view_log, backup
 
 
@@ -26,7 +27,15 @@ class StorageTests(unittest.TestCase):
 
     def rows(self, db):
         return {table: [tuple(r) for r in db.execute(f'SELECT * FROM {table} ORDER BY 1')]
-                for table in ('sessions', 'messages', 'events')}
+                for table in ('sessions', 'messages', 'events', 'scratchpads')}
+
+    def seed_scratchpads(self):
+        with self.store.db:
+            self.store.db.executemany(
+                'INSERT INTO scratchpads(scope,owner_uuid,section,content,updated_at,session_id,message_id) '
+                'VALUES (?, ?, ?, ?, ?, ?, ?)',
+                [(scope, 'synthetic', 'focus', content, '2027-01-01T01:00:00+00:00', self.session, 'discord:1234')
+                 for scope, content in [('personal', 'Plan 🌷'), ('contact', "Garden's\r\nlayout")]])
 
     def seed(self):
         self.store.event(self.session, 'diagnostic', b'Client: [message discord:1234] test\x00\xff\x1b[32m\n')
@@ -74,6 +83,7 @@ class StorageTests(unittest.TestCase):
 
     def test_backup_restore_and_sql_export_restore(self):
         self.seed()
+        self.seed_scratchpads()
         for content in ("before\x00after 'quoted' 🌷\x00", "line\r\nnext", "'quoted'"):
             self.store.message(self.session, 'discord:1234', 'discord:42', None,
                                'discord', '42', 'assistant', 'answer', content, 'stop')
@@ -82,13 +92,58 @@ class StorageTests(unittest.TestCase):
         with closing(open_read(target)) as restored:
             self.assertEqual(self.rows(restored), self.rows(self.store.db))
             self.assertEqual(restored.execute('PRAGMA integrity_check').fetchone()[0], 'ok')
+            self.assertEqual(restored.execute('PRAGMA foreign_key_check').fetchall(), [])
         with self.assertRaises(FileExistsError):
             backup(self.path, target)
         dump = subprocess.check_output([sys.executable, str(ROOT / 'src/marionette/storage.py'), str(self.path), 'export'], text=True)
         with closing(sqlite3.connect(Path(self.temp.name) / 'imported.sqlite3')) as imported:
             imported.executescript(dump)
             self.assertEqual(self.rows(imported), self.rows(self.store.db))
-            self.assertEqual(imported.execute('PRAGMA user_version').fetchone()[0], 5)
+            self.assertEqual(migrations.schema_version(imported), migrations.SCHEMA_VERSION)
+            self.assertEqual(imported.execute('PRAGMA foreign_key_check').fetchall(), [])
+
+    def test_schema_five_upgrade_rolls_back_and_retries_without_replaying_messages(self):
+        self.seed()
+        original = self.rows(self.store.db)
+        self.store.db.execute('DROP TABLE scratchpads')
+        self.store.db.execute('PRAGMA user_version=5')
+        self.store.close()
+        migrate = migrations._migrate_scratchpads
+
+        def interrupt(db):
+            migrate(db)
+            raise RuntimeError('interrupted after creating scratchpads')
+
+        with patch.object(migrations, '_migrate_scratchpads', interrupt), self.assertRaises(RuntimeError):
+            Store(self.path)
+        with closing(open_read(self.path)) as old:
+            self.assertEqual(migrations.schema_version(old), 5)
+            self.assertIsNone(old.execute("SELECT 1 FROM sqlite_schema WHERE name='scratchpads'").fetchone())
+        with closing(Store(self.path)) as upgraded:
+            self.assertEqual(migrations.schema_version(upgraded.db), 6)
+            self.assertEqual(self.rows(upgraded.db), original)
+            self.assertEqual(upgraded.db.execute('PRAGMA integrity_check').fetchone()[0], 'ok')
+
+    def test_reset_clears_both_scratchpad_scopes_before_removing_sessions(self):
+        self.seed_scratchpads()
+        self.store.end(self.session)
+        active = self.store.start()
+        self.store.reset_memory(active, 'fresh')
+        self.assertEqual(self.store.db.execute('SELECT * FROM scratchpads').fetchall(), [])
+        self.assertEqual([row[0] for row in self.store.db.execute('SELECT id FROM sessions')], [active])
+        self.assertEqual(self.store.db.execute('PRAGMA foreign_key_check').fetchall(), [])
+
+    def test_scratchpad_sections_require_valid_scope_unique_key_and_known_session(self):
+        self.seed_scratchpads()
+        original = self.rows(self.store.db)
+        for scope, section, session in [('other', 'focus', self.session), ('contact', 'other', self.session),
+                                        ('contact', 'focus', self.session), ('contact', 'intentions', 'missing')]:
+            with self.subTest(scope=scope, section=section, session=session):
+                with self.assertRaises(sqlite3.IntegrityError), self.store.db:
+                    self.store.db.execute(
+                        "INSERT INTO scratchpads VALUES (?, 'synthetic', ?, 'changed', ?, ?, 'discord:5678')",
+                        (scope, section, '2027-01-02T00:00:00+00:00', session))
+        self.assertEqual(self.rows(self.store.db), original)
 
     def test_failed_backup_removes_only_its_incomplete_destination(self):
         target = Path(self.temp.name) / 'backup.sqlite3'

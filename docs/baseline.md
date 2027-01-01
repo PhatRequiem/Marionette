@@ -80,7 +80,7 @@ python scripts/native-linux/setup.py
 
 Follow the [tagged setup guide](https://github.com/PhatRequiem/Marionette/blob/baseline-v4/docs/setup.md) for V4’s pinned weights and runtime. Rebuild virtual environments at the new path. For Discord, run `./scripts/native-linux/setup-discord.sh` and restore or enter credentials locally before launch. Stop any other instance using that bot.
 
-**Use a separate data directory for V4.** Its [storage code](https://github.com/PhatRequiem/Marionette/blob/baseline-v4/src/marionette/storage.py) accepts schemas through version 4. It cannot open the current schema 5 database. Keep later data and path overrides separate and use only compatible copies.
+**Use a separate data directory for V4.** Its [storage code](https://github.com/PhatRequiem/Marionette/blob/baseline-v4/src/marionette/storage.py) accepts schemas through version 4. It cannot open [newer database schemas](storage.md#what-is-stored). Keep later data and path overrides separate and use only compatible copies.
 
 Before first launch, privately restore `data/contacts/profiles.json` and `data/soul/profile.json` if preserving permanent IDs. Restore matching notes and the database only if wanted; use the [V4 recovery procedure](https://github.com/PhatRequiem/Marionette/blob/baseline-v4/docs/storage.md#backup-and-restore) with chat stopped. Never mix old WAL/SHM sidecars with a different database. A fresh checkout without those private records creates new IDs. Do not restore stale session sockets. Restore credentials with mode 600; they are never in Git.
 

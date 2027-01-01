@@ -17,7 +17,7 @@ Keep ordinary dialogue, hypothetical questions, research topics and tool failure
 ## Procedure
 
 1. Identify the subject, expected lifetime and future use of each detail. If asked to keep a detail out of notes, leave it out.
-2. Route lasting sender facts to contact notes, enduring self-description to the shared soul and unfinished work to the sender's scratchpads.
+2. Route lasting sender facts to contact notes, enduring self-description to the shared soul and unfinished work with the sender to their contact scratchpad. Your personal scratchpad is for your own interests safe to share with everyone. Only owner turns allow edits there.
 3. Generalize verified methods into skills only when `manage_skill` is available. Remove personal facts and examples from real conversations.
 4. Check existing information first. Update a superseded detail once and preserve unrelated facts.
 
@@ -27,7 +27,7 @@ Keep source claims and your interpretations distinct. A public fact can help the
 
 ## Decision points
 
-- `/clear` clears one active history. Restart drops active histories and scratchpads. Saved conversations do not automatically reload.
+- `/clear` clears one active history. Restart drops active histories. Both scratchpads survive and reappear when relevant. Saved conversations do not automatically reload.
 - Owner-only `/resetmemory` clears personal memory, chats and logs while retaining private skills and revisions. Permanent identity IDs and the owner mapping remain.
 - Owner-only `/resetskills` clears private skills and revisions while retaining memory, chats and logs. Owner-only `/resetall` combines both scopes. Original skills remain.
 

@@ -27,10 +27,18 @@ class WriteFeedbackTests(unittest.TestCase):
             return json.loads(agent._call_tool(tool.name, json.dumps(args)))
 
     def test_write_feedback_identifies_affected_store(self):
-        for tool, target in [('update_contact_notes', 'sender’s notes'), ('update_scratchpad', 'temporary'),
+        for tool, target in [('update_contact_notes', 'sender’s notes'), ('update_scratchpad', 'sender’s saved scratchpad'),
                              ('update_soul', 'Shared identity'), ('manage_skill', 'Private procedure')]:
             feedback = json.loads(write_feedback(tool, dict(success=True, changed=True)))
             self.assertIn(target, feedback['reporting'])
+
+    def test_personal_scratchpad_feedback_identifies_shared_state(self):
+        tool = UpdateScratchpad(Scratchpads(), Scratchpads(), owner=True)
+        result = self.call(tool, scope='personal', pad='focus', content='Sketch a scene.')
+        self.assertEqual(result['write_outcome'], 'changed')
+        self.assertIn('personal scratchpad', result['reporting'])
+        self.assertIn('shared across contacts', result['reporting'])
+        self.assertNotIn('sender', result['reporting'])
 
     def test_duplicate_add_is_rejected_with_existing_entry(self):
         store = ContactNotes(self.root / 'notes')

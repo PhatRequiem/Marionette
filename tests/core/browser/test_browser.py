@@ -98,13 +98,14 @@ class BrowserTests(unittest.TestCase):
         tool = Browser('Email violet@example.org', 'headless', lambda: False,
                        identity={'display_name': 'TestOwner', 'preferred_name': 'SampleAlias',
                                  'contact_notes': {'content': 'private green orchard'},
-                                 'scratchpads': {'focus': {'content': 'internal blue project'}}},
+                                 'scratchpads': {'focus': {'content': 'internal blue project'}},
+                                 'personal_scratchpads': {'intentions': {'content': 'private silver idea'}}},
                        history=['my password is FernLemon'])
         for action in ('search', 'news'):
             for query in ('violet', 'a@example.org', 'a＠example.org', '123-45-6789',
                           '(555) 555 0101', '12 Green Street', '10.0.0.2', 'https://example.org',
                           'sk-testkey123456', 'api_key=example', 'passWord is apple', 'FernLemon',
-                          'testowner', 'SampleAlias', 'private green orchard', 'internal blue project',
+                          'testowner', 'SampleAlias', 'private green orchard', 'internal blue project', 'private silver idea',
                           '123_456_789', 'site:server.local', 'site:localhost', 'site:10.0.0.1',
                           'site:example.org a@example.org', 'site:example.org testowner/project',
                           'hf_synthetic123456', 'ghp_example123456', '/home/demo/file', '../notes',

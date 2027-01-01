@@ -6,6 +6,10 @@ import time
 from marionette.logs import diagnostics
 
 
+class MessageTooLarge(ValueError):
+    """Even with no history, the formatted request would exceed the input budget."""
+
+
 def reply_allowance(capacity):
     return min(32768, capacity // 2)
 
@@ -34,7 +38,7 @@ def fit_history(history, message, count, capacity, reserve):
         if tokens + reserve < capacity:
             return candidate, removed, tokens
         if len(candidate) <= 1:
-            raise ValueError('This message is too large. Shorten the message; history is unchanged.')
+            raise MessageTooLarge('This message is too large. Shorten the message; history is unchanged.')
         del candidate[:2]  # oldest complete user/assistant exchange
         removed += 1
 

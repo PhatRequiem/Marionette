@@ -67,10 +67,10 @@ class Coordinator(Agent):
         return batch
 
     def _append_round(self, current: list[Message], batch: list[Message]) -> None:
-        # A full pad snapshot supersedes the preceding pad-only batch.
-        if self.rounds and self.pad_snapshot(batch):
+        # A snapshot covers all sections of one scope. Keep mixed batches intact.
+        if self.rounds and (scope := self.pad_snapshot_scope(batch)):
             previous = self.working[-self.rounds[-1]:]
-            if self.pad_snapshot([msg for msg in previous if msg.role == 'function']):
+            if self.pad_snapshot_scope([msg for msg in previous if msg.role == 'function']) == scope:
                 size = self.rounds.pop()
                 del self.working[-size:]
         self.working.extend(current)
@@ -78,11 +78,16 @@ class Coordinator(Agent):
         self.rounds.append(len(current) + len(batch))
 
     @staticmethod
-    def pad_snapshot(batch: list[Message]) -> bool:
+    def pad_snapshot_scope(batch: list[Message]) -> str | None:
         if not batch or any(m.name != 'update_scratchpad' for m in batch):
-            return False
+            return None
         results = [as_object(m.content) for m in batch]
-        return bool(results[-1].get('pads')) and all(r.get('success') is True for r in results)
+        scope = results[-1].get('scope')
+        if scope not in ('contact', 'personal') or not results[-1].get('pads'):
+            return None
+        if all(r.get('success') is True and r.get('scope') == scope for r in results):
+            return scope
+        return None
 
     def compact(self) -> None:
         """Keep the objective, system context and newest tool batch structurally intact."""
@@ -110,8 +115,10 @@ class Coordinator(Agent):
             excerpt = self.progress.excerpts.pop()
             content = result_json({'truncated': True, **excerpt})
             if len(content) > RESULT_LIMIT:
-                content = result_json({'truncated': True, 'outcome': excerpt['outcome'],
-                                       'excerpt': excerpt['excerpt'][:120]})
+                brief = {'truncated': True, 'outcome': excerpt['outcome'], 'excerpt': excerpt['excerpt'][:120]}
+                if excerpt.get('scope') in ('personal', 'contact'):
+                    brief['scope'] = excerpt['scope']
+                content = result_json(brief)
             message.content = content
             return
         raise ValueError('Objective and latest tool exchange exceed context budget; history is unchanged.')

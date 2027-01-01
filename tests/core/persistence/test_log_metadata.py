@@ -5,6 +5,7 @@ import unittest
 
 import tests.checkout
 from marionette.persistence.log_metadata import COLUMNS, extract
+from marionette.persistence.migrations import SCHEMA_VERSION
 from marionette.persistence.ram_logs import RamLogs
 from marionette.persistence.storage import Store
 
@@ -55,6 +56,7 @@ class MetadataTests(unittest.TestCase):
             raw=b'Client: [message discord:1] Runtime usage: {"prompt_tokens":10}\n'
             identifier=store.event(session,'diagnostic',raw)
             # Reconstruct the exact pre-search schema by dropping added columns/indexes.
+            store.db.execute('DROP TABLE scratchpads')
             for table in ('events','error_evidence'):
                 store.db.execute(f'DROP INDEX {table}_type_time')
                 store.db.execute(f'DROP INDEX {table}_operation')
@@ -64,7 +66,7 @@ class MetadataTests(unittest.TestCase):
             migrated=Store(path);self.addCleanup(migrated.close)
             row=migrated.db.execute('SELECT * FROM events WHERE id=?',(identifier,)).fetchone()
             self.assertEqual((row['raw'],row['session_id'],row['event_type']), (raw,session,'model_usage'))
-            self.assertEqual(migrated.db.execute('PRAGMA user_version').fetchone()[0],5)
+            self.assertEqual(migrated.db.execute('PRAGMA user_version').fetchone()[0],SCHEMA_VERSION)
             plan=migrated.db.execute("EXPLAIN QUERY PLAN SELECT id FROM events WHERE session_id=? AND event_type=? ORDER BY recorded_at,id",(session,'model_usage')).fetchall()
             self.assertTrue(any('events_type_time' in r[3] for r in plan))
             self.assertEqual(migrated.db.execute('PRAGMA foreign_key_check').fetchall(),[])

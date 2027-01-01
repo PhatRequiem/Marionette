@@ -30,6 +30,7 @@ class ToolContext:
     notes: str | None
     soul: dict | None
     pads: Scratchpads | None
+    personal_pads: Scratchpads | None
     database: str | None
     tool_names: tuple[str, ...] = ()
 
@@ -61,12 +62,12 @@ def _soul(ctx):
 
 def _read_pads(ctx):
     from marionette.memory.scratchpads import ReadScratchpads
-    return ReadScratchpads(ctx.pads)
+    return ReadScratchpads(ctx.pads, ctx.personal_pads)
 
 
 def _update_pad(ctx):
     from marionette.memory.scratchpads import UpdateScratchpad
-    return UpdateScratchpad(ctx.pads)
+    return UpdateScratchpad(ctx.pads, ctx.personal_pads, owner=ctx.owner, message_id=ctx.identifier)
 
 
 def _list_skills(ctx):
@@ -114,11 +115,11 @@ REGISTRY = {
         prompts=(Prompt.IDENTITY,)),
     'read_scratchpads': ToolSpec(
         _read_pads, lambda ctx: ctx.pads is not None,
-        'scratchpad-management', 'Read temporary working notes for the current contact',
+        'scratchpad-management', 'Read the current contact’s or Marionette’s shared working notes',
         owner_only=False, writes=False, external=False),
     'update_scratchpad': ToolSpec(
         _update_pad, lambda ctx: ctx.pads is not None,
-        'scratchpad-management', 'Edit temporary working notes for the current contact',
+        'scratchpad-management', 'Edit the current contact’s working notes or, on owner turns, Marionette’s',
         owner_only=False, writes=True, external=False,
         action=('pad', ('focus', 'working_space', 'intentions'))),
     'list_skills': ToolSpec(
