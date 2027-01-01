@@ -11,11 +11,10 @@ import threading
 import unittest
 from unittest.mock import patch
 
-ROOT = Path(__file__).resolve().parents[2]
-sys.path.insert(0, str(ROOT / 'src/marionette'))
-import retention
-from log_snapshot import database_snapshot
-from storage import Store, SCHEMA, backup, open_read, view_log
+from tests.checkout import ROOT
+from marionette import retention
+from marionette.log_snapshot import database_snapshot
+from marionette.storage import Store, SCHEMA, backup, open_read, view_log
 
 
 class RetentionTests(unittest.TestCase):
@@ -190,13 +189,12 @@ class RetentionTests(unittest.TestCase):
 
     def test_crash_commits_partial_window_and_recovery_can_finish_it(self):
         code = """import os,sys
-sys.path.insert(0, sys.argv[1])
-from storage import Store
-s=Store(sys.argv[2])
-s.event(sys.argv[3], 'diagnostic', b'0.1 E runtime: crash fixture\\n')
+from marionette.storage import Store
+s=Store(sys.argv[1])
+s.event(sys.argv[2], 'diagnostic', b'0.1 E runtime: crash fixture\\n')
 os._exit(0)
 """
-        subprocess.run([sys.executable,'-c',code,str(ROOT/'src/marionette'),str(self.path),self.session],check=True)
+        subprocess.run([sys.executable, '-c', code, str(self.path), self.session], cwd=ROOT / 'src', check=True)
         self.assertEqual(self.errors()[0]['remaining'],20)
         self.assertEqual(self.errors()[0]['state'],'collecting')
         for i in range(20): self.event()

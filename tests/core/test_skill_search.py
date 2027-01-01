@@ -2,13 +2,12 @@
 import hashlib
 import json
 from pathlib import Path
-import sys
 import tempfile
 import unittest
 from unittest.mock import patch
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[2] / 'src/marionette'))
-from skills import SkillLibrary, render
+import tests.checkout
+from marionette.skills import SkillLibrary, render
 
 
 class SkillSearchTests(unittest.TestCase):
@@ -43,7 +42,7 @@ class SkillSearchTests(unittest.TestCase):
         self.assertEqual(self.names('quality   control'), ['dd'])
         self.assertEqual(self.names('results quality'), [])
         self.assertEqual(self.names(''), ['aa', 'bb', 'cc-verify', 'dd', 'ee', 'verify'])
-        with patch('skills.PAGE_SIZE', 2):
+        with patch('marionette.skills.PAGE_SIZE', 2):
             self.assertEqual(self.names('verify'), ['verify', 'dd'])
             self.assertEqual(self.names('verify', page=2), ['ee', 'cc-verify'])
             self.assertEqual(self.library.listing(query='verify', page=2)['next_page'], 3)
@@ -137,14 +136,14 @@ class SkillSearchTests(unittest.TestCase):
         self.assertEqual(self.names('...'), [])
 
     def test_whitespace_duplicates_and_visible_overlap_hints(self):
-        from skill_tools import ListSkills
+        from marionette.skill_tools import ListSkills
         create = dict(action='create', name='garden', description='Review', source='test',
                       content='Count pots. Check drainage.')
         self.library.save(**create)
         with self.assertRaisesRegex(ValueError, 'Duplicate blocked'):
             self.library.save(**(create | dict(name='copy', content='Count    pots.\nCheck drainage.')))
         proposed = 'Check the pot count and inspect drainage.'
-        with patch('diagnostics.log') as log:
+        with patch('marionette.diagnostics.log') as log:
             owner = ListSkills(self.library, True, 'test')
             guest = ListSkills(self.library, False, 'test')
             args = dict(compare_content=proposed)
@@ -157,7 +156,7 @@ class SkillSearchTests(unittest.TestCase):
         self.assertEqual(result['possible_overlaps'], ['garden'])
 
     def test_damaged_private_skills_isolated_without_disclosure_or_reset(self):
-        from skill_tools import ListSkills
+        from marionette.skill_tools import ListSkills
         self.library.save('create', 'broken', description='Private', content='Private', source='test')
         self.library.save('edit', 'verify', content='Private', revision=1, source='test')
         broken = self.library.root / 'learned/broken/SKILL.md'
@@ -169,7 +168,7 @@ class SkillSearchTests(unittest.TestCase):
         self.assertEqual(self.names('', owner=True), ['working'])
         self.assertEqual(self.names(''), ['verify'])
         self.assertNotIn('warning', self.library.listing())
-        with patch('diagnostics.log') as log:
+        with patch('marionette.diagnostics.log') as log:
             listing = json.loads(ListSkills(self.library, True, 'test').call({}))
             self.assertIn('verify', listing['warning'])
             self.assertIn('warning', str(log.call_args))

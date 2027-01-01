@@ -14,8 +14,13 @@ import tarfile
 import tempfile
 import urllib.request
 
-ROOT = Path(__file__).resolve().parents[2]
-MANIFEST = json.loads(Path(__file__).with_name("downloads.json").read_text())
+if __name__ == "__main__":
+    sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "src"))
+
+from marionette import paths
+
+ROOT = paths.ROOT
+MANIFEST = json.loads(paths.MANIFEST.read_text(encoding="utf-8"))
 
 
 def digest(path):
@@ -66,7 +71,7 @@ def install_model(spec, root):
         if (not isinstance(data, dict) or not isinstance(data.get("models"), list)
                 or not all(isinstance(item, dict) for item in data["models"])):
             raise RuntimeError("Unrecognized shared model catalog. Original preserved.")
-        target = root / spec["directory"] / spec["filename"]
+        target = paths.model_path(spec, root)
         entry = {key: spec[key] for key in ("provider", "family", "size", "variant", "precision", "upstream", "sha256")}
         entry.update(path=str(target.relative_to(root)), artifact_revision=spec["revision"],
                      artifact_source="https://huggingface.co/" + spec["repository"],
@@ -153,12 +158,8 @@ def install():
     spec = MANIFEST["runtime"]
     archive = ROOT / "data/downloads" / spec["url"].rsplit("/", 1)[-1]
     download(spec, archive)
-    apps_root = Path(os.environ.get("MARIONETTE_APPS_DIR") or Path.home() / "AI Infrastructure" / "AI Apps").expanduser().resolve()
-    destination = apps_root / spec["directory"] / spec["version"]
-    install_runtime(archive, destination, spec["executable"])
-    models_root = Path(os.environ.get("MARIONETTE_MODELS_DIR") or Path.home() / "AI Infrastructure" / "AI Local Models").expanduser().resolve()
-    model = MANIFEST["model"]
-    install_model(model, models_root)
+    install_runtime(archive, paths.runtime_dir(spec), spec["executable"])
+    install_model(MANIFEST["model"], paths.models_dir())
     subprocess.run(["bash", str(ROOT / "scripts/native-linux/setup-agent.sh")], check=True)
     print("Setup complete. Run ./scripts/native-linux/chat.sh", flush=True)
 

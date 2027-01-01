@@ -1,12 +1,10 @@
 """Advisory ranking and private discovery use only synthetic data."""
-from pathlib import Path
-import sys
 import tempfile
 import unittest
 from unittest.mock import patch
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[2] / 'src/marionette'))
-from skills import SkillLibrary
+import tests.checkout
+from marionette.skills import SkillLibrary
 
 
 class SelectionTests(unittest.TestCase):

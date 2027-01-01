@@ -1,5 +1,4 @@
 """Conversation policy: idle preparation, exact budgets, and failed turns."""
-import importlib.util
 import io
 import json
 import os
@@ -15,15 +14,9 @@ import httpx
 from openai import OpenAI
 from unittest.mock import patch
 
-ROOT = Path(__file__).resolve().parents[2]
-sys.path.insert(0, str(ROOT / 'src/marionette'))
-spec = importlib.util.spec_from_file_location('client', ROOT / 'src/marionette/session.py')
-client = importlib.util.module_from_spec(spec)
-spec.loader.exec_module(client)
-import context
-import inference
-import terminal
-from style import COLORS
+from tests.checkout import ROOT
+from marionette import context, inference, session as client, terminal
+from marionette.style import COLORS
 
 
 class ClientTests(unittest.TestCase):
@@ -39,7 +32,7 @@ class ClientTests(unittest.TestCase):
         self.addCleanup(environment.stop)
 
     def test_heading_uses_name_at_first_answer_chunk_and_falls_back_when_cleared(self):
-        from soul import Soul
+        from marionette.soul import Soul
         soul = Soul(Path(os.environ['MARIONETTE_DATA_DIR']) / 'profile.json')
         output = io.StringIO()
         with patch('sys.stdout', output):
@@ -67,7 +60,7 @@ class ClientTests(unittest.TestCase):
                      http_client=httpx.Client(transport=httpx.MockTransport(handle)))
         output = io.StringIO()
         api = inference.API('http://127.0.0.1:1')
-        with patch('inference.OpenAI', return_value=sdk), patch('diagnostics.log') as logged, patch('sys.stdout', output), patch.object(output, 'isatty', return_value=True), patch.dict(os.environ, {'TERM': 'xterm'}):
+        with patch('marionette.inference.OpenAI', return_value=sdk), patch('marionette.diagnostics.log') as logged, patch('sys.stdout', output), patch.object(output, 'isatty', return_value=True), patch.dict(os.environ, {'TERM': 'xterm'}):
             answer, finish = api.reply([{'role': 'user', 'content': 'Two plus two?'}], 1024, on_delta=terminal.ReplyDisplay())
         self.assertEqual((answer, finish), ('Four.', 'stop'))
         self.assertTrue(sent[0]['chat_template_kwargs']['enable_thinking'])
@@ -95,7 +88,7 @@ class ClientTests(unittest.TestCase):
                     http_client=httpx.Client(transport=httpx.MockTransport(lambda request:
                         httpx.Response(200, headers={'content-type': 'text/event-stream'}, text=payload))))
                 api = inference.API('http://localhost')
-                with patch('inference.OpenAI', return_value=sdk), patch('diagnostics.log') as logged:
+                with patch('marionette.inference.OpenAI', return_value=sdk), patch('marionette.diagnostics.log') as logged:
                     if finish:
                         self.assertEqual(api.reply([{'role': 'user', 'content': 'hello'}], 100), ('PUBLIC', finish))
                         self.assertIn('Reasoning: "PRIVATE"', [call.args[0] for call in logged.call_args_list])
@@ -115,7 +108,7 @@ class ClientTests(unittest.TestCase):
                 text='data: {"choices":[{"delta":{"content":"Hi"},"finish_reason":"stop"}]}\n\ndata: [DONE]\n\n')
         sdk = OpenAI(base_url='http://localhost/v1', api_key='EMPTY',
             http_client=httpx.Client(transport=httpx.MockTransport(handle)))
-        with patch('inference.OpenAI', return_value=sdk):
+        with patch('marionette.inference.OpenAI', return_value=sdk):
             api = inference.API('http://localhost')
             api.model_id = 'synthetic-model.gguf'
             self.assertEqual(api.reply(messages, 32768), ('Hi', 'stop'))
@@ -138,7 +131,7 @@ class ClientTests(unittest.TestCase):
                     self.reserve = reserve
                     return 'answer', 'stop'
             api = FakeAPI()
-            with patch('builtins.input', side_effect=['1', 'hello', '/exit']), patch('diagnostics.log'), patch('sys.stdout', io.StringIO()):
+            with patch('builtins.input', side_effect=['1', 'hello', '/exit']), patch('marionette.diagnostics.log'), patch('sys.stdout', io.StringIO()):
                 client.chat(api, capacity)
                 api.worker.join()
             self.assertEqual(api.reserve, expected)
@@ -181,7 +174,7 @@ class ClientTests(unittest.TestCase):
                     raise RuntimeError('stream interrupted')
                 return 'answer', 'stop'
         api = FakeAPI()
-        with patch('builtins.input', side_effect=['1', 'failed', 'good', '/clear', 'fresh', '/exit']), patch('diagnostics.log'), patch('sys.stdout', io.StringIO()):
+        with patch('builtins.input', side_effect=['1', 'failed', 'good', '/clear', 'fresh', '/exit']), patch('marionette.diagnostics.log'), patch('sys.stdout', io.StringIO()):
             client.chat(api, 8192)
         self.assertEqual([m['content'].split('\n\nMessage:\n', 1)[1] for m in api.sent[1]], ['good'])
         self.assertEqual([m['content'].split('\n\nMessage:\n', 1)[1] for m in api.sent[2]], ['fresh'])
@@ -245,7 +238,7 @@ class PreparationTests(unittest.TestCase):
                 started.set()
                 release.wait(3)
         api = FakeAPI()
-        with patch('diagnostics.log'):
+        with patch('marionette.diagnostics.log'):
             pending = context.Preparation(api, history, 200, 50)
             self.assertTrue(started.wait(2))
             self.assertIs(pending.history, history)
@@ -266,7 +259,7 @@ class PreparationTests(unittest.TestCase):
             def prepare(self, messages):
                 raise RuntimeError('synthetic cache failure')
         history = self.history()
-        with patch('diagnostics.log') as logged:
+        with patch('marionette.diagnostics.log') as logged:
             pending = context.Preparation(FakeAPI(), history, 200, 50)
             self.assertIs(pending.result(), history)
             self.assertTrue(any('synthetic cache failure' in call.args[0] for call in logged.call_args_list))
@@ -279,13 +272,13 @@ class PreparationTests(unittest.TestCase):
             def prepare(self, messages):
                 raise AssertionError('unnecessary prefill')
         history = self.history()
-        with patch('diagnostics.log'):
+        with patch('marionette.diagnostics.log'):
             pending = context.Preparation(FakeAPI(), history, 8192, 512)
             self.assertIs(pending.result(), history)
 
     def test_prepare_excludes_marker_and_leaves_token_boundary(self):
         api = inference.API('http://127.0.0.1:1')
-        with patch.object(inference.secrets, 'token_hex', return_value='test'), patch.object(api, 'json', side_effect=[{'prompt': 'historyMARIONETTE_NEXT_INPUT_testend'}, {'tokens': [1, 2, 3]}, {'timings': {}}]) as request, patch('diagnostics.log'):
+        with patch.object(inference.secrets, 'token_hex', return_value='test'), patch.object(api, 'json', side_effect=[{'prompt': 'historyMARIONETTE_NEXT_INPUT_testend'}, {'tokens': [1, 2, 3]}, {'timings': {}}]) as request, patch('marionette.diagnostics.log'):
             api.prepare(self.history())
         self.assertEqual(request.call_args_list[1].args[1]['content'], 'history')
         self.assertEqual(request.call_args_list[2].args,

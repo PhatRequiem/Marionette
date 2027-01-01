@@ -1,18 +1,16 @@
 """Replay a synthetic browsing turn, including wrong subjects and stale links."""
 import json
-from pathlib import Path
-import sys
 import unittest
 from unittest.mock import patch
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[2] / 'src/marionette'))
-from browser_tool import Browser, PAGE_SIZE
+import tests.checkout
+from marionette.browser_tool import Browser, PAGE_SIZE
 
 
 class BrowserNavigationTests(unittest.TestCase):
     def setUp(self):
         self.browser = Browser('', 'headless', lambda: False)
-        mock = patch('browser_tool.navigate')
+        mock = patch('marionette.browser_tool.navigate')
         self.visit = mock.start()
         self.addCleanup(mock.stop)
         self.visit.return_value = dict(url='https://example.org/search', title='Filmography',

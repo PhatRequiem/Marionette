@@ -33,6 +33,7 @@ Start with these files, in order:
 | File | Responsibility |
 |---|---|
 | [chat.sh](scripts/native-linux/chat.sh) | Launch options, private session files, recorder, and three log windows |
+| [paths.py](src/marionette/paths.py) and [preflight.py](src/marionette/preflight.py) | Resolve checkout and library paths, then check chat dependencies and prompts before startup |
 | [session.py](src/marionette/session.py) | Component startup, server lifetime, readiness, and shutdown |
 | [terminal.py](src/marionette/terminal.py) | Profile selector, typed input, colors, and display of terminal/Discord exchanges |
 | [conversation.py](src/marionette/conversation.py) | Separate histories, sequential turns, identity resolution, and permission checks |

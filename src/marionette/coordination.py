@@ -7,8 +7,8 @@ from qwen_agent import Agent
 from qwen_agent.llm.schema import Message
 from qwen_agent.tools import BaseTool
 
-import diagnostics
-from task_progress import TaskProgress
+from marionette import diagnostics
+from marionette.task_progress import TaskProgress
 
 
 def tool_action(name, arguments):

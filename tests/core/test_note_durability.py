@@ -1,14 +1,12 @@
 """Synthetic sender turns exercising the real note file and tool."""
 import json
-from pathlib import Path
-import sys
 import tempfile
 import unittest
 from unittest.mock import patch
 import uuid
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[2] / 'src/marionette'))
-from contact_notes import ContactNotes, UpdateContactNotes, NoSaveRequested, check_note_source
+import tests.checkout
+from marionette.contact_notes import ContactNotes, UpdateContactNotes, NoSaveRequested, check_note_source
 
 
 class NoteDurabilityTests(unittest.TestCase):
@@ -21,7 +19,7 @@ class NoteDurabilityTests(unittest.TestCase):
 
     def call(self, message, **args):
         tool = UpdateContactNotes(self.store, self.identity, self.store.current(self.identity), message=message)
-        with patch('diagnostics.log'):
+        with patch('marionette.diagnostics.log'):
             return json.loads(tool.call(json.dumps(args)))
 
     def test_context_is_advisory_not_a_veto(self):

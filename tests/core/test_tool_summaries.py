@@ -1,15 +1,13 @@
 """Tool summaries report explicit outcomes without exposing payloads."""
 import io
 import json
-from pathlib import Path
-import sys
 import unittest
 from unittest.mock import patch
 from threading import Event
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[2] / 'src/marionette'))
-from coordination import Coordinator, tool_action, tool_outcome
-from log_view import render
+import tests.checkout
+from marionette.coordination import Coordinator, tool_action, tool_outcome
+from marionette.log_view import render
 from tests.fixtures.model import EchoTool
 
 
@@ -37,7 +35,7 @@ class ToolSummaryTests(unittest.TestCase):
         agent.protocol_tool_id = 'call_123'
         agent.request_number = 2
         for error in (ValueError('private details'), RuntimeError('private details')):
-            with patch.object(tool, 'call', side_effect=error), patch('diagnostics.log') as log:
+            with patch.object(tool, 'call', side_effect=error), patch('marionette.diagnostics.log') as log:
                 result = agent._call_tool(tool.name)
             self.assertIn('An error occurred', result)
             rows = [c.args[0] for c in log.call_args_list if 'summary: ' in c.args[0]]
@@ -46,7 +44,7 @@ class ToolSummaryTests(unittest.TestCase):
             self.assertIn('"protocol_tool_call_id": "call_123"', rows[-1])
             self.assertNotIn('private details', ''.join(rows))
         agent.closing.set()
-        with patch('diagnostics.log') as log, self.assertRaises(RuntimeError):
+        with patch('marionette.diagnostics.log') as log, self.assertRaises(RuntimeError):
             agent._call_tool(tool.name)
         self.assertTrue(any('"outcome": "Failed"' in c.args[0] for c in log.call_args_list))
 

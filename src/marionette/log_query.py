@@ -8,8 +8,12 @@ import re
 import socket
 import time
 
-from diagnostics import message_id as validate_id
-from storage import open_read
+if not __package__:
+    import _checkout
+
+from marionette import paths
+from marionette.diagnostics import message_id as validate_id
+from marionette.storage import open_read
 
 MAX_EVENTS = 256
 MAX_BYTES = 1024 * 1024
@@ -156,7 +160,7 @@ def extract(lookup, rows, identifier, conversation):
                 elif text.startswith('Reply completed: finish_reason='):
                     output['finish_reason']=text.removeprefix('Reply completed: finish_reason=').removesuffix('.');used=True
             elif lookup=='errors':
-                from retention import failure_identity
+                from marionette.retention import failure_identity
                 if failure_identity('diagnostic',raw.encode()):
                     output['failures'].append({'component':failure_identity('diagnostic',raw.encode())[3], 'request_number':req,'tool_number':tool,'detail':text[:300],**ref});used=True
                 elif text.startswith(('Message interrupted:', 'Model Request interrupted:', 'Tool Call interrupted:')):
@@ -212,7 +216,7 @@ def extract(lookup, rows, identifier, conversation):
 
 
 def setup(path):
-    from setup_datasheet import START,END
+    from marionette.setup_datasheet import START,END
     with Path(path).open('rb') as stream:raw=stream.read(128*1024+1)
     if len(raw)>128*1024:raise ValueError('Setup datasheet exceeds limit.')
     text=raw.decode()
@@ -258,7 +262,7 @@ def handle(form, *, database=None, session=None, conversation=None, before_messa
     elif form['lookup']=='status':
         result['data']=current(socket_path)
         if socket_path:
-            from operator_status import probe
+            from marionette.operator_status import probe
             discord=probe(socket_path)
             if discord:
                 result['data']['discord']=discord['discord']
@@ -290,7 +294,7 @@ def handle(form, *, database=None, session=None, conversation=None, before_messa
             if {r[0] for r in scopes}!={conversation}:raise ValueError('Message is outside the bound conversation scope.')
             saved=records(db,session,identifier)
         if live:
-            from ram_logs import read_live
+            from marionette.ram_logs import read_live
             found=read_live(database,session,'message',0,message_id=identifier)
             if found:
                 payload=json.loads(found[1])
@@ -312,14 +316,10 @@ def handle(form, *, database=None, session=None, conversation=None, before_messa
 
 def main():
     parser=argparse.ArgumentParser(description=__doc__)
-    root=Path(__file__).resolve().parents[2]
-    import os
-    data = Path(os.environ.get('MARIONETTE_DATA_DIR') or root/'data')
-    logs = Path(os.environ.get('MARIONETTE_LOG_DIR') or data/'conversations')
-    parser.add_argument('--database',type=Path,default=logs/'marionette.sqlite3')
+    parser.add_argument('--database', type=Path, default=paths.log_dir() / 'marionette.sqlite3')
     parser.add_argument('--session');parser.add_argument('--conversation');parser.add_argument('--before-message-id')
-    parser.add_argument('--datasheet',type=Path,default=Path(os.environ.get('MARIONETTE_SETUP_DATASHEET_PATH') or root/'docs/setup-datasheet.md'))
-    parser.add_argument('--socket',type=Path,default=data/'session/chat.sock')
+    parser.add_argument('--datasheet', type=Path, default=paths.datasheet_path())
+    parser.add_argument('--socket', type=Path, default=paths.data_dir() / 'session/chat.sock')
     parser.add_argument('--saved-only',action='store_true')
     args=parser.parse_args()
     import sys,sqlite3

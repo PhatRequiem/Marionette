@@ -8,9 +8,8 @@ import sys
 import time
 import unittest
 
-ROOT = Path(__file__).resolve().parents[2]
-sys.path.insert(0, str(ROOT / 'src/marionette'))
-from storage import Store
+from tests.checkout import ROOT
+from marionette.storage import Store
 from tests.fixtures.launcher import LauncherFixture
 
 

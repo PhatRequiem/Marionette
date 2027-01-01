@@ -7,10 +7,11 @@ from unittest.mock import MagicMock, patch
 import httpx
 from openai import OpenAI
 
-from inference import API
-from scratchpads import Scratchpads, UpdateScratchpad
-from skills import SkillLibrary
-from skill_tools import ListSkills, ReadSkill, ManageSkill
+import tests.checkout
+from marionette.inference import API
+from marionette.scratchpads import Scratchpads, UpdateScratchpad
+from marionette.skills import SkillLibrary
+from marionette.skill_tools import ListSkills, ReadSkill, ManageSkill
 from tests.fixtures.model import response
 
 
@@ -45,6 +46,6 @@ class ToolLoop:
 
         client = OpenAI(base_url='http://localhost/v1', api_key='EMPTY',
                         http_client=httpx.Client(transport=httpx.MockTransport(handle)))
-        with client, patch('inference.OpenAI', return_value=client), patch('diagnostics.write'):
+        with client, patch('marionette.inference.OpenAI', return_value=client), patch('marionette.diagnostics.write'):
             return api.reply((history or []) + [dict(role='user', content='Test')], 1024,
                              on_delta=lambda kind, text: self.answers.append((kind, text)))

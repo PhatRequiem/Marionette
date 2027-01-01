@@ -1,7 +1,6 @@
 """Qwen-Agent log access uses synthetic storage and actual framework dispatch."""
 import json
 from pathlib import Path
-import sys
 import tempfile
 import unittest
 from unittest.mock import patch
@@ -9,11 +8,11 @@ from unittest.mock import patch
 import httpx
 from openai import OpenAI
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[2] / 'src/marionette'))
-from conversation import Conversation
-from inference import API
-from log_tool import QueryLogs
-from storage import Store
+from tests.checkout import ROOT
+from marionette.conversation import Conversation
+from marionette.inference import API
+from marionette.log_tool import QueryLogs
+from marionette.storage import Store
 from tests.fixtures.model import response
 
 
@@ -50,13 +49,13 @@ class LogToolTests(unittest.TestCase):
         sdk = OpenAI(base_url='http://localhost/v1', api_key='EMPTY',
             http_client=httpx.Client(transport=httpx.MockTransport(transport)))
         chat = Conversation(api, 8192, store=self.store, session_id=self.session)
-        with patch('inference.OpenAI', return_value=sdk), patch('diagnostics.write'), patch('conversation.Preparation'):
+        with patch('marionette.inference.OpenAI', return_value=sdk), patch('marionette.diagnostics.write'), patch('marionette.conversation.Preparation'):
             answer, finish = chat.turn('How was my previous message processed?', source='discord',
                                       sender_id='42', message_id='discord:124')
         self.assertEqual((answer, finish), ('Your previous message completed.', 'stop'))
         self.assertEqual(sent[0]['tools'][0]['function']['name'], 'query_logs')
         self.assertEqual([m['role'] for m in chat.history], ['user', 'assistant'])
-        reminder = (Path(__file__).resolve().parents[2] / 'prompts/log-results.md').read_text().strip()
+        reminder = (ROOT / 'prompts/log-results.md').read_text().strip()
         self.assertNotIn(reminder, sent[0]['messages'][0]['content'])
         self.assertEqual(sent[1]['messages'][0]['content'].count(reminder), 1)
         self.assertEqual(sent[1]['messages'][0]['role'], 'system')
@@ -87,7 +86,7 @@ class LogToolTests(unittest.TestCase):
 
     def test_setup_and_status_use_bound_sources(self):
         tool = QueryLogs(datasheet='synthetic-sheet', socket_path='synthetic-socket')
-        with patch('log_tool.handle', return_value={'status':'ok'}) as handler:
+        with patch('marionette.log_tool.handle', return_value={'status':'ok'}) as handler:
             for form in ({'lookup':'setup','target':'startup'}, {'lookup':'status','target':'current'}):
                 self.assertEqual(json.loads(tool.call(json.dumps(form)))['status'], 'ok')
                 handler.assert_called_with(form, datasheet='synthetic-sheet', socket_path='synthetic-socket')

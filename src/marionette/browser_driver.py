@@ -9,7 +9,10 @@ from selenium.common.exceptions import WebDriverException
 from selenium.webdriver.chrome.service import Service
 from selenium.webdriver.support.ui import WebDriverWait
 
-from browser_network import public_proxy, valid_url
+if not __package__:
+    import _checkout
+
+from marionette.browser_network import public_proxy, valid_url
 
 # Only this fixed script runs through Selenium. The model supplies no code or selectors.
 EXTRACT = """

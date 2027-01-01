@@ -4,8 +4,8 @@ import json
 from jsonschema import validate, ValidationError
 from qwen_agent.tools import BaseTool
 
-import diagnostics
-from permissions import require_reset
+from marionette import diagnostics
+from marionette.permissions import require_reset
 
 
 def schema(required=(), **properties):

@@ -63,7 +63,9 @@ Historical reports and the fixed `baseline-v3` tag still describe the previous c
 
 ## Source layout
 
-Application code lives in `src/marionette/`: `session.py` composes the application and owns the local server. Terminal UI, conversation handling, context policy, and inference requests live in their own modules; see the [code map](../README.md#reviewing-the-code). `diagnostics.py` serializes diagnostic writes, `storage.py` persists records, `ram_logs.py` keeps routine diagnostics in the existing recorder’s RAM until shutdown, and `log_router.py` classifies/formats views. The Bash launcher invokes these files by absolute path, so no Python package installation or working-directory change is needed.
+The [application package](../src/marionette) runs directly from the checkout. Use absolute imports such as `from marionette.contacts import ContactProfiles`. Keep `__init__.py` free of dependency imports so the recorder, agent, browser and Discord environments can load their own components independently. Existing file entry points use [`_checkout.py`](../src/marionette/_checkout.py) to find `src/` without installing the package or changing the caller’s working directory. For an interactive Python session from the checkout, run `PYTHONPATH=src runtime/agent/bin/python -P`.
+
+[`paths.py`](../src/marionette/paths.py) supplies checkout locations and resolves private data, log and datasheet overrides. Setup, chat and opt-in evaluations use the same shared library rules and download manifest. [`preflight.py`](../src/marionette/preflight.py) follows local imports from chat’s entry points, including imports inside functions. This lets it catch missing files without importing third-party packages. When adding a separately launched entry point, include it in this check. Register required prompt filenames in `Prompt` and use those same names in inference. Missing or blank prompts stop chat before it creates a session. Runtime inspection commands such as `--version` bypass this check.
 
 `scripts/native-linux/` contains the core `setup.py`, `chat.sh`, and `view-log.sh` scripts, plus optional `setup-discord.sh` and `discord.sh`. The pinned download and Discord dependency manifests stay beside their setup scripts. The [README script inventory](../README.md#reviewing-the-code) describes each script. Core application tests live in `tests/core/`; optional Discord transport tests live in `tests/discord/`. llama.cpp lives in the shared app library; the optional Discord environment stays under `runtime/discord/`, and private data stays under `data/`. Use the same setup and launch commands after moving or cloning the complete checkout.
 
@@ -112,9 +114,19 @@ The [HauhauCS model card](https://huggingface.co/HauhauCS/Qwen3.5-9B-Uncensored-
 
 ## Verification
 
-After agent setup, run [`./scripts/native-linux/verify.sh`](../scripts/native-linux/verify.sh). It checks each shell script and Python source, then runs the core suite, including local Markdown links, foundational skill discovery and reads, and all 20 offline search cases. It also runs mocked Discord tests and imports Selenium when their respective environments are installed. Missing optional environments are reported as skips. A failed check exits nonzero.
+After agent setup, run [`./scripts/native-linux/verify.sh`](../scripts/native-linux/verify.sh). It checks each shell script and Python source, then runs the core suite, including local Markdown links, foundational skill discovery and reads, and all 20 offline search cases. When the optional environments are installed, it runs mocked Discord tests and checks that the isolated Selenium driver rejects an empty request before opening Chromium. Missing optional environments are reported as skips. A failed check exits nonzero.
 
-The verifier gives tests a temporary home and separate data and datasheet paths. Synthetic launchers use disposable checkouts. Local TCP and Unix sockets are required. These checks run without internet access, GPU inference, a browser session or a Discord login. For individual test names, run `runtime/agent/bin/python -m unittest discover -s tests/core -v` or `runtime/discord/bin/python -m unittest discover -s tests/discord -v` from the checkout.
+The verifier gives tests a temporary home and separate data and datasheet paths. Synthetic launchers use disposable checkouts. Local TCP and Unix sockets are required. These checks run without internet access, GPU inference, a browser session or a Discord login.
+
+From the checkout root, use `unittest` so [the test helper](../tests/checkout.py) can load the same package as the launchers. Run either suite with verbose output or select a single module.
+
+```bash
+runtime/agent/bin/python -m unittest discover -s tests/core -v
+runtime/discord/bin/python -m unittest discover -s tests/discord -v
+runtime/agent/bin/python -m unittest tests.core.test_startup -v
+```
+
+If you run a test file directly, expose the checkout root for shared fixtures with `PYTHONPATH=. runtime/agent/bin/python tests/core/test_startup.py`.
 
 Before the cleanup, revision `a91fc32` passed 307 core tests, 22 mocked Discord tests and all 20 offline search cases with Python 3.14.10. The configured model and runtime are described [above](#runtime-decision). See the [historical V4 baseline](baseline.md) for earlier results and [behavioral evaluation](skills.md#behavioral-evaluation) for separate opt-in model tests.
 

@@ -60,7 +60,7 @@ For a portable backup or export, stop chat and copy the complete private skills 
 For offline recovery of an earlier revision, stop chat, verify the data directory and run from the checkout, substituting the skill name and revision.
 
 ```bash
-PYTHONPATH=src/marionette runtime/agent/bin/python -c 'import os; from skills import SkillLibrary; print(SkillLibrary(os.environ.get("MARIONETTE_DATA_DIR") or "data").restore("outline-review", 1))'
+PYTHONPATH=src runtime/agent/bin/python -P -c 'from marionette.paths import data_dir; from marionette.skills import SkillLibrary; print(SkillLibrary(data_dir()).restore("outline-review", 1))'
 ```
 
 ## Resets and verification
@@ -71,7 +71,7 @@ If a private snapshot is malformed, owner discovery and creation skip the affect
 
 Keep the active conversation database and unrelated files outside the private skill directory. Skill and combined resets check the storage tree before deletion. An overlapping database, symbolic links, unexpected files or unrecognized snapshots block the operation. Stop chat and inspect the affected paths before retrying. Relocate unrelated files and resolve malformed snapshots separately.
 
-Run the [standard test suites](discord.md) with the existing environments. No extra packages, services or download changes are required. Test generation on a synthetic profile before relying on a new model. Automatic learning frequency, general answer quality and long-session behavior require separate evaluation.
+Run the [offline verification suite](setup.md#verification) with the existing environments. No extra packages, services or download changes are required. Test generation on a synthetic profile before relying on a new model. Automatic learning frequency, general answer quality and long-session behavior require separate evaluation.
 
 ## Behavioral evaluation
 

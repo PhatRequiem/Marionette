@@ -12,17 +12,18 @@ import sys
 import threading
 import time
 
-import diagnostics
-import setup_datasheet
-import terminal
-from connection import LocalConnection
-from conversation import Conversation
-from contacts import ContactProfiles
-from data_migration import migrate_personal_paths
-from contact_notes import ContactNotes
-from soul import Soul
-from inference import API
-from storage import Store
+if not __package__:
+    import _checkout
+
+from marionette import diagnostics, paths, setup_datasheet, terminal
+from marionette.connection import LocalConnection
+from marionette.conversation import Conversation
+from marionette.contacts import ContactProfiles
+from marionette.data_migration import migrate_personal_paths
+from marionette.contact_notes import ContactNotes
+from marionette.soul import Soul
+from marionette.inference import API
+from marionette.storage import Store
 
 
 def observe(line, facts):
@@ -37,7 +38,7 @@ def observe(line, facts):
 
 
 def chat(api, capacity, store=None, session_id=None, *, on_startup=None):
-    data = Path(os.environ.get('MARIONETTE_DATA_DIR', Path(__file__).resolve().parents[2] / 'data'))
+    data = paths.data_dir()
     migrate_personal_paths(data)
     profiles = ContactProfiles(data / 'contacts/profiles.json')
     profiles.link_owner(data / 'discord/.env')
@@ -52,14 +53,14 @@ def chat(api, capacity, store=None, session_id=None, *, on_startup=None):
     selected_identity = profiles.resolve('terminal', selected['uuid'])
     conversation.bind_soul(selected_identity)
     api.prepare([])
-    from skills import SkillLibrary
+    from marionette.skills import SkillLibrary
     conversation.skills = SkillLibrary(data)
     conversation.bind_skills(selected_identity)
-    from discord_access import DiscordAccess
+    from marionette.discord_access import DiscordAccess
     conversation.discord_access = DiscordAccess(data)
     conversation.bind_scratchpads(selected['uuid'])
     conversation.bind_log_query()
-    from browser_tool import mode
+    from marionette.browser_tool import mode
     conversation.browser_mode = mode()
     conversation.bind_browser(selected_identity)
     diagnostics.log(f'Context policy: capacity={capacity}, reply_budget={conversation.reserve}, '
@@ -83,7 +84,7 @@ def chat(api, capacity, store=None, session_id=None, *, on_startup=None):
         connection = LocalConnection(address, conversation.submit_discord, diagnostics.log, status=operator_status, admits=conversation.admits_discord, setup_changed=lambda: getattr(conversation, 'setup_signal', lambda: None)())
     else:
         connection = nullcontext()
-    from discord_control import DiscordControl
+    from marionette.discord_control import DiscordControl
     database = store.db.execute('PRAGMA database_list').fetchone()[2] if store is not None else None
     conversation.discord_control = DiscordControl(data, address, database, session_id)
     try:
@@ -103,8 +104,7 @@ def run(command):
     facts = {}
     setup_facts = {}
     setup_details = {}
-    datasheet = Path(os.environ.get('MARIONETTE_SETUP_DATASHEET_PATH',
-        Path(__file__).resolve().parents[2] / 'docs/setup-datasheet.md'))
+    datasheet = paths.datasheet_path()
     def refresh(status, capacity=None):
         try:
             setup_datasheet.update(datasheet, status, setup_facts, capacity=capacity, details=setup_details)

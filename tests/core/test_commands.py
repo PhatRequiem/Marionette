@@ -1,12 +1,11 @@
 """Command routing and clearing preserve existing interface behavior."""
 from pathlib import Path
-import sys
 from types import SimpleNamespace
 import unittest
 from unittest.mock import Mock, patch
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[2] / 'src/marionette'))
-from commands import HELP_TEXT, render_help, execute_clear, recognize
+import tests.checkout
+from marionette.commands import HELP_TEXT, render_help, execute_clear, recognize
 
 
 class CommandTests(unittest.TestCase):
@@ -25,9 +24,9 @@ class CommandTests(unittest.TestCase):
     def test_discord_controls_terminal_owner_only_without_model(self):
         import tempfile
         import threading
-        from contacts import ContactProfiles
-        from conversation import Conversation
-        with tempfile.TemporaryDirectory() as directory, patch('diagnostics.log'):
+        from marionette.contacts import ContactProfiles
+        from marionette.conversation import Conversation
+        with tempfile.TemporaryDirectory() as directory, patch('marionette.diagnostics.log'):
             profiles=ContactProfiles(Path(directory)/'profiles.json')
             owner=profiles.profiles[0];guest=profiles.add('Guest')
             for command in ('startdiscord','stopdiscord'):
@@ -54,7 +53,7 @@ class CommandTests(unittest.TestCase):
         finish = Mock()
         conversation = SimpleNamespace(key='discord:123', history=history,
                                        finish_preparation=finish)
-        with patch('diagnostics.log'):
+        with patch('marionette.diagnostics.log'):
             self.assertIn('Permission denied', execute_clear(conversation,
                 {'contact_uuid': 'guest', 'source': 'discord', 'sender_id': '456'}))
             finish.assert_not_called()
@@ -67,9 +66,9 @@ class CommandTests(unittest.TestCase):
     def test_shutdown_requires_saved_owner_and_never_calls_model(self):
         import tempfile
         import threading
-        from contacts import ContactProfiles
-        from conversation import Conversation
-        with tempfile.TemporaryDirectory() as directory, patch('diagnostics.log'):
+        from marionette.contacts import ContactProfiles
+        from marionette.conversation import Conversation
+        with tempfile.TemporaryDirectory() as directory, patch('marionette.diagnostics.log'):
             profiles = ContactProfiles(Path(directory) / 'profiles.json')
             owner = profiles.profiles[0]
             owner['linked_accounts'] = [{'service': 'discord', 'account_id': '123'}]
@@ -91,11 +90,11 @@ class CommandTests(unittest.TestCase):
     def test_manual_setup_refresh_is_owner_terminal_only_and_never_generates(self):
         import tempfile
         import threading
-        from contacts import ContactProfiles
-        from conversation import Conversation
+        from marionette.contacts import ContactProfiles
+        from marionette.conversation import Conversation
         self.assertEqual(recognize('/refreshsetup','terminal'),'refreshsetup')
         self.assertIsNone(recognize('/refreshsetup','discord'))
-        with tempfile.TemporaryDirectory() as directory, patch('diagnostics.log'):
+        with tempfile.TemporaryDirectory() as directory, patch('marionette.diagnostics.log'):
             profiles=ContactProfiles(Path(directory)/'profiles.json')
             owner=profiles.profiles[0];guest=profiles.add('Guest')
             for selected in (owner,guest):
@@ -110,7 +109,7 @@ class CommandTests(unittest.TestCase):
 
     def test_help_is_available_without_owner_and_preserves_history_without_model(self):
         import threading
-        from conversation import Conversation
+        from marionette.conversation import Conversation
         for source in ('terminal', 'discord'):
             api = Mock(closing=threading.Event())
             conversation = Conversation(api, 8192)
@@ -132,10 +131,10 @@ class CommandTests(unittest.TestCase):
     def test_ddm_owner_policy_persists_and_blocks_queued_nonowner_before_registration(self):
         import tempfile
         import threading
-        from contacts import ContactProfiles
-        from conversation import Conversation
-        from discord_access import DiscordAccess
-        with tempfile.TemporaryDirectory() as directory, patch('diagnostics.log'):
+        from marionette.contacts import ContactProfiles
+        from marionette.conversation import Conversation
+        from marionette.discord_access import DiscordAccess
+        with tempfile.TemporaryDirectory() as directory, patch('marionette.diagnostics.log'):
             profiles = ContactProfiles(Path(directory) / 'profiles.json')
             owner = profiles.profiles[0]
             owner['linked_accounts'] = [{'service': 'discord', 'account_id': '123'}]
@@ -167,7 +166,7 @@ class CommandTests(unittest.TestCase):
 
     def test_help_colors_terminal_only_and_filters_terminal_commands_for_discord(self):
         import re
-        from style import COLORS
+        from marionette.style import COLORS
         text = render_help('terminal', colored=True)
         self.assertIn(COLORS['meta'] + '/help', text)
         self.assertIn(COLORS['warning'] + ' (owner only)', text)

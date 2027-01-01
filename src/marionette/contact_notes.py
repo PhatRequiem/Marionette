@@ -9,7 +9,7 @@ import uuid
 from jsonschema import ValidationError
 from qwen_agent.tools import BaseTool
 
-import diagnostics
+from marionette import diagnostics
 
 LIMIT = 1375
 DELIMITER = '\n§\n'

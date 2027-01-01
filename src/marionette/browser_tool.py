@@ -4,7 +4,6 @@ from datetime import datetime, timezone
 from hashlib import sha256
 import json
 import os
-from pathlib import Path
 import re
 import signal
 import subprocess
@@ -15,11 +14,11 @@ from urllib.parse import parse_qs, quote_plus, urlsplit
 
 from qwen_agent.tools import BaseTool
 
-from browser_network import public_name, valid_url
+from marionette import paths
+from marionette.browser_network import public_name, valid_url
 
-ROOT = Path(__file__).resolve().parents[2]
-PYTHON = ROOT / 'runtime/browser/bin/python'
-DRIVER = Path(__file__).with_name('browser_driver.py')
+PYTHON = paths.environment_python('browser')
+DRIVER = paths.PACKAGE / 'browser_driver.py'
 PAGE_SIZE = 4000
 
 
@@ -34,7 +33,7 @@ def mode():
 
 def navigate(url, display, cancelled):
     """Keep driver dependencies, credentials, browser state and IPC outside model control."""
-    root = Path(os.environ.get('MARIONETTE_DATA_DIR', ROOT / 'data')) / 'browser'
+    root = paths.data_dir() / 'browser'
     if root.is_symlink():
         raise ValueError
     root.mkdir(mode=0o700, parents=True, exist_ok=True)

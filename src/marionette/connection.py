@@ -6,8 +6,8 @@ from pathlib import Path
 import socketserver
 import threading
 
-import diagnostics
-from reset_boundary import current_generation
+from marionette import diagnostics
+from marionette.reset_boundary import current_generation
 
 MAX_REQUEST = 1024 * 1024
 

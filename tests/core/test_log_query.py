@@ -1,20 +1,18 @@
 """Request-form handler tests use isolated synthetic data and sockets."""
 import json
 from pathlib import Path
-import sys
 import tempfile
 import threading
 import unittest
 from unittest.mock import Mock, patch
 
-ROOT=Path(__file__).resolve().parents[2]
-sys.path.insert(0,str(ROOT/'src/marionette'))
-from storage import Store
-from log_query import handle,validate,records
-from ram_logs import RamLogs,LiveView
-from connection import LocalConnection
-from conversation import Conversation
-from log_snapshot import database_snapshot
+import tests.checkout
+from marionette.storage import Store
+from marionette.log_query import handle, validate, records
+from marionette.ram_logs import RamLogs, LiveView
+from marionette.connection import LocalConnection
+from marionette.conversation import Conversation
+from marionette.log_snapshot import database_snapshot
 
 
 class QueryTests(unittest.TestCase):
@@ -42,7 +40,7 @@ class QueryTests(unittest.TestCase):
         chat = Conversation(api, 8192)
         def record(raw):
             self.store.event(self.session, 'diagnostic', raw)
-        with patch('diagnostics.write', side_effect=record):
+        with patch('marionette.diagnostics.write', side_effect=record):
             _, finish = chat.turn('test', source='discord', sender_id='42', message_id=self.identifier)
         self.assertEqual(finish, 'cancelled')
         self.assertEqual(chat.history, [])
@@ -179,7 +177,7 @@ class QueryTests(unittest.TestCase):
 class DiscordStatusTests(unittest.IsolatedAsyncioTestCase):
     async def test_fresh_discord_states_without_model_or_gateway(self):
         import asyncio
-        from operator_status import start,probe
+        from marionette.operator_status import start,probe
         from unittest.mock import Mock
         with tempfile.TemporaryDirectory() as temp:
             path=Path(temp)/'chat.sock';bot=Mock()
@@ -200,7 +198,7 @@ class DiscordStopControlTests(unittest.IsolatedAsyncioTestCase):
     async def test_stop_endpoint_and_status_share_existing_process(self):
         import asyncio
         from unittest.mock import AsyncMock, Mock
-        from operator_status import start, probe, request_stop
+        from marionette.operator_status import start, probe, request_stop
         with tempfile.TemporaryDirectory() as directory:
             path=Path(directory)/'chat.sock'
             bot=Mock()

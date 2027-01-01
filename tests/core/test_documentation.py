@@ -5,7 +5,7 @@ import tempfile
 import unittest
 from urllib.parse import unquote, urlsplit
 
-ROOT = Path(__file__).resolve().parents[2]
+from tests.checkout import ROOT
 
 
 def broken_links(root, documents):

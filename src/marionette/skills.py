@@ -9,7 +9,8 @@ import re
 import tempfile
 import uuid
 
-FOUNDATIONS = Path(__file__).resolve().parents[2] / 'skills/foundational'
+from marionette.paths import FOUNDATIONS
+
 PAGE_SIZE = 25
 
 
@@ -273,7 +274,7 @@ class SkillLibrary:
 
     def turn_guidance(self, message, *, previous_message=''):
         """Combine trusted advice. Only the caller's same-conversation text supplies continuity."""
-        from turn_clock import WORLD_QUERY
+        from marionette.turn_clock import WORLD_QUERY
         text = ' '.join(message.casefold().split())
         scores = relevance(self._intents, text)
         sections = {'chromium-browser': 'Verification'}

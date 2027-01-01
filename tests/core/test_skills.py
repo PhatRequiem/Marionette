@@ -3,7 +3,6 @@ import json
 from pathlib import Path
 import shutil
 import sqlite3
-import sys
 import tempfile
 import unittest
 from unittest.mock import patch
@@ -11,13 +10,13 @@ from unittest.mock import patch
 import httpx
 from openai import OpenAI
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[2] / 'src/marionette'))
-from contacts import ContactProfiles
-from conversation import Conversation
-from coordination import tool_action, tool_outcome
-from inference import API
-from skill_tools import ManageSkill, ReadSkill, ListSkills
-from skills import SkillLibrary, FOUNDATIONS, parse
+import tests.checkout
+from marionette.contacts import ContactProfiles
+from marionette.conversation import Conversation
+from marionette.coordination import tool_action, tool_outcome
+from marionette.inference import API
+from marionette.skill_tools import ManageSkill, ReadSkill, ListSkills
+from marionette.skills import SkillLibrary, FOUNDATIONS, parse
 from tests.fixtures.model import response
 
 
@@ -25,7 +24,7 @@ class SkillsTests(unittest.TestCase):
     def setUp(self):
         temp = tempfile.TemporaryDirectory()
         self.addCleanup(temp.cleanup)
-        logs = patch('diagnostics.log')
+        logs = patch('marionette.diagnostics.log')
         self.log = logs.start()
         self.addCleanup(logs.stop)
         self.root = Path(temp.name)
@@ -76,8 +75,8 @@ class SkillsTests(unittest.TestCase):
                          private['keywords'])
 
     def test_chromium_skill_discovery_and_browser_examples(self):
-        from browser_tool import Browser
-        from log_tool import QueryLogs
+        from marionette.browser_tool import Browser
+        from marionette.log_tool import QueryLogs
         from jsonschema import validate
         import re
 
@@ -183,7 +182,7 @@ class SkillsTests(unittest.TestCase):
         self.assertFalse(json.loads(self.tool.call(request))['success'])
         self.assertEqual(self.lib.read('demo', owner=True)['content'], 'Verify. Check twice.')
         self.assertEqual(self.lib.read('demo', owner=True)['description'], self.create['description'])
-        with patch('skills.os.replace', side_effect=OSError):
+        with patch('marionette.skills.os.replace', side_effect=OSError):
             self.assertFalse(json.loads(self.tool.call(request | dict(revision=2, old_text='twice')))['success'])
         self.assertEqual(self.lib.read('demo', owner=True)['metadata']['revision'], '2')
         self.assertEqual(tool_action('manage_skill', request), 'patch')
@@ -240,9 +239,9 @@ class SkillsTests(unittest.TestCase):
         self.assertFalse(json.loads(guest.call({'name':'demo-1','owner':True}))['success'])
 
     def test_intent_does_not_change_permissions_or_override_no_save(self):
-        from contact_notes import ContactNotes
-        from coordination import WRITE_TOOLS
-        from soul import Soul
+        from marionette.contact_notes import ContactNotes
+        from marionette.coordination import WRITE_TOOLS
+        from marionette.soul import Soul
         profiles = ContactProfiles(self.root/'contacts/profiles.json')
         owner = profiles.profiles[0]
         api = API('http://localhost')
@@ -313,7 +312,7 @@ class SkillsTests(unittest.TestCase):
             return OpenAI(base_url='http://localhost/v1', api_key='EMPTY',
                           http_client=httpx.Client(transport=httpx.MockTransport(handle)))
 
-        with patch('inference.OpenAI', side_effect=sdk), patch('diagnostics.write'):
+        with patch('marionette.inference.OpenAI', side_effect=sdk), patch('marionette.diagnostics.write'):
             c.turn('Learn a method')
             self.assertIn('Check twice', sent[3]['messages'][-1]['content'])
             self.assertNotIn('Check twice', json.dumps(c.history))
@@ -343,7 +342,7 @@ class SkillsTests(unittest.TestCase):
             self.assertNotIn('Private marker', json.dumps(guidance))
 
     def test_history_scope_and_private_suggestions(self):
-        from browser_tool import SearchPrivacy, PrivateQuery
+        from marionette.browser_tool import SearchPrivacy, PrivateQuery
         profiles = ContactProfiles(self.root/'contacts/profiles.json')
         owner = profiles.profiles[0]
         api = API('http://localhost')
@@ -400,7 +399,7 @@ class SkillsTests(unittest.TestCase):
             return OpenAI(base_url='http://localhost/v1', api_key='EMPTY',
                           http_client=httpx.Client(transport=httpx.MockTransport(handle)))
 
-        with patch('inference.OpenAI', side_effect=sdk), patch('turn_clock.clock_context') as clock:
+        with patch('marionette.inference.OpenAI', side_effect=sdk), patch('marionette.turn_clock.clock_context') as clock:
             clock.side_effect = ['clock-one', 'clock-two', 'clock-three']
             chat.turn('Hi there!')
             chat.turn('What time is it?')

@@ -13,29 +13,24 @@ import threading
 import time
 from unittest.mock import patch
 
-from cases import CASES, SEARCH
-import research_fixture
+if not __package__:
+    sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 
-ROOT = Path(__file__).resolve().parents[2]
-sys.path.insert(0, str(ROOT / 'src/marionette'))
-import diagnostics
-from contact_notes import ContactNotes
-from contacts import ContactProfiles
-from conversation import Conversation
-from inference import API
-from skills import SkillLibrary
-from soul import Soul
+import tests.checkout
+from tests.behavior import research_fixture
+from tests.behavior.cases import CASES, SEARCH
+from marionette import paths
+from marionette.contact_notes import ContactNotes
+from marionette.contacts import ContactProfiles
+from marionette.conversation import Conversation
+from marionette.inference import API
+from marionette.skills import SkillLibrary
+from marionette.soul import Soul
 
 
 @contextmanager
 def local_server():
-    manifest = json.loads((ROOT / 'scripts/native-linux/downloads.json').read_text())
-    shared = Path.home() / 'AI Infrastructure'
-    runtime, weights = manifest['runtime'], manifest['model']
-    apps = Path(os.getenv('MARIONETTE_APPS_DIR') or shared / 'AI Apps').expanduser()
-    models = Path(os.getenv('MARIONETTE_MODELS_DIR') or shared / 'AI Local Models').expanduser()
-    exe = apps / runtime['directory'] / runtime['version'] / runtime['executable']
-    model = models / weights['directory'] / weights['filename']
+    exe, model = paths.inference_paths()
     flags = ('--cache-ram 5120 --gpu-layers all --ctx-size 65536 --jinja --reasoning on '
              '--reasoning-format deepseek --reasoning-budget -1 --temp 1.0 --top-p 0.95 --top-k 20 '
              '--min-p 0.0 --presence-penalty 1.5 --repeat-penalty 1.0 --repeat-last-n 65536 '
@@ -108,9 +103,9 @@ def exercise(address, group, case, root, timeout):
 
     start = time.monotonic()
     timer = threading.Timer(timeout, chat.cancel)
-    clock = patch('turn_clock.datetime') if group == 'turns' else nullcontext()
+    clock = patch('marionette.turn_clock.datetime') if group == 'turns' else nullcontext()
     web = research_fixture.simulate(chat) if group == 'browsing' else nullcontext()
-    with patch('diagnostics.log', observe), clock as sample, web as visits:
+    with patch('marionette.diagnostics.log', observe), clock as sample, web as visits:
         if sample:
             sample.now.return_value = datetime(2026, 12, 31, 14, 33, tzinfo=timezone.utc)
         timer.start()
@@ -206,7 +201,7 @@ def main():
                 top = [x['name'] for x in lib.listing(query=query)['skills'][:3]]
                 print(json.dumps(dict(query=query, top=top, flags=[] if target in top else ['miss'])), flush=True)
     if any(g in CASES for g in groups):
-        with local_server() as address, patch('diagnostics.write'), patch('diagnostics.log'):
+        with local_server() as address, patch('marionette.diagnostics.write'), patch('marionette.diagnostics.log'):
             for repeat in range(args.repeat):
                 for group in groups:
                     for number, case in enumerate(CASES.get(group, ()), 1):

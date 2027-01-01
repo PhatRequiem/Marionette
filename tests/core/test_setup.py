@@ -1,7 +1,7 @@
 """Isolated synthetic checks; no real models, conversations, or desktop windows."""
 from contextlib import closing
-import hashlib
 import fcntl
+import hashlib
 import importlib.util
 import io
 import json
@@ -9,19 +9,19 @@ import os
 from pathlib import Path
 import shutil
 import signal
-import time
 import stat
-import sys
-sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "src/marionette"))
-from storage import open_read
-from tests.fixtures.launcher import LauncherFixture
 import subprocess
+import sys
 import tarfile
 import tempfile
+import time
 import unittest
 from unittest.mock import patch
 
-ROOT = Path(__file__).resolve().parents[2]
+from tests.checkout import ROOT
+from marionette.storage import open_read
+from tests.fixtures.launcher import LauncherFixture
+
 spec = importlib.util.spec_from_file_location('setup', ROOT / 'scripts/native-linux/setup.py')
 setup = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(setup)
@@ -94,7 +94,7 @@ class SetupTests(unittest.TestCase):
             install.assert_not_called()
 
     def test_storage_and_queries_follow_alternate_paths(self):
-        import log_query
+        from marionette import log_query
         data = self.root / 'alternate data'
         sheet = self.root / 'sheet'
         scripts = self.root / 'scripts/native-linux'
@@ -132,6 +132,53 @@ class SetupTests(unittest.TestCase):
         with self.assertRaisesRegex(RuntimeError, 'Runtime differs'):
             setup.install_runtime(archive, destination, 'bin/completion')
         self.assertEqual(executable.read_bytes(), b'changed')
+
+    def test_offline_setup_rerun_and_launcher_share_install_paths(self):
+        for custom in (False, True):
+            with self.subTest(custom_libraries=custom):
+                fixture = LauncherFixture(self)
+                scripts = fixture.launcher.parent
+                shutil.copy2(ROOT / 'scripts/native-linux/setup.py', scripts)
+                agent_stub = scripts / 'setup-agent.sh'
+                agent_stub.write_text('#!/bin/sh\nexit 0\n')
+                agent_stub.chmod(0o755)
+                (fixture.root / 'tools/uv').symlink_to(agent_stub)
+                shared = fixture.home / 'AI Infrastructure'
+                apps, models = shared / 'AI Apps', shared / 'AI Local Models'
+                if custom:
+                    apps, models = self.root / 'other apps', self.root / 'other models'
+                    fixture.env.update(MARIONETTE_APPS_DIR=str(apps), MARIONETTE_MODELS_DIR=str(models))
+
+                archive = self.root / 'engine.tar.gz'
+                fixture.runtime.write_text('#!/bin/sh\n[ "$1" = --version ] && echo "$0"\n')
+                with tarfile.open(archive, 'w:gz') as bundle:
+                    bundle.add(fixture.runtime, arcname='bin/engine')
+                model = fixture.model.rename(self.root / 'tiny.gguf')
+                manifest = {
+                    'runtime': dict(directory='engines', version='v1', executable='bin/engine',
+                                    url=archive.as_uri(), sha256=setup.digest(archive)),
+                    'model': dict(directory='sample', filename='tiny.gguf', provider='Synthetic',
+                                  family='Test', size='tiny', variant='Base', precision='test',
+                                  upstream='synthetic', revision='v1', repository='test/sample',
+                                  url=model.as_uri(), sha256=setup.digest(model)),
+                }
+                (scripts / 'downloads.json').write_text(json.dumps(manifest))
+
+                def install():
+                    result = subprocess.run([sys.executable, scripts / 'setup.py'], cwd='/tmp',
+                                            env=fixture.env, capture_output=True, text=True, timeout=10)
+                    self.assertEqual(result.returncode, 0, result.stderr)
+                    self.assertIn('Setup complete', result.stdout)
+
+                install()
+                # The rerun must work with just the verified cache and installed model.
+                archive.unlink()
+                model.unlink()
+                install()
+                self.assertEqual((models / 'sample/tiny.gguf').read_bytes(), b'synthetic')
+                result = fixture.run_chat('--version')
+                self.assertEqual(result.returncode, 0, result.stderr)
+                self.assertEqual(result.stdout.strip(), str(apps / 'engines/v1/bin/engine'))
 
     def test_setup_uses_shared_model_and_app_libraries(self):
         home = self.root / 'synthetic home'
@@ -299,11 +346,13 @@ class LauncherTests(unittest.TestCase):
         self.assertIn('Chat exited with status 1', result.stderr)
         self.assertIn('status 7', self.fixture.saved('model'))
 
-    def test_inspection_does_not_create_a_session(self):
+    def test_inspection_skips_missing_prompts_and_does_not_create_a_session(self):
+        (self.fixture.root / 'prompts').rename(self.fixture.root / 'unavailable prompts')
         result = self.fixture.run_chat('--version')
         self.assertEqual(result.returncode, 0)
         self.assertIn('synthetic runtime', result.stdout)
         self.assertFalse(self.fixture.logs.exists())
+        self.assertFalse((self.fixture.root / 'data/session').exists())
 
     def test_custom_shared_library_with_spaces(self):
         library = self.fixture.root / 'custom model library'
@@ -350,12 +399,37 @@ class LauncherTests(unittest.TestCase):
                     os.killpg(process.pid, signal.SIGTERM)
                     process.communicate(timeout=10)
 
-    def test_missing_source_fails_before_creating_logs(self):
-        (self.fixture.root / 'src/marionette/session.py').unlink()
+    def assert_startup_rejected(self, reason, filename):
         result = self.fixture.run_chat()
-        self.assertEqual(result.returncode, 1)
-        self.assertIn('Application source missing', result.stderr)
+        self.assertEqual(result.returncode, 1, result.stderr)
+        self.assertIn(reason, result.stderr)
+        self.assertIn(filename, result.stderr)
         self.assertFalse(self.fixture.logs.exists())
+        self.assertFalse((self.fixture.root / 'data/session').exists())
+
+    def test_missing_source_fails_before_creating_logs(self):
+        for filename in ('session.py', 'task_progress.py', 'turn_clock.py'):
+            with self.subTest(filename=filename):
+                source = self.fixture.root / 'src/marionette' / filename
+                removed = source.rename(self.fixture.root / filename)
+                try:
+                    self.assert_startup_rejected('Application source missing', filename)
+                finally:
+                    removed.rename(source)
+
+    def test_missing_lazy_import_is_discovered_before_creating_logs(self):
+        # A new local dependency must be checked even when its function never runs.
+        with (self.fixture.root / 'src/marionette/session.py').open('a') as session:
+            session.write('\n\ndef later():\n    from marionette.synthetic_dependency import run\n')
+        self.assert_startup_rejected('Application source missing', 'synthetic_dependency.py')
+
+    def test_missing_protocols_prompt_fails_before_creating_logs(self):
+        (self.fixture.root / 'prompts/protocols.md').unlink()
+        self.assert_startup_rejected('Missing application prompt', 'protocols.md')
+
+    def test_blank_prompt_fails_before_creating_logs(self):
+        (self.fixture.root / 'prompts/identity.md').write_text(' \t\n')
+        self.assert_startup_rejected('Missing application prompt', 'identity.md')
 
     def test_external_server_override_rejected_before_launch(self):
         result = self.fixture.run_chat('--server-base', 'http://example.invalid')

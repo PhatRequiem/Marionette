@@ -1,14 +1,12 @@
 """Synthetic search metadata, migration, retention and RAM-save checks."""
 from pathlib import Path
-import sqlite3
-import sys
 import tempfile
 import unittest
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[2]/'src/marionette'))
-from storage import Store
-from ram_logs import RamLogs
-from log_metadata import COLUMNS, extract
+import tests.checkout
+from marionette.storage import Store
+from marionette.ram_logs import RamLogs
+from marionette.log_metadata import COLUMNS, extract
 
 
 class MetadataTests(unittest.TestCase):

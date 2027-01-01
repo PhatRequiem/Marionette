@@ -1,12 +1,10 @@
 """Exercise the native tool loop with temporary profiles and synthetic responses."""
 import json
-from pathlib import Path
-import sys
 import unittest
 from unittest.mock import patch
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[2] / 'src/marionette'))
-from scratchpads import ReadScratchpads
+import tests.checkout
+from marionette.scratchpads import ReadScratchpads
 from tests.fixtures.model import EchoTool
 from tests.fixtures.tool_loop import ToolLoop
 

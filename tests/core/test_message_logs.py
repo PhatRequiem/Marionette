@@ -3,19 +3,15 @@ import asyncio
 import io
 from pathlib import Path
 import re
-import sys
 import tempfile
 import threading
 import unittest
 from unittest.mock import patch
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[2] / 'src/marionette'))
-import connection
-import diagnostics
-import log_router
-from conversation import Conversation
-import terminal
-from log_view import DiagnosticView
+import tests.checkout
+from marionette import connection, diagnostics, log_router, terminal
+from marionette.conversation import Conversation
+from marionette.log_view import DiagnosticView
 
 
 class FakeAPI:
@@ -36,7 +32,7 @@ class MessageLogTests(unittest.TestCase):
         api = FakeAPI()
         chat = Conversation(api, 512)
         records = []
-        with patch('diagnostics.write', side_effect=records.append):
+        with patch('marionette.diagnostics.write', side_effect=records.append):
             chat.turn('first synthetic message')
             chat.finish_preparation()
             api.fail = True
@@ -67,7 +63,7 @@ class MessageLogTests(unittest.TestCase):
         records, results, errors = [], [], []
         identifier = 'discord:987654321'
         with tempfile.TemporaryDirectory() as directory, \
-             patch('diagnostics.write', side_effect=records.append), patch('sys.stdout', io.StringIO()):
+             patch('marionette.diagnostics.write', side_effect=records.append), patch('sys.stdout', io.StringIO()):
             address = Path(directory) / 'chat.sock'
             with connection.LocalConnection(address, chat.submit_discord, diagnostics.log):
                 def send():
@@ -104,7 +100,7 @@ class MessageLogTests(unittest.TestCase):
 
     def test_child_scope_cleanup_on_failure_and_interrupt(self):
         records = []
-        with patch('diagnostics.write', side_effect=records.append):
+        with patch('marionette.diagnostics.write', side_effect=records.append):
             with diagnostics.message_scope('discord:1234', 'processing'):
                 for error in (RuntimeError('synthetic'), KeyboardInterrupt()):
                     with self.assertRaises(type(error)):

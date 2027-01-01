@@ -57,9 +57,15 @@ else
     echo 'SKIP mocked Discord suite (runtime/discord unavailable)'
 fi
 if [[ -x runtime/browser/bin/python ]]; then
-    echo 'Browser environment import'
+    echo 'Browser environment and isolated driver imports'
     offline runtime/browser/bin/python -I -B -c 'import selenium; print("Selenium", selenium.__version__)'
+    # Missing URL stops the real driver entry point before Chromium can start.
+    result="$(offline runtime/browser/bin/python -E -s -B src/marionette/browser_driver.py <<<'{}')"
+    if [[ "$result" != '{"error": "KeyError"}' ]]; then
+        echo 'Unexpected response to an empty browser request.' >&2
+        exit 1
+    fi
 else
-    echo 'SKIP Selenium import (runtime/browser unavailable)'
+    echo 'SKIP browser checks (runtime/browser unavailable)'
 fi
 echo 'Offline checks passed.'

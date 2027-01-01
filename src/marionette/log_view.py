@@ -5,7 +5,10 @@ import re
 import sys
 import textwrap
 
-from style import enabled, paint, safe
+if not __package__:
+    import _checkout
+
+from marionette.style import enabled, paint, safe
 
 
 def severity(text):

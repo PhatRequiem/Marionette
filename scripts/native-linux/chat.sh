@@ -3,18 +3,7 @@ set -euo pipefail
 ROOT="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/../.." && pwd)"
 DATA="${MARIONETTE_DATA_DIR:-$ROOT/data}"
 command -v python >/dev/null || { echo 'Python 3.12+ is required; see the setup guide.' >&2; exit 1; }
-mapfile -t PATHS < <(python - "$ROOT" <<'PY'
-import json, os, sys
-from pathlib import Path
-root = Path(sys.argv[1])
-manifest = json.loads((root / 'scripts/native-linux/downloads.json').read_text())
-runtime = manifest['runtime']
-apps_root = Path(os.environ.get('MARIONETTE_APPS_DIR') or Path.home() / 'AI Infrastructure' / 'AI Apps').expanduser().resolve()
-print(apps_root / runtime['directory'] / runtime['version'] / runtime['executable'])
-models_root = Path(os.environ.get('MARIONETTE_MODELS_DIR') or Path.home() / 'AI Infrastructure' / 'AI Local Models').expanduser().resolve()
-print(models_root / manifest['model']['directory'] / manifest['model']['filename'])
-PY
-)
+mapfile -t PATHS < <(PYTHONPATH="$ROOT/src" python -P -m marionette.paths)
 if (( ${#PATHS[@]} != 2 )); then
     echo 'Cannot read runtime/model paths from downloads.json.' >&2
     exit 1
@@ -28,18 +17,7 @@ fi
 if (( $# == 1 )); then
     case "$1" in --help|--version|--list-devices) exec "$CLI" "$1" ;; esac
 fi
-for source in browser_tool.py browser_driver.py browser_network.py discord_access.py discord_control.py log_tool.py log_query.py operator_status.py setup_datasheet.py log_metadata.py memory_reset.py reset_boundary.py data_migration.py storage.py retention.py ram_logs.py soul.py skills.py skill_tools.py scratchpads.py contact_notes.py coordination.py commands.py inference.py context.py conversation.py terminal.py diagnostics.py permissions.py contacts.py session.py log_router.py connection.py style.py log_view.py; do
-    if [[ ! -f "$ROOT/src/marionette/$source" ]]; then
-        echo "Application source missing: src/marionette/$source. Restore the complete checkout." >&2
-        exit 1
-    fi
-done
-for prompt in browser.md browser-results.md identity.md log-queries.md log-results.md skills.md; do
-    if [[ ! -s "$ROOT/prompts/$prompt" ]]; then
-        echo "Missing application prompt: $prompt" >&2
-        exit 1
-    fi
-done
+PYTHONPATH="$ROOT/src" python -P -m marionette.preflight
 AGENT_PYTHON="$ROOT/runtime/agent/bin/python"
 if [[ ! -x "$AGENT_PYTHON" ]]; then
     echo 'Run ./scripts/native-linux/setup-agent.sh first.' >&2

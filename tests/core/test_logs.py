@@ -1,5 +1,4 @@
 """Check that routing preserves evidence and viewers finish with the chat."""
-import importlib.util
 import io
 from pathlib import Path
 import re
@@ -7,10 +6,8 @@ import subprocess
 import tempfile
 import unittest
 
-ROOT = Path(__file__).resolve().parents[2]
-spec = importlib.util.spec_from_file_location('router', ROOT / 'src/marionette/log_router.py')
-router = importlib.util.module_from_spec(spec)
-spec.loader.exec_module(router)
+from tests.checkout import ROOT
+from marionette import log_router as router
 
 
 class LogTests(unittest.TestCase):
@@ -54,9 +51,7 @@ class LogTests(unittest.TestCase):
             self.assertEqual(text, lines[number-1])
 
     def test_two_database_viewers_stop_when_session_ends(self):
-        import sys
-        sys.path.insert(0, str(ROOT / 'src/marionette'))
-        from storage import Store
+        from marionette.storage import Store
         with tempfile.TemporaryDirectory() as directory:
             path = Path(directory) / 'logs.sqlite3'
             store = Store(path)

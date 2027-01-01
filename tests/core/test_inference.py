@@ -1,15 +1,13 @@
 """Inference streaming can feed another interface without terminal output."""
 import io
 import json
-from pathlib import Path
-import sys
 import unittest
 import httpx
 from openai import OpenAI
 from unittest.mock import patch
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[2] / 'src/marionette'))
-from inference import API
+import tests.checkout
+from marionette.inference import API
 
 
 class InferenceTests(unittest.TestCase):
@@ -26,7 +24,7 @@ class InferenceTests(unittest.TestCase):
                 httpx.Response(200, headers={'content-type': 'text/event-stream'}, content=payload))))
         api = API('http://127.0.0.1:1')
         received = []
-        with patch('inference.OpenAI', return_value=sdk), patch('diagnostics.log'), patch('sys.stdout', new_callable=io.StringIO) as output:
+        with patch('marionette.inference.OpenAI', return_value=sdk), patch('marionette.diagnostics.log'), patch('sys.stdout', new_callable=io.StringIO) as output:
             result = api.reply([{'role': 'user', 'content': 'Test'}], 100,
                                on_delta=lambda phase, text: received.append((phase, text)))
         self.assertEqual(received, [('reasoning', 'Check '), ('reasoning', 'this.'),

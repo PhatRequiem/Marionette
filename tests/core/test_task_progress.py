@@ -1,14 +1,12 @@
 """Research observations and sender scope with synthetic tool data."""
 import json
-from pathlib import Path
-import sys
 import unittest
 from types import SimpleNamespace
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[2] / 'src/marionette'))
-from contacts import message_with_identity
-from coordination import TurnProgress
-from task_progress import TaskProgress
+import tests.checkout
+from marionette.contacts import message_with_identity
+from marionette.coordination import TurnProgress
+from marionette.task_progress import TaskProgress
 
 
 class ResearchProgressTests(unittest.TestCase):

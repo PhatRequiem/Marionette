@@ -1,7 +1,6 @@
 """Temporary working-state limits and native tool-loop integration."""
 import json
 from pathlib import Path
-import sys
 import tempfile
 import unittest
 from unittest.mock import patch
@@ -9,11 +8,11 @@ from unittest.mock import patch
 import httpx
 from openai import OpenAI
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[2] / 'src/marionette'))
-from scratchpads import Scratchpads, UpdateScratchpad, LIMITS
-from inference import API
-from conversation import Conversation
-from contacts import ContactProfiles
+import tests.checkout
+from marionette.scratchpads import Scratchpads, UpdateScratchpad, LIMITS
+from marionette.inference import API
+from marionette.conversation import Conversation
+from marionette.contacts import ContactProfiles
 from tests.fixtures.model import response
 
 
@@ -65,7 +64,7 @@ class ScratchpadTests(unittest.TestCase):
             return OpenAI(base_url='http://localhost/v1', api_key='EMPTY',
                           http_client=httpx.Client(transport=httpx.MockTransport(handle)))
 
-        with patch('inference.OpenAI', side_effect=sdk), patch('diagnostics.write'):
+        with patch('marionette.inference.OpenAI', side_effect=sdk), patch('marionette.diagnostics.write'):
             conversation.turn('Set your focus')
             self.assertIn('Synthetic task', sent[2]['messages'][-1]['content'])
             conversation.turn('/clear')

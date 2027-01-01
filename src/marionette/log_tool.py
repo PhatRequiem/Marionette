@@ -5,7 +5,7 @@ import sqlite3
 from jsonschema import ValidationError
 from qwen_agent.tools import BaseTool
 
-from log_query import handle
+from marionette.log_query import handle
 
 
 class QueryLogs(BaseTool):

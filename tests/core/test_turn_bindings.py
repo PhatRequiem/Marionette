@@ -1,19 +1,18 @@
 """Exercise the full tool registry across consecutive offline turns."""
 import json
 from pathlib import Path
-import sys
 import tempfile
 import unittest
 from unittest.mock import patch
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[2] / 'src/marionette'))
-from contact_notes import ContactNotes
-from contacts import ContactProfiles
-from conversation import Conversation
-from inference import API
-from skills import SkillLibrary
-from soul import Soul
-from storage import Store
+import tests.checkout
+from marionette.contact_notes import ContactNotes
+from marionette.contacts import ContactProfiles
+from marionette.conversation import Conversation
+from marionette.inference import API
+from marionette.skills import SkillLibrary
+from marionette.soul import Soul
+from marionette.storage import Store
 
 
 class TurnBindingsTests(unittest.TestCase):
@@ -68,7 +67,7 @@ class TurnBindingsTests(unittest.TestCase):
             if tool.name == 'browser':
                 self.assertFalse(tool.visits)
 
-    @patch('diagnostics.log')
+    @patch('marionette.diagnostics.log')
     def test_owner_no_save_guest_and_return_to_owner(self, log):
         shared = {'list_skills', 'read_skill', 'read_scratchpads', 'query_logs'}
         guest = shared | {'update_scratchpad', 'update_contact_notes'}

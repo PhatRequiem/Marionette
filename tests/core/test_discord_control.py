@@ -7,9 +7,9 @@ import time
 import unittest
 from unittest.mock import patch
 
-sys.path.insert(0,str(Path(__file__).resolve().parents[2]/'src/marionette'))
-from discord_control import DiscordControl
-from storage import Store
+import tests.checkout
+from marionette.discord_control import DiscordControl
+from marionette.storage import Store
 
 from tests.fixtures.launcher import LauncherFixture, copy_files
 
@@ -74,7 +74,7 @@ while True:time.sleep(.01)
             def cleanup():
                 if control.watcher and control.watcher.is_alive(): control.stop()
             self.addCleanup(cleanup)
-            with patch('diagnostics.log'):
+            with patch('marionette.diagnostics.log'):
                 for cycle in range(2):
                     self.assertIn('starting',control.start())
                     deadline=time.monotonic()+5

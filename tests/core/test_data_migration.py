@@ -1,11 +1,11 @@
 """Synthetic path and conversation-schema migrations; no real memories."""
-import sys
 import tempfile
 from pathlib import Path
 import unittest
-sys.path.insert(0, str(Path(__file__).resolve().parents[2] / 'src/marionette'))
-from data_migration import migrate_personal_paths
-from storage import Store
+
+import tests.checkout
+from marionette.data_migration import migrate_personal_paths
+from marionette.storage import Store
 
 
 class MigrationTests(unittest.TestCase):

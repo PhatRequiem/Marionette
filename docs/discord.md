@@ -73,12 +73,7 @@ Discord event payloads preserve timestamped names and JSON fields/records as ori
 
 Credentials and logs are ignored by Git. Regenerate a token in Discord if it is ever exposed.
 
-Run the core and optional transport checks separately:
-
-```bash
-runtime/agent/bin/python -m unittest discover -s tests/core -v
-runtime/discord/bin/python -m unittest discover -s tests/discord -v
-```
+Run [offline verification](setup.md#verification) for the core and mocked transport suites. The same guide lists commands to run them separately.
 
 Historical open-DM verification before history separation (2026-11-10): 64 core and 12 mocked Discord checks pass, including first-sender registration and reopening, separate contact-note files, shared conversation history, per-channel duplicate filtering, bot/group/server rejection, and owner-only `/clear`.
 

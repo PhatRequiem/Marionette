@@ -8,10 +8,10 @@ import unittest
 from types import SimpleNamespace
 from unittest.mock import Mock, patch
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[2] / 'src/marionette'))
-from contacts import ContactProfiles
-from conversation import Conversation
-from discord_access import DiscordAccess
+from tests.checkout import ROOT
+from marionette.contacts import ContactProfiles
+from marionette.conversation import Conversation
+from marionette.discord_access import DiscordAccess
 
 
 class OperatorTests(unittest.TestCase):
@@ -29,12 +29,12 @@ class OperatorTests(unittest.TestCase):
         self.c = Conversation(self.api, 8192, self.profiles, self.owner)
         self.c.discord_access = DiscordAccess(self.root)
         self.c.discord_control = SimpleNamespace(data=self.root, address='synthetic', database=self.root/'db')
-        self.logs = patch('diagnostics.log').start()
+        self.logs = patch('marionette.diagnostics.log').start()
         self.addCleanup(patch.stopall)
 
     def test_status_connections_context_and_permissions_without_generation(self):
         self.api.opener.open.return_value = io.BytesIO(b'{"status":"ok"}')
-        with patch('operator_status.probe', return_value={'discord':'online'}):
+        with patch('marionette.operator_status.probe', return_value={'discord':'online'}):
             self.assertIn('Model: online', self.c.turn('/status')[0])
             self.assertIn('Discord: online', self.c.turn('/connections')[0])
         self.assertIn('100 / 8192', self.c.turn('/context')[0])
@@ -94,7 +94,7 @@ class OperatorTests(unittest.TestCase):
 
     def test_terminal_reads_cancel_during_turn_and_keeps_other_input(self):
         import os
-        from terminal import CancelInput
+        from marionette.terminal import CancelInput
         reader, writer = os.pipe()
         cancelled = threading.Event()
         control = Mock()
@@ -111,7 +111,7 @@ class OperatorTests(unittest.TestCase):
             os.close(writer)
 
     def test_deferred_lines_cannot_cross_reset_or_profile_change(self):
-        from terminal import CancelInput
+        from marionette.terminal import CancelInput
         inputs = CancelInput()
         with patch('sys.stdin.isatty', return_value=False):
             inputs.sync(self.c)
@@ -127,7 +127,7 @@ class OperatorTests(unittest.TestCase):
             self.assertTrue(inputs.deferred.empty())
 
     def test_removed_profile_requires_explicit_reselection(self):
-        import terminal
+        from marionette import terminal
         self.c.terminal_profile = None
         with patch('builtins.input', side_effect=['/shutdown', '', '1', '/exit']), \
              patch('sys.stdout', io.StringIO()):
@@ -137,9 +137,9 @@ class OperatorTests(unittest.TestCase):
         self.api.reply.assert_not_called()
 
     def test_context_rebinds_owner_tools_and_current_soul_without_creating_notes(self):
-        from contact_notes import ContactNotes
-        from soul import Soul
-        from skills import SkillLibrary
+        from marionette.contact_notes import ContactNotes
+        from marionette.soul import Soul
+        from marionette.skills import SkillLibrary
         self.c.contact_notes = ContactNotes(self.root/'contact_notes')
         self.c.skills = SkillLibrary(self.root)
         self.c.soul = Soul(self.root/'soul/profile.json')
@@ -169,11 +169,10 @@ class OperatorTests(unittest.TestCase):
 import sys, threading
 from pathlib import Path
 from unittest.mock import Mock
-sys.path.insert(0, sys.argv[1])
-from contacts import ContactProfiles
-from conversation import Conversation
-from terminal import run
-profiles = ContactProfiles(Path(sys.argv[2]) / 'contacts/profiles.json')
+from marionette.contacts import ContactProfiles
+from marionette.conversation import Conversation
+from marionette.terminal import run
+profiles = ContactProfiles(Path(sys.argv[1]) / 'contacts/profiles.json')
 api = Mock(closing=threading.Event(), cancelled=threading.Event(), tools=())
 api.count.return_value = 100
 api.cancel_reply.side_effect = api.cancelled.set
@@ -185,8 +184,7 @@ api.reply.side_effect = reply
 run(Conversation(api, 8192, profiles, profiles.profiles[0]))
 '''
         master, slave = os.openpty()
-        process = subprocess.Popen([sys.executable, '-c', script,
-            str(Path(__file__).resolve().parents[2]/'src/marionette'), str(self.root)],
+        process = subprocess.Popen([sys.executable, '-c', script, str(self.root)], cwd=ROOT / 'src',
             stdin=slave, stdout=slave, stderr=slave)
         os.close(slave)
         output = b''

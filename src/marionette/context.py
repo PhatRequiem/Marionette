@@ -3,7 +3,7 @@ import http.client
 import threading
 import time
 
-import diagnostics
+from marionette import diagnostics
 
 
 def fit_history(history, message, count, capacity, reserve):

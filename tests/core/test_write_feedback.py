@@ -1,17 +1,16 @@
 """Write confirmations use actual tool results and remain scoped to one call."""
 import json
 from pathlib import Path
-import sys
 import tempfile
 from threading import Event
 import unittest
 from unittest.mock import patch
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[2] / 'src/marionette'))
-from contact_notes import ContactNotes, UpdateContactNotes
-from coordination import Coordinator, tool_outcome, write_feedback
-from scratchpads import Scratchpads, UpdateScratchpad
-from soul import Soul, UpdateSoul
+import tests.checkout
+from marionette.contact_notes import ContactNotes, UpdateContactNotes
+from marionette.coordination import Coordinator, tool_outcome, write_feedback
+from marionette.scratchpads import Scratchpads, UpdateScratchpad
+from marionette.soul import Soul, UpdateSoul
 
 
 class WriteFeedbackTests(unittest.TestCase):
@@ -23,7 +22,7 @@ class WriteFeedbackTests(unittest.TestCase):
     def call(self, tool, **args):
         model = {'model': 'synthetic', 'model_server': 'http://localhost:1234/v1'}
         agent = Coordinator(model, [tool], Event())
-        with patch('diagnostics.log'):
+        with patch('marionette.diagnostics.log'):
             return json.loads(agent._call_tool(tool.name, json.dumps(args)))
 
     def test_write_feedback_identifies_affected_store(self):

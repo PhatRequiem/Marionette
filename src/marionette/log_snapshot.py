@@ -7,7 +7,10 @@ from pathlib import Path
 import re
 import sqlite3
 
-from diagnostics import message_id as validate_id
+if not __package__:
+    import _checkout
+
+from marionette.diagnostics import message_id as validate_id
 
 HEADER = re.compile(r'^\[event (\d+)\] \[([^\]]+)\](.*)\n$')
 TAG = re.compile(r'^Client: \[message ([^\]]+)\] (.*)$', re.S)
@@ -319,7 +322,7 @@ def add_discord(report, paths):
 def database_snapshot(path, session, identifier, conversation_id):
     """Read current and retained diagnostic evidence in one SQLite read snapshot."""
     from contextlib import closing
-    from storage import open_read
+    from marionette.storage import open_read
     if identifier is None:
         raise ValueError('An explicit message ID is required.')
     validate_id(identifier)

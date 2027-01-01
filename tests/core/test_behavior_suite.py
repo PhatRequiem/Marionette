@@ -8,9 +8,9 @@ import tempfile
 import unittest
 from unittest.mock import patch
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'behavior'))
-import run as evaluation
-from cases import CASES, SEARCH
+from tests.behavior import run as evaluation
+from tests.behavior.cases import CASES, SEARCH
+from marionette import diagnostics
 
 
 class BehavioralChecks(unittest.TestCase):
@@ -38,7 +38,7 @@ class BehavioralChecks(unittest.TestCase):
             ('chromium-browser', 'reasoning-and-verification', ['missing matching read']),
         ):
             def answer(*args, **kwargs):
-                evaluation.diagnostics.log('Skill operation: ' + json.dumps(dict(tool='read_skill', skill=read)))
+                diagnostics.log('Skill operation: ' + json.dumps(dict(tool='read_skill', skill=read)))
                 return reported, 'stop'
 
             with self.subTest(read=read, reported=reported), tempfile.TemporaryDirectory() as directory, \

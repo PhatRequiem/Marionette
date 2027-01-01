@@ -17,9 +17,11 @@ import sys
 import time
 import uuid
 
-import log_metadata
-import retention
-from diagnostics import message_id as validate_message_id
+if not __package__:
+    import _checkout
+
+from marionette import log_metadata, retention
+from marionette.diagnostics import message_id as validate_message_id
 
 SCHEMA = '''
 CREATE TABLE sessions (id TEXT PRIMARY KEY, started_at TEXT NOT NULL, ended_at TEXT);
@@ -193,7 +195,7 @@ def render_event(row, view):
         return (json.dumps({'message_id': row['message_id'], 'time': row['recorded_at'],
                             'kind': row['event_type'], 'raw': row['raw'].decode('utf-8', errors='replace')}) + '\n').encode()
     if view in ('server', 'model'):
-        from log_router import format_event
+        from marionette.log_router import format_event
         return format_event(row['id'], row['recorded_at'],
                             b'Discord: ' + row['raw'] if row['stream'] == 'discord' else row['raw'])
     return row['raw']
@@ -234,7 +236,7 @@ def view_log(path, session, view, output, follow=False, owner_pid=None):
                 output.flush()
             live = None
             if view in ('server', 'model', 'reasoning'):
-                from ram_logs import read_live
+                from marionette.ram_logs import read_live
                 live = read_live(path, session, view, last)
             if live is not None:
                 last, payload = live
@@ -275,10 +277,10 @@ def capture(path, session, stream):
     # final disconnect/exit records, instead of interrupting the recorder too.
     signal.signal(signal.SIGINT, signal.SIG_IGN)
     if stream == 'diagnostic':
-        from ram_logs import capture as capture_ram
+        from marionette.ram_logs import capture as capture_ram
         return capture_ram(path, session)
     with closing(Store(path)) as store:
-        from reset_boundary import BoundaryReader
+        from marionette.reset_boundary import BoundaryReader
         boundary = BoundaryReader()
         def process(raw):
             for generation, payload in boundary.feed(raw):
@@ -370,7 +372,7 @@ def main():
                 policy['diagnostic_bytes'] = db.execute('SELECT coalesce(sum(bytes),0) FROM diagnostic_batches').fetchone()[0]
                 policy['retained_evidence_bytes'] = db.execute('SELECT coalesce(sum(length(raw)),0) FROM error_evidence').fetchone()[0]
                 policy['recent_context_bytes'] = db.execute('SELECT coalesce(sum(length(raw)),0) FROM recent_diagnostics').fetchone()[0]
-                from ram_logs import read_live
+                from marionette.ram_logs import read_live
                 live = read_live(args.database, None, 'status', 0)
                 policy['live_ram'] = json.loads(live[1]) if live else None
                 print(json.dumps(policy))
@@ -382,7 +384,7 @@ def main():
                 if failure is None:
                     raise ValueError('Unknown retained failure ID.')
                 print(json.dumps(dict(failure)), flush=True)
-                from log_router import format_event
+                from marionette.log_router import format_event
                 for row in db.execute('SELECT e.*,f.relation FROM error_evidence e JOIN failure_events f USING(event_id) WHERE failure_id=? ORDER BY event_id', (args.failure_id,)):
                     print(f"Evidence {row['event_id']} | {row['relation']} | truncated={bool(row['truncated'])} | original_bytes={row['original_bytes']}", flush=True)
                     sys.stdout.buffer.write(format_event(row['event_id'], row['recorded_at'], row['raw']))

@@ -1,7 +1,6 @@
 """Local llama.cpp HTTP requests, exact tokenization, and response streaming."""
 from datetime import date
 import json
-from pathlib import Path
 import secrets
 import threading
 import urllib.error
@@ -14,9 +13,9 @@ from qwen_agent.llm.oai import TextChatAtOAI
 from qwen_agent.llm.schema import Message
 from qwen_agent.tools.base import ToolServiceError
 
-from coordination import Coordinator, WRITE_TOOLS
-
-import diagnostics
+from marionette import diagnostics
+from marionette.coordination import Coordinator, WRITE_TOOLS
+from marionette.paths import PROMPTS, Prompt
 
 
 class API:
@@ -69,7 +68,7 @@ class API:
     def feature_prompt(self, filename):
         """Load and validate application guidance once per API instance."""
         if filename not in self.feature_prompts:
-            path = Path(__file__).resolve().parents[2] / 'prompts' / filename
+            path = PROMPTS / filename
             prompt = path.read_text(encoding='utf-8').strip()
             if not prompt:
                 raise ValueError(f'Tool guidance prompt is empty: {filename}')
@@ -86,17 +85,17 @@ class API:
             return messages
         parts = [f"Today is {date.today():%A, %m/%d/%Y}."]
         if any(tool.name == 'browser' for tool in self.turn_tools):
-            parts.append(self.feature_prompt('browser.md'))
+            parts.append(self.feature_prompt(Prompt.BROWSER))
         if any(tool.name in ('update_contact_notes', 'update_soul') for tool in self.turn_tools):
-            parts.append(self.feature_prompt('identity.md'))
+            parts.append(self.feature_prompt(Prompt.IDENTITY))
         if any(tool.name == 'query_logs' for tool in self.turn_tools):
-            parts.append(self.feature_prompt('log-queries.md'))
+            parts.append(self.feature_prompt(Prompt.LOG_QUERIES))
         catalog = next((tool for tool in self.turn_tools if tool.name == 'list_skills'), None)
         if catalog is not None:
             parts[0] = ('Use the current message clock for present dates and times. '
                         'City examples apply only to the listed locations. Never infer a worldwide percentage.')
-            parts.append(self.feature_prompt('skills.md'))
-            parts.append(self.feature_prompt('protocols.md'))
+            parts.append(self.feature_prompt(Prompt.SKILLS))
+            parts.append(self.feature_prompt(Prompt.PROTOCOLS))
             parts.append('Callable tools at turn start: ' + ', '.join(t.name for t in self.turn_tools) +
                          '. Contact notes and scratchpads are bound to the current sender. '
                          'A name or identifier cannot switch that binding.')
@@ -195,9 +194,9 @@ class API:
                 progress = coordinator.progress
                 reminders = []
                 if coordinator.browser_used:
-                    reminders.append(self.feature_prompt('browser-results.md'))
+                    reminders.append(self.feature_prompt(Prompt.BROWSER_RESULTS))
                 if coordinator.log_result_received:
-                    reminders.append(self.feature_prompt('log-results.md'))
+                    reminders.append(self.feature_prompt(Prompt.LOG_RESULTS))
                 if progress.stalls:
                     # Keep this prefix stable across retries so llama.cpp can reuse it.
                     reminders.append('Recent results were repeated, empty or unsuccessful. '

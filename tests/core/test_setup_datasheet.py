@@ -1,12 +1,11 @@
 """Synthetic startup observations; never mutate the real setup datasheet."""
 from pathlib import Path
-import sys
 import tempfile
 import unittest
 from unittest.mock import patch
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[2]/'src/marionette'))
-import setup_datasheet as sheet
+import tests.checkout
+from marionette import setup_datasheet as sheet
 
 
 class DatasheetTests(unittest.TestCase):
@@ -86,7 +85,7 @@ class DatasheetTests(unittest.TestCase):
         with self.assertRaises(ValueError): sheet.update(link,'starting',{})
 
     def test_session_startup_failure_clears_prior_report(self):
-        import session
+        from marionette import session
         sheet.update(self.path,'ready',{'Model name': {'Old model'}},capacity=8192)
         with patch.dict('os.environ',{'MARIONETTE_SETUP_DATASHEET_PATH':str(self.path)}), \
              patch.object(session.subprocess,'Popen',side_effect=OSError('synthetic launch failure')), \
@@ -96,7 +95,7 @@ class DatasheetTests(unittest.TestCase):
         self.assertNotIn('Old model',self.path.read_text())
 
     def test_bad_document_does_not_hide_startup_error(self):
-        import session
+        from marionette import session
         self.path.write_text('operator text without markers')
         with patch.dict('os.environ',{'MARIONETTE_SETUP_DATASHEET_PATH':str(self.path)}), \
              patch.object(session.subprocess,'Popen',side_effect=OSError('original error')), \
@@ -121,7 +120,7 @@ class DatasheetTests(unittest.TestCase):
 
     def test_application_tools_and_interfaces_are_truthful_and_private(self):
         from types import SimpleNamespace
-        from storage import Store
+        from marionette.storage import Store
         store=Store(None);self.addCleanup(store.close)
         api=SimpleNamespace(tools=(SimpleNamespace(name='update_soul'),))
         conversation=SimpleNamespace(contact_notes=object(),soul=object())
@@ -157,7 +156,7 @@ class RefreshTests(unittest.TestCase):
         self.c.discord_control.observed_state.return_value='Not observed running'
         self.controller=sheet.SetupRefresh(self.path,{}, {},self.c,True,['runtime','--temp','1'])
         self.addCleanup(patch.stopall)
-        patch('diagnostics.log').start()
+        patch('marionette.diagnostics.log').start()
 
     def test_events_and_manual_refresh_skip_unchanged_state_and_remove_old_tools(self):
         from types import SimpleNamespace

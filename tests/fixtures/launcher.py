@@ -8,7 +8,7 @@ import shutil
 import subprocess
 import tempfile
 
-ROOT = Path(__file__).resolve().parents[2]
+from tests.checkout import ROOT
 
 
 def copy_files(root, pattern):
@@ -79,7 +79,7 @@ exit 2
         )
 
     def saved(self, view, session=None):
-        from storage import open_read, view_log
+        from marionette.storage import open_read, view_log
 
         database = self.logs / 'marionette.sqlite3'
         if session is None:

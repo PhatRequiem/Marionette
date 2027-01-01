@@ -235,7 +235,7 @@ class SetupRefresh:
         self.pending.set()
 
     def refresh(self, reason=None, force=False):
-        import diagnostics
+        from marionette import diagnostics
         c = self.conversation
         signature = (tuple(sorted(tool.name for tool in c.api.tools)), c.capacity, c.epoch)
         if not force and not reason and not self.pending.is_set() and signature == self.signature:

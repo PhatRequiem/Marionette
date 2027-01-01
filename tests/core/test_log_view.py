@@ -1,14 +1,12 @@
 """Presentation checks: consistent colors, readable messages, retained fields."""
 import io
 import json
-from pathlib import Path
 import re
-import sys
 import unittest
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[2] / 'src/marionette'))
-import log_view
-from style import COLORS
+import tests.checkout
+from marionette import log_view
+from marionette.style import COLORS
 
 
 class ViewTests(unittest.TestCase):
@@ -18,7 +16,7 @@ class ViewTests(unittest.TestCase):
         return output.getvalue()
 
     def test_connection_failure_has_readable_label_and_error_color(self):
-        from log_router import format_event
+        from marionette.log_router import format_event
         raw=b'Client: Connection event: {"source":"Synthetic","event":"request_failed","request_id":"abc"}\n'
         formatted=format_event(1,'now',raw).decode()
         result=self.render(formatted,'diagnostic')
@@ -28,7 +26,7 @@ class ViewTests(unittest.TestCase):
         self.assertIn(b'request_failed',raw)
 
     def test_discord_connection_event_labels_stay_scoped_to_one_record(self):
-        from log_router import format_event
+        from marionette.log_router import format_event
         raw = b'Discord: 2026-12-28T12:00:00Z Discord event failed. {"event":"on_message"}'
         other = b'Client: Other: {"event":"on_message","request_id":"xyz"}'
         result = self.render((format_event(1, 'now', raw) + format_event(2, 'now', other)).decode(), 'diagnostic')
@@ -95,7 +93,7 @@ class ViewTests(unittest.TestCase):
         self.assertEqual(self.render(original, 'diagnostic', False), original)
 
     def test_searchable_call_headers_have_spacing_and_boundary_color(self):
-        from log_router import format_event
+        from marionette.log_router import format_event
         raw = b'Client: [message discord:1234] [request 02] [tool 01] ---------- TOOL CALL START ----------\n'
         event = format_event(12, '2026-11-10T12:00:00+00:00', raw).decode()
         header = event.splitlines()[0]

@@ -1,6 +1,5 @@
 #!/usr/bin/env python3
 """Optional, one-to-one Discord DM transport for the local chat engine."""
-import os
 import asyncio
 import datetime
 import json
@@ -12,12 +11,15 @@ import sys
 
 import discord
 
-from connection import request
-from discord_access import DiscordAccess
-from reset_boundary import current_generation, marker
+if not __package__:
+    import _checkout
 
-ROOT = Path(__file__).resolve().parents[2]
-DATA = Path(os.environ.get('MARIONETTE_DATA_DIR', ROOT / 'data')).resolve()
+from marionette.connection import request
+from marionette.discord_access import DiscordAccess
+from marionette.paths import data_dir
+from marionette.reset_boundary import current_generation, marker
+
+DATA = data_dir().resolve()
 ADDRESS = DATA / 'session/chat.sock'
 
 
@@ -268,7 +270,7 @@ def main():
                         async with bot.turn_lock:
                             await bot.close()
                         return
-            from operator_status import start as start_status, notify_setup
+            from marionette.operator_status import start as start_status, notify_setup
             status_server = await start_status(bot, ADDRESS)
             await asyncio.to_thread(notify_setup, ADDRESS)
             watcher = asyncio.create_task(watch_session())
