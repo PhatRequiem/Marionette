@@ -183,7 +183,7 @@ class CharacterTests(unittest.TestCase):
         import httpx
         from openai import OpenAI
         from inference import API
-        from test_coordination import response
+        from tests.fixtures.model import response
         api = API('http://localhost')
         api.count = lambda messages: 20
         sent = []

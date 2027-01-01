@@ -17,13 +17,10 @@ from contacts import ContactProfiles
 from conversation import Conversation
 from coordination import tool_action, tool_outcome
 from inference import API
-from test_coordination import EchoTool, response
 from browser_network import dial, valid_url
 from browser_tool import Browser, mode, navigate
-
-
-URL = 'https://example.org/article'
-PAGE = dict(url=URL, title='Title', text='Public text.', links=[])
+from tests.fixtures.browser import PAGE, URL
+from tests.fixtures.model import EchoTool, response
 
 
 def reader(message=URL):

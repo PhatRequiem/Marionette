@@ -1,9 +1,5 @@
 """Background Discord process lifecycle using a synthetic bot, never Discord login."""
-import importlib.util
-import json
-import os
 from pathlib import Path
-import shutil
 import subprocess
 import sys
 import tempfile
@@ -15,14 +11,12 @@ sys.path.insert(0,str(Path(__file__).resolve().parents[2]/'src/marionette'))
 from discord_control import DiscordControl
 from storage import Store
 
-ROOT = Path(__file__).resolve().parents[2]
+from tests.fixtures.launcher import LauncherFixture, copy_files
 
 
 class DiscordControlTests(unittest.TestCase):
     def test_terminal_commands_launch_stop_and_cleanup_on_chat_exit(self):
-        from test_setup import LauncherTests
-        fixture=LauncherTests();fixture.setUp()
-        self.addCleanup(fixture.doCleanups)
+        fixture = LauncherFixture(self)
         root=fixture.root
         python=root/'runtime/discord/bin/python'
         python.parent.mkdir(parents=True)
@@ -63,7 +57,7 @@ print('synthetic background stopped',flush=True)
             python=root/'runtime/discord/bin/python'
             python.parent.mkdir(parents=True)
             python.symlink_to(sys.executable)
-            shutil.copytree(ROOT/'src/marionette',root/'src/marionette')
+            copy_files(root, 'src/marionette/**/*.py')
             (root/'src/marionette/discord_bot.py').write_text('''import signal,sys,time
 if '--check-config' in sys.argv:sys.exit(0)
 def stop(*args):

@@ -10,7 +10,7 @@ from threading import Event
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / 'src/marionette'))
 from coordination import Coordinator, tool_action, tool_outcome
 from log_view import render
-from test_coordination import EchoTool
+from tests.fixtures.model import EchoTool
 
 
 class ToolSummaryTests(unittest.TestCase):

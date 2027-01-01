@@ -18,7 +18,7 @@ from coordination import tool_action, tool_outcome
 from inference import API
 from skill_tools import ManageSkill, ReadSkill, ListSkills
 from skills import SkillLibrary, FOUNDATIONS, parse
-from test_coordination import response
+from tests.fixtures.model import response
 
 
 class SkillsTests(unittest.TestCase):

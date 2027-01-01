@@ -14,7 +14,7 @@ from conversation import Conversation
 from inference import API
 from log_tool import QueryLogs
 from storage import Store
-from test_coordination import response
+from tests.fixtures.model import response
 
 
 class LogToolTests(unittest.TestCase):

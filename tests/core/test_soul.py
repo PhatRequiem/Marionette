@@ -61,7 +61,7 @@ class SoulTests(unittest.TestCase):
     def test_system_refresh_across_sources_clear_rollover_and_real_tool_loop(self):
         import httpx
         from openai import OpenAI
-        from test_coordination import response
+        from tests.fixtures.model import response
         profiles = ContactProfiles(self.root / 'contacts/profiles.json')
         owner = profiles.profiles[0]
         chars = ContactNotes(self.root / 'contact_notes')

@@ -112,7 +112,11 @@ The [HauhauCS model card](https://huggingface.co/HauhauCS/Qwen3.5-9B-Uncensored-
 
 ## Verification
 
-Run `runtime/agent/bin/python -m unittest discover -s tests/core -v` and `bash -n scripts/native-linux/chat.sh scripts/native-linux/view-log.sh`. The tests use synthetic data and a loopback HTTP server; socket access is required, internet access is not. See the [historical V4 baseline](baseline.md) for both test suites and verification boundaries.
+After agent setup, run [`./scripts/native-linux/verify.sh`](../scripts/native-linux/verify.sh). It checks each shell script and Python source, then runs the core suite, including local Markdown links, foundational skill discovery and reads, and all 20 offline search cases. It also runs mocked Discord tests and imports Selenium when their respective environments are installed. Missing optional environments are reported as skips. A failed check exits nonzero.
+
+The verifier gives tests a temporary home and separate data and datasheet paths. Synthetic launchers use disposable checkouts. Local TCP and Unix sockets are required. These checks run without internet access, GPU inference, a browser session or a Discord login. For individual test names, run `runtime/agent/bin/python -m unittest discover -s tests/core -v` or `runtime/discord/bin/python -m unittest discover -s tests/discord -v` from the checkout.
+
+Before the cleanup, revision `a91fc32` passed 307 core tests, 22 mocked Discord tests and all 20 offline search cases with Python 3.14.10. The configured model and runtime are described [above](#runtime-decision). See the [historical V4 baseline](baseline.md) for earlier results and [behavioral evaluation](skills.md#behavioral-evaluation) for separate opt-in model tests.
 
 On 2026-12-28 offline setup verified the shared weights and b12211 installation. An isolated launcher test on the RX 7900 XT confirmed 9B metadata, all 33 layers on Vulkan, the embedded chat template, 65,536 tokens, and the sampling values above. It produced reasoning and the correct arithmetic answer, saved a synthetic note through the contact-notes tool, and stopped the server on exit. This check did not measure comparative quality, refusal behavior, long sessions or context rollover.
 

@@ -1,6 +1,4 @@
 """Attach/detach Discord to a synthetic running terminal session; no Discord login."""
-import importlib.util
-import io
 import json
 from contextlib import closing
 from pathlib import Path
@@ -11,9 +9,9 @@ import time
 import unittest
 
 ROOT = Path(__file__).resolve().parents[2]
-spec = importlib.util.spec_from_file_location('launcher_fixtures', ROOT / 'tests/core/test_setup.py')
-fixtures = importlib.util.module_from_spec(spec)
-spec.loader.exec_module(fixtures)
+sys.path.insert(0, str(ROOT / 'src/marionette'))
+from storage import Store
+from tests.fixtures.launcher import LauncherFixture
 
 
 class DiscordLauncherTests(unittest.TestCase):
@@ -24,22 +22,18 @@ class DiscordLauncherTests(unittest.TestCase):
         self.check_attach(True)
 
     def check_attach(self, alternate):
-        fixture = fixtures.LauncherTests()
-        fixture.setUp()
-        self.addCleanup(fixture.doCleanups)
+        fixture = LauncherFixture(self)
         root = fixture.root
         data = root / ('alternate data' if alternate else 'data')
         fixture.env['MARIONETTE_DATA_DIR'] = str(data)
         fixture.env['SYNTHETIC_PROFILE_FILE'] = str(data / 'contacts/profiles.json')
-        (root / 'runtime').mkdir(exist_ok=True)
         (root / 'runtime/discord').symlink_to(sys.prefix, target_is_directory=True)
         config = data / 'discord/.env'
         config.parent.mkdir(parents=True)
         config.write_text('DISCORD_ALLOWED_USER_ID=123\nDISCORD_BOT_TOKEN=synthetic-token\n')
         config.chmod(0o600)
         source = root / 'src/marionette'
-        shutil.copy2(ROOT / 'scripts/native-linux/discord.sh', root / 'scripts/native-linux/discord.sh')
-        shutil.copy2(ROOT / 'src/marionette/discord_bot.py', source / 'adapter.py')
+        shutil.copy2(source / 'discord_bot.py', source / 'adapter.py')
         (source / 'discord_bot.py').write_text('''import contextlib
 import datetime
 from types import SimpleNamespace
@@ -86,7 +80,6 @@ raise SystemExit(adapter.main())
 """))
         address = data / 'session/chat.sock'
         address.parent.mkdir(mode=0o700)
-        from storage import Store, view_log
         database = fixture.logs / 'marionette.sqlite3'
         with closing(Store(database)) as store:
             session_id = store.start()
@@ -115,9 +108,7 @@ raise SystemExit(adapter.main())
                     self.assertIsNone(main.poll())
                     self.assertEqual(Path(f'/proc/{main.pid}/task/{main.pid}/children').read_text(), children)
                 self.assertFalse((root / 'viewer-calls.txt').exists())
-                saved = io.BytesIO()
-                view_log(database, session_id, 'discord', saved)
-                log = saved.getvalue().decode()
+                log = fixture.saved('discord', session_id)
                 self.assertFalse(list(fixture.logs.glob('*.txt')))
                 self.assertEqual(log.count('Discord answer delivered.'), 2)
                 self.assertIn('Synthetic reply.', log)

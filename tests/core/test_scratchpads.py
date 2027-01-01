@@ -14,7 +14,7 @@ from scratchpads import Scratchpads, UpdateScratchpad, LIMITS
 from inference import API
 from conversation import Conversation
 from contacts import ContactProfiles
-from test_coordination import response
+from tests.fixtures.model import response
 
 
 class ScratchpadTests(unittest.TestCase):

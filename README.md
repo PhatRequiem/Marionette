@@ -66,6 +66,7 @@ Start with these files, in order:
 | [setup.py](scripts/native-linux/setup.py) and [downloads.json](scripts/native-linux/downloads.json) | Install and verify the pinned runtime and model |
 | [setup-agent.sh](scripts/native-linux/setup-agent.sh) | Install pinned Qwen-Agent dependencies for main chat |
 | [setup-discord.sh](scripts/native-linux/setup-discord.sh) | Install pinned Discord dependencies and create the local credential template if missing |
+| [verify.sh](scripts/native-linux/verify.sh) | Run the [offline verification suite](docs/setup.md#verification) |
 | [tests/core](tests/core) | Core regression checks using synthetic data; no personal conversations or model downloads |
 | [tests/discord](tests/discord) | Optional Discord transport checks using mocked delivery |
 
@@ -98,6 +99,7 @@ Start with these files, in order:
 - `data/downloads/`: verified runtime archive; ignored by Git.
 - `visual design/`: local visual references, independent of terminal chat; currently untracked.
 - `tests/behavior/` contains [synthetic skill evaluations](docs/skills.md#behavioral-evaluation), including opt-in local model runs.
+- `tests/fixtures/` provides disposable checkouts, a local fake server, and scripted tool and browser responses.
 - `tests/core/`: core application tests—setup, chat, shared connection, rollover, logging, and lifecycle.
 
 See [native Linux setup and operation](docs/setup.md) and [licenses](docs/licenses.md).
