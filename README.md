@@ -27,8 +27,8 @@ Use the [architecture guide](docs/architecture.md) to [locate a module](docs/arc
 | [src/marionette/](src/marionette/) | Application packages and command entry points |
 | [scripts/native-linux/](scripts/native-linux/) | Setup, launch and maintenance scripts, pinned downloads and dependency locks |
 | [prompts/](prompts/) and [skills/foundational/](skills/foundational/) | Model guidance and original procedures |
-| [tests/](tests/) | Core and Discord tests, synthetic fixtures and [behavioral evaluations](docs/skills.md#behavioral-evaluation) |
-| [docs/](docs/) | Current guides, decisions and [licenses](docs/licenses.md) |
+| [tests/](tests/) | [Component and integration tests](docs/architecture.md#checking-a-change), mocked Discord, shared fixtures and [behavioral evaluations](docs/skills.md#behavioral-evaluation) |
+| [docs/](docs/README.md) | Guides by task, decisions and [licenses](docs/licenses.md) |
 | `data/` | Private profiles, notes, skills, conversations, session files, credentials and [setup observations](docs/setup-datasheet.md) |
 | `runtime/` | Isolated agent, browser and Discord environments |
 | `~/AI Infrastructure/` | Shared [model files](docs/setup.md#shared-model-storage) and [inference engines](docs/setup.md#shared-inference-runtime) outside the checkout |
@@ -43,4 +43,4 @@ Use the [architecture guide](docs/architecture.md) to [locate a module](docs/arc
 
 [Experiment reports](docs/experiments/README.md) record past results. [Retired guides](docs/archive/README.md) and [discussion-only ideas](docs/ideas/README.md) are separate from current instructions. Use Git history for retired code.
 
-Git ignores `data/`, `runtime/`, local Obsidian workspaces (including the nested `Marionette/` vault), root daily notes, untitled canvases and `visual design/`. Keep independent backups of important files. [Memory resets](docs/reset-memory.md) can remove local exports and archives inside memory directories.
+Keep personal notes, canvases and design work in a separate workspace alongside the checkout. Git ignores `data/`, `runtime/` and [local workspace files](.gitignore). Back up important files independently. [Memory resets](docs/reset-memory.md) can remove local exports and archives inside memory directories.
