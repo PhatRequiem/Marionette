@@ -2,7 +2,7 @@
 from pathlib import Path
 from types import SimpleNamespace
 import unittest
-from unittest.mock import Mock, patch
+from unittest.mock import Mock, call, patch
 
 import tests.checkout
 from marionette.chat.commands import HELP_TEXT, render_help, execute_clear, recognize
@@ -21,6 +21,25 @@ class CommandTests(unittest.TestCase):
         self.assertIsNone(recognize('/unknown', 'discord'))
         self.assertIsNone(recognize(' /unknown', 'terminal'))
 
+    def test_whitespace_argument_boundaries_and_unknown_command_fallback(self):
+        for message, terminal, discord in (
+            ('\t/context \n', 'context', 'context'),
+            ('  /refreshsetup\t', 'refreshsetup', None),
+            ('\n/ddm\tallow  123 ', 'ddm', 'ddm'),
+            ('/ddm off extra', 'ddm', 'ddm'),
+            ('/ddmoff', 'help', None),
+            ('/clear now', 'help', None),
+            (' /clear now', None, None),
+            ('/cancel\nplease', 'help', None),
+            ('/resetmemory 123', 'help', None),
+            ('/refreshsetup force', 'help', None),
+            ('/CLEAR', 'help', None),
+            ('\t \n', None, None),
+        ):
+            with self.subTest(message=message):
+                self.assertEqual(recognize(message, 'terminal'), terminal)
+                self.assertEqual(recognize(message, 'discord'), discord)
+
     def test_discord_controls_terminal_owner_only_without_model(self):
         import tempfile
         import threading
@@ -36,6 +55,7 @@ class CommandTests(unittest.TestCase):
                     api=Mock(closing=threading.Event())
                     convo=Conversation(api,8192,profiles,selected)
                     convo.discord_control=Mock()
+                    convo.setup_refresh = Mock()
                     method=convo.discord_control.start if command=='startdiscord' else convo.discord_control.stop
                     method.return_value='synthetic result'
                     answer,finish=convo.turn('/'+command)
@@ -45,6 +65,7 @@ class CommandTests(unittest.TestCase):
                     else:
                         method.assert_not_called()
                         self.assertEqual(answer,'Access Denied')
+                    convo.setup_refresh.assert_called_once_with(reason='command' if selected is owner else None)
                     api.reply.assert_not_called()
                     self.assertIsNone(convo.pending)
 
@@ -102,10 +123,58 @@ class CommandTests(unittest.TestCase):
                 convo=Conversation(api,8192,profiles,selected)
                 convo.setup_refresh=Mock(return_value='updated')
                 answer,_=convo.turn('/refreshsetup')
-                forced=[c for c in convo.setup_refresh.call_args_list if c.kwargs.get('force')]
-                self.assertEqual(len(forced),1 if selected is owner else 0)
+                forced = [call(force=True)] if selected is owner else []
+                self.assertEqual(convo.setup_refresh.call_args_list, forced + [call(reason=None)])
                 self.assertEqual(answer,'Setup datasheet: updated' if selected is owner else 'Access Denied')
                 api.reply.assert_not_called();self.assertIsNone(convo.pending)
+
+    def test_ddm_refreshes_for_reports_and_changes_but_only_valid_changes_write_policy(self):
+        import tempfile
+        import threading
+        from marionette.chat.conversation import Conversation
+        from marionette.interfaces.discord_access import DiscordAccess
+        from marionette.memory.contacts import ContactProfiles
+
+        with tempfile.TemporaryDirectory() as directory, patch('marionette.logs.diagnostics.log'):
+            profiles = ContactProfiles(Path(directory) / 'profiles.json')
+            api = Mock(closing=threading.Event())
+            convo = Conversation(api, 8192, profiles, profiles.profiles[0])
+            convo.discord_access = DiscordAccess(directory)
+            guest = dict(source='discord', sender_id='456')
+            for command, sender, expected, reason, writes in (
+                ('/ddm', {}, 'ON', 'command', False),
+                ('/ddm off extra', {}, 'Usage:', 'command', False),
+                ('/ddm allow 123 extra', {}, 'Usage:', 'command', False),
+                ('/ddm off', guest, 'Access Denied', None, False),
+                (' /ddm\toff  ', {}, 'OFF', 'command', True),
+            ):
+                with self.subTest(command=command):
+                    convo.setup_refresh = Mock()
+                    self.assertIn(expected, convo.turn(command, **sender)[0])
+                    convo.setup_refresh.assert_called_once_with(reason=reason)
+                    self.assertEqual(convo.discord_access.path.exists(), writes)
+            self.assertFalse(DiscordAccess(directory).enabled())
+            api.reply.assert_not_called()
+
+    def test_memory_reset_commands_refresh_setup_only_for_authorized_owners(self):
+        import tempfile
+        import threading
+        from marionette.chat.conversation import Conversation
+        from marionette.memory.contacts import ContactProfiles
+
+        with tempfile.TemporaryDirectory() as directory, patch('marionette.logs.diagnostics.log'), \
+                patch('marionette.memory.memory_reset.reset_memory', return_value='Synthetic reset'):
+            profiles = ContactProfiles(Path(directory) / 'profiles.json')
+            owner, guest = profiles.profiles[0], profiles.add('Guest')
+            for selected in (owner, guest):
+                for command in ('/resetmemory', '/resetall', '/resetskills'):
+                    with self.subTest(command=command, owner=selected is owner):
+                        convo = Conversation(Mock(closing=threading.Event()), 8192, profiles, selected)
+                        convo.skills = Mock()
+                        convo.setup_refresh = Mock()
+                        convo.turn(command)
+                        reason = 'command' if selected is owner and command != '/resetskills' else None
+                        convo.setup_refresh.assert_called_once_with(reason=reason)
 
     def test_help_is_available_without_owner_and_preserves_history_without_model(self):
         import threading

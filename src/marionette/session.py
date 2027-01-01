@@ -16,6 +16,7 @@ if not __package__:
     import _checkout
 
 from marionette import paths, setup_datasheet
+from marionette.chat.context import next_input_allowance
 from marionette.chat.conversation import Conversation
 from marionette.interfaces import terminal
 from marionette.interfaces.connection import LocalConnection
@@ -67,7 +68,7 @@ def chat(api, capacity, store=None, session_id=None, *, on_startup=None):
     conversation.browser_mode = mode()
     binding.bind_browser(conversation, selected_identity)
     diagnostics.log(f'Context policy: capacity={capacity}, reply_budget={conversation.reserve}, '
-        f'next_message_allowance={min(2048, capacity // 8)}; setup facts available through query_logs.')
+        f'next_message_allowance={next_input_allowance(capacity)}; setup facts available through query_logs.')
     address = os.environ.get('MARIONETTE_SESSION_SOCKET')
     if address:
         def operator_status():

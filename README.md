@@ -33,7 +33,7 @@ Start at [chat.sh](scripts/native-linux/chat.sh). It runs [startup checks](src/m
 | Package under `src/marionette/` | Responsibility |
 |---|---|
 | [interfaces](src/marionette/interfaces/) | The [terminal](src/marionette/interfaces/terminal.py) renders replies. The [Discord bot](src/marionette/interfaces/discord_bot.py) sends DMs through the [local connection](src/marionette/interfaces/connection.py) for sequential processing. |
-| [chat](src/marionette/chat/) | [Conversations](src/marionette/chat/conversation.py) share command handling and permission checks across interfaces. [Context](src/marionette/chat/context.py) fits each history to the token budget. |
+| [chat](src/marionette/chat/) | [Conversation](src/marionette/chat/conversation.py) keeps histories separate and runs one [turn](src/marionette/chat/turn.py) at a time. Both interfaces share [commands](src/marionette/chat/commands.py), [permissions](src/marionette/chat/permissions.py) and [context budgets](src/marionette/chat/context.py). See [conversation routing](docs/context.md#conversation-routing). |
 | [model](src/marionette/model/) | [Inference](src/marionette/model/inference.py) handles local requests and cache preparation. [Coordination](src/marionette/model/coordination.py) runs the Qwen-Agent tool loop and tracks research progress. |
 | [tools](src/marionette/tools/) | [Binding](src/marionette/tools/binding.py) prepares the current sender’s tools, memory and request-only guidance for generation or context counting. |
 | [memory](src/marionette/memory/) | [Contacts](src/marionette/memory/contacts.py), notes, scratchpads, the soul, migrations and [owner resets](src/marionette/memory/memory_reset.py). |

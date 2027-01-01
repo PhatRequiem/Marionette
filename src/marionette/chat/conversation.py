@@ -1,16 +1,29 @@
 """Separate conversation histories with one serialized model and preparation worker."""
 from concurrent.futures import Future
-import json
+from contextlib import contextmanager
+from dataclasses import dataclass, field
 import queue
-import re
 import threading
 import time
 
-from marionette.chat.commands import render_help, execute_clear, recognize
-from marionette.chat.context import Preparation, fit_history
+from marionette.chat import commands
+from marionette.chat.context import Preparation, reply_allowance
+from marionette.chat.permissions import is_owner_account
+from marionette.chat.turn import Turn
 from marionette.logs import diagnostics
-from marionette.memory.contacts import message_with_identity
-from marionette.tools import binding
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class QueuedDM:
+    """Keep the sender and reset boundary with the parsed message until display."""
+    message: commands.Incoming
+    sender_id: str
+    epoch: str
+    future: Future
+    display_name: str | None = None
+    message_id: str | None = None
+    timings: dict | None = None
+    queued_at: float = field(default_factory=time.monotonic)
 
 
 class Conversation:
@@ -24,14 +37,14 @@ class Conversation:
         self.store, self.session_id = store, session_id
         self.api, self.capacity = api, capacity
         self.api.capacity = capacity
-        self.reserve = min(32768, capacity // 2)
+        self.reserve = reply_allowance(capacity)
         self.key = 'terminal:' + (terminal_profile['uuid'] if terminal_profile else 'local')
         self.histories = {}
         self.scratchpads = {}
         self.pending = None
         self.pending_key = None
         self.lock = threading.Lock()
-        self.incoming = queue.Queue()
+        self.incoming: queue.Queue[QueuedDM] = queue.Queue()
         self.epoch = store.generation if store else ''
         self.resetting = False
         self.shutdown_requested = False
@@ -50,6 +63,12 @@ class Conversation:
     def history(self, value):
         self.histories[self.key] = value
 
+    def select(self, source, sender_id):
+        if source not in ('terminal', 'discord'):
+            raise ValueError('Unknown message source.')
+        self.key = source + ':' + (str(sender_id) if sender_id is not None else 'local')
+        diagnostics.log(f'Conversation selected: {self.key}.')
+
     def finish_preparation(self):
         # Commit to the conversation that started the worker, before switching
         # the model/tool binding. Only one worker ever owns the shared API.
@@ -59,27 +78,20 @@ class Conversation:
             self.pending_key = None
 
     def admits_discord(self, sender_id):
-        if self.discord_access is None or self.discord_access.admits(sender_id):
-            return True
-        if not self.profiles:
-            return False
-        try:
-            identity = self.profiles.resolve('discord', str(sender_id))
-        except ValueError:
-            return False
-        return identity['contact_uuid'] == self.profiles.data['owner_uuid']
+        return (self.discord_access is None or self.discord_access.admits(sender_id)
+                or is_owner_account(self.profiles, 'discord', str(sender_id)))
 
     def submit_discord(self, message, *, sender_id, timings=None, message_id=None, generation=None, display_name=None):
         # The terminal thread owns rendering, including while awaiting local input.
         epoch = self.epoch if generation is None else generation
         if self.resetting or epoch != self.epoch:
             return 'Message discarded because memory was reset. Please send it again.', 'stop'
-        if recognize(message, 'discord') == 'cancel':
+        incoming = commands.parse(message, 'discord')
+        if incoming.name == 'cancel':
             return self.cancel(source='discord', sender_id=str(sender_id)), 'stop'
         future = Future()
-        future.memory_epoch = epoch
-        future.discord_display_name = display_name
-        self.incoming.put((message, sender_id, future, time.monotonic(), timings, message_id))
+        self.incoming.put(QueuedDM(message=incoming, sender_id=str(sender_id), epoch=epoch, future=future,
+                                   display_name=display_name, message_id=message_id, timings=timings))
         while not self.api.closing.is_set():
             try:
                 return future.result(timeout=.1)
@@ -89,11 +101,9 @@ class Conversation:
         raise RuntimeError('Session is closing.')
 
     def cancel(self, source='terminal', sender_id=None):
-        from marionette.chat.permissions import require_owner
-        try:
-            sender = str(sender_id) if source == 'discord' else self.terminal_profile['uuid']
-            require_owner(self.profiles.resolve(source, sender), self.profiles)
-        except (PermissionError, ValueError, TypeError, AttributeError, KeyError):
+        # This also runs outside a Turn while another sender owns the model.
+        sender = str(sender_id) if source == 'discord' else (self.terminal_profile or {}).get('uuid')
+        if not is_owner_account(self.profiles, source, sender):
             return 'Access Denied'
         with self.generation_lock:
             if not self.generating:
@@ -101,178 +111,38 @@ class Conversation:
             self.api.cancel_reply()
         return 'Cancellation requested. Completed tool actions are not undone.'
 
-    def turn(self, message, *, on_delta=None, source="terminal", sender_id=None, message_id=None, display_name=None):
+    @contextmanager
+    def generation(self):
+        """Allow an owner to cancel while the turn lock is held, even during a tool call."""
+        with self.generation_lock:
+            if hasattr(self.api, 'cancelled'):
+                self.api.cancelled.clear()
+            self.generating = True
+        try:
+            yield
+        finally:
+            with self.generation_lock:
+                self.generating = False
+
+    def turn(self, message, *, on_delta=None, source='terminal', sender_id=None, message_id=None, display_name=None):
+        """Process raw text from a caller without an input loop."""
+        return self.process(commands.parse(message, source), on_delta=on_delta, sender_id=sender_id,
+                            message_id=message_id, display_name=display_name)
+
+    def process(self, message: commands.Incoming, *, on_delta=None, sender_id=None, message_id=None, display_name=None):
+        """Serialize a parsed message with the previous and next preparation workers."""
         identifier = diagnostics.message_id(message_id)
         with self.lock:
             self.finish_preparation()
+            turn = Turn(self, message, identifier, sender_id, display_name)
             with diagnostics.message_scope(identifier, 'processing') as mark_cancelled:
-                result = self._turn(message, on_delta=on_delta, source=source, sender_id=sender_id, identifier=identifier, display_name=display_name)
-                if result[1] == 'cancelled':
+                answer, finish = turn.run(on_delta)
+                if finish == 'cancelled':
                     mark_cancelled()
-            if result[1] not in ('blocked', 'cancelled') and recognize(message, source) not in ('clear', 'resetmemory', 'resetskills', 'resetall', 'shutdown', 'startdiscord', 'stopdiscord', 'refreshsetup', 'help', 'ddm', 'status', 'connections', 'context', 'cancel'):
+            if turn.completed_exchange:
                 self.pending_key = self.key
                 self.pending = Preparation(self.api, self.history, self.capacity, self.reserve,
                                            message_id=identifier)
             if self.setup_refresh is not None:
-                self.setup_refresh(reason='command' if result[0] != 'Access Denied' and recognize(message, source) in ('startdiscord', 'stopdiscord', 'resetmemory', 'resetall', 'ddm') else None)
-            return result
-
-    def _turn(self, message, *, on_delta, source, sender_id, identifier, display_name=None):
-        if self.shutdown_requested:
-            raise RuntimeError('Session is shutting down.')
-        if self.resetting:
-            raise RuntimeError('Memory reset incomplete; restart the application before continuing.')
-        if self.api.closing.is_set():
-            raise RuntimeError('Session is closing.')
-        if source == 'discord' and not self.admits_discord(sender_id):
-            return 'Discord DM access denied.', 'blocked'
-        if recognize(message, source) == 'help':
-            return render_help(source), 'stop'
-        identity = None
-        if self.profiles is not None:
-            if source == 'terminal' and self.terminal_profile is None:
-                return 'The previous profile was reset. Select a terminal profile first.', 'stop'
-            sender_id = sender_id if source != 'terminal' else self.terminal_profile['uuid']
-            if source == 'discord':
-                sender_id = self.profiles.register_discord(sender_id, display_name)
-            identity = self.profiles.resolve(source, sender_id)
-            diagnostics.log('Sender identity: ' + json.dumps(identity, ensure_ascii=False))
-        if source not in ('terminal', 'discord'):
-            raise ValueError('Unknown message source.')
-        self.key = source + ':' + (str(sender_id) if sender_id is not None else 'local')
-        diagnostics.log(f'Conversation selected: {self.key}.')
-        diagnostics.log('Message input: ' + json.dumps(message, ensure_ascii=False))
-        if identity is not None:
-            identity['conversation_id'] = self.key
-        def save(role, kind, content, status):
-            if self.store is not None:
-                self.store.message(self.session_id, identifier, self.key, identity, source,
-                                   sender_id, role, kind, content, status)
-        if recognize(message, source) in ('status', 'connections', 'context', 'cancel'):
-            if recognize(message, source) == 'context':
-                binding.bind_turn(self, identity, identifier, count_only=True)
-            from marionette.chat.commands import execute_operator
-            return execute_operator(self, recognize(message, source), identity), 'stop'
-        if recognize(message, source) == 'ddm':
-            from marionette.chat.permissions import require_owner
-            try:
-                require_owner(identity, self.profiles)
-            except PermissionError as error:
-                return str(error), 'stop'
-            parts = message.strip().split()
-            if self.discord_access is None:
-                return 'Discord access controls are unavailable in this session.', 'stop'
-            usage = 'Usage: /ddm [on|off] or /ddm allow|block <Discord user ID or mention>'
-            if len(parts) == 3 and parts[1] in ('allow', 'block'):
-                import re
-                match = re.fullmatch(r'([0-9]+)|<@!?([0-9]+)>', parts[2])
-                if not match or not 0 < int(match[1] or match[2]) < 2**64:
-                    return usage, 'stop'
-                sender = str(int(match[1] or match[2]))
-                try:
-                    target = self.profiles.resolve('discord', sender)
-                except ValueError:
-                    target = None
-                if target and target['contact_uuid'] == self.profiles.data['owner_uuid']:
-                    return 'Owner access always stays open.', 'stop'
-                self.discord_access.set_rule(sender, parts[1] == 'allow')
-                return 'Discord user ' + sender + (' allowed.' if parts[1] == 'allow' else ' blocked.'), 'stop'
-            if len(parts) > 2 or (len(parts) == 2 and parts[1] not in ('on', 'off')):
-                return usage, 'stop'
-            if len(parts) == 2:
-                self.discord_access.set_enabled(parts[1] == 'on')
-            policy = self.discord_access.policy()
-            state = ('ON' if policy['allow_other_dms'] else 'OFF') + ' — general access; allowed exceptions: ' + str(len(policy.get('allowed', []))) + '; blocked: ' + str(len(policy.get('blocked', []))) + '.'
-            return 'Discord DMs: ' + state + ' Your access stays open.', 'stop'
-        if recognize(message, source) in ('startdiscord', 'stopdiscord', 'refreshsetup'):
-            from marionette.chat.permissions import require_owner
-            try:
-                require_owner(identity, self.profiles)
-            except PermissionError as error:
-                return str(error), 'stop'
-            if recognize(message, source) == 'refreshsetup':
-                return ('Setup datasheet: ' + self.setup_refresh(force=True) if self.setup_refresh else 'Setup refresh unavailable.'), 'stop'
-            if self.discord_control is None:
-                return 'Discord controls are unavailable in this session.', 'stop'
-            action = self.discord_control.start if recognize(message, source) == 'startdiscord' else self.discord_control.stop
-            return action(), 'stop'
-        if recognize(message, source) == 'shutdown':
-            from marionette.chat.permissions import require_owner
-            try:
-                require_owner(identity, self.profiles)  # Same saved-owner authorization, no reset.
-            except PermissionError as error:
-                return str(error), 'stop'
-            save('user', 'input', message, 'received')
-            answer = 'Shutting down Marionette. Saved memory will be kept.'
-            save('assistant', 'notice', answer, 'shutdown')
-            self.shutdown_requested = True
-            diagnostics.log('Owner requested orderly shutdown.')
-            return answer, 'shutdown'
-        command = recognize(message, source)
-        if command in ('resetmemory', 'resetskills', 'resetall'):
-            from marionette.chat.permissions import require_owner
-            from marionette.memory.memory_reset import reset_memory
-            try:
-                require_owner(identity, self.profiles)
-            except PermissionError as error:
-                return str(error), 'stop'
-            if command == 'resetskills':
-                if self.skills is None:
-                    raise ValueError('Skill library unavailable.')
-                database = self.store.db.execute('PRAGMA database_list').fetchone()[2] if self.store else None
-                self.skills.reset(database=database or None)
-                return 'Skills reset. Original skills restored. Memory, chats and logs retained.', 'stop'
-            # Both memory resets cross the existing recorder/Discord generation boundary.
-            return reset_memory(self, include_skills=command == 'resetall'), 'resetmemory'
-        save('user', 'input', message, 'received')
-        if recognize(message, source) == 'clear':
-            answer = execute_clear(self, identity)
-            save('assistant', 'notice', answer, 'stop')
-            return answer, 'stop'
-        request_identity = binding.bind_turn(self, identity, identifier, message=message)
-        candidate, removed, tokens = fit_history(
-            self.history, message_with_identity(message, request_identity) if identity else message,
-            self.api.count, self.capacity, self.reserve)
-        diagnostics.log(f'Prompt budget: {tokens} tokens + {self.reserve} reply allowance < '
-            f'{self.capacity}; removed_exchanges={removed}.')
-        if removed:
-            diagnostics.log(f'Input-time rollover: removed_exchanges={removed}; preparing this request.')
-        # The caller decides how streamed reasoning and answers are displayed.
-        reasoning = []
-        def record_delta(kind, text):
-            if kind == 'reasoning':
-                reasoning.append(text)
-            if on_delta is not None:
-                on_delta(kind, text)
-        finish = 'interrupted'
-        try:
-            with self.generation_lock:
-                if hasattr(self.api, 'cancelled'):
-                    self.api.cancelled.clear()
-                self.generating = True
-            answer, finish = self.api.reply(candidate, self.reserve,
-                                            on_delta=record_delta if self.store is not None else on_delta)
-            with self.generation_lock:
-                if getattr(self.api, 'cancelled', None) is not None and self.api.cancelled.is_set() is True:
-                    raise RuntimeError('Generation cancelled.')
-                self.generating = False
-        except (RuntimeError, OSError) as error:
-            if getattr(self.api, 'cancelled', None) is not None and self.api.cancelled.is_set() is True:
-                finish = 'cancelled'
-                return 'Generation cancelled. Active history is unchanged; completed tool actions remain.', finish
-            raise
-        finally:
-            with self.generation_lock:
-                self.generating = False
-            if self.browser_mode:
-                binding.bind_browser(self, identity)
-            if reasoning:
-                save('assistant', 'reasoning', ''.join(reasoning), finish)
-        if not answer.strip():
-            raise RuntimeError('Model produced no final answer.')
-        diagnostics.log(f'Reply completed: finish_reason={finish}.')
-        save('assistant', 'answer', answer, finish)
-        if request_identity is not identity:
-            candidate = candidate[:-1] + [{'role': 'user', 'content': message_with_identity(message, identity)}]
-        self.history = candidate + [{'role': 'assistant', 'content': answer}]
-        return answer, finish
+                self.setup_refresh(reason=turn.setup_reason)
+            return answer, finish

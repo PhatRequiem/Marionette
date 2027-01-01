@@ -6,6 +6,24 @@ import time
 from marionette.logs import diagnostics
 
 
+def reply_allowance(capacity):
+    return min(32768, capacity // 2)
+
+
+def next_input_allowance(capacity):
+    return min(2048, capacity // 8)
+
+
+def count_retained(api, history):
+    """Count the retained history with Qwen's empty next-user template."""
+    return api.count(history + [{'role': 'user', 'content': ''}])
+
+
+def remaining_input(capacity, reserve, tokens):
+    """Leave one token free to stay below the server's strict limit."""
+    return max(0, capacity - reserve - tokens - 1)
+
+
 def fit_history(history, message, count, capacity, reserve):
     """Return a fitted copy; never mutate history on oversized input or failure."""
     candidate = history + [{'role': 'user', 'content': message}]
@@ -41,18 +59,17 @@ class Preparation:
     def work(self, api, capacity, reserve):
         started = time.monotonic()
         try:
-            incoming = min(2048, capacity // 8)
-            probe = [{'role': 'user', 'content': ''}]
+            incoming = next_input_allowance(capacity)
             candidate = self.history.copy()
-            tokens = api.count(candidate + probe)
+            tokens = count_retained(api, candidate)
             if tokens + incoming + reserve < capacity:
                 return
-            target = min(capacity * 3 // 4, capacity - incoming - reserve - 1)
+            target = min(capacity * 3 // 4, remaining_input(capacity, reserve, incoming))
             removed = 0
             while candidate and tokens > target:
                 del candidate[:2]
                 removed += 1
-                tokens = api.count(candidate + probe)
+                tokens = count_retained(api, candidate)
             diagnostics.log(f'Rollover preparation started: removed_exchanges={removed}; '
                 f'next_prompt_tokens={tokens}; next_message_allowance={incoming}; reply_allowance={reserve}.')
             if candidate:

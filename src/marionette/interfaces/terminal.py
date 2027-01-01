@@ -9,7 +9,7 @@ import os
 import codecs
 from contextlib import contextmanager
 
-from marionette.chat.commands import render_help, recognize
+from marionette.chat import commands
 from marionette.interfaces.style import COLORS, enabled, paint
 
 
@@ -69,32 +69,36 @@ def show_ready(capacity, reserve):
 
 def display_discord(conversation, inputs=None):
     try:
-        message, sender_id, future, queued_at, timings, message_id = conversation.incoming.get_nowait()
+        queued = conversation.incoming.get_nowait()
     except queue.Empty:
         return False
-    if getattr(future, 'memory_epoch', conversation.epoch) != conversation.epoch:
+    future = queued.future
+    if queued.epoch != conversation.epoch:
         future.set_result(('Message discarded because memory was reset. Please send it again.', 'stop'))
         return True
-    if not conversation.admits_discord(sender_id):
+    if not conversation.admits_discord(queued.sender_id):
         future.set_result(('Discord DM access denied.', 'blocked'))
         return True
     processing_start = time.monotonic()
+    timings = queued.timings
     if timings is not None:
-        timings['main_queue_ms'] = round((processing_start - queued_at) * 1000, 2)
+        timings['main_queue_ms'] = round((processing_start - queued.queued_at) * 1000, 2)
     print('\n')
     color('meta')
     print('[Discord · ', end='', flush=True)
     color('ids')
-    print(sender_id, end='', flush=True)
+    print(queued.sender_id, end='', flush=True)
     color('meta')
     print(']', flush=True)
     color('input')
-    print(f'{message}\n', flush=True)
+    print(f'{queued.message.text}\n', flush=True)
     color('data')
     try:
         with (inputs or CancelInput()).watch(conversation):
-            answer, finish = conversation.turn(message, on_delta=ReplyDisplay(conversation.soul), source='discord', sender_id=str(sender_id), message_id=message_id, display_name=getattr(future, 'discord_display_name', None))
-        if recognize(message, 'discord') in ('clear', 'resetmemory', 'resetskills', 'resetall', 'shutdown', 'help', 'ddm', 'status', 'connections', 'context', 'cancel'):
+            answer, finish = conversation.process(
+                queued.message, on_delta=ReplyDisplay(conversation.soul), sender_id=queued.sender_id,
+                message_id=queued.message_id, display_name=queued.display_name)
+        if queued.message.command:
             color('meta')
             print(answer)
         if finish == 'cancelled':
@@ -161,15 +165,18 @@ def run(conversation, *, external=False):
                 color('data')
         except EOFError:
             return
-        command = recognize(message, 'terminal')
         if not message.strip():
             continue
-        if command == 'exit':
+        incoming = commands.parse(message, 'terminal')
+        if incoming.name == 'exit':
             return
         print()
-        if command in ('clear', 'resetmemory', 'resetskills', 'resetall', 'shutdown', 'startdiscord', 'stopdiscord', 'refreshsetup', 'ddm', 'status', 'connections', 'context', 'cancel'):
+        if incoming.name == 'help':
+            print(commands.render_help('terminal', colored=enabled()))
+            continue
+        if incoming.command:
             try:
-                answer, finish = conversation.turn(message)
+                answer, finish = conversation.process(incoming)
                 inputs.sync(conversation)
             except (ValueError, RuntimeError, OSError) as error:
                 answer = str(error)
@@ -179,13 +186,10 @@ def run(conversation, *, external=False):
             if conversation.shutdown_requested:
                 return
             continue
-        if command == 'help':
-            print(render_help('terminal', colored=enabled()))
-            continue
         try:
             try:
                 with inputs.watch(conversation):
-                    answer, finish = conversation.turn(message, on_delta=ReplyDisplay(conversation.soul))
+                    answer, finish = conversation.process(incoming, on_delta=ReplyDisplay(conversation.soul))
                 if finish == 'cancelled':
                     print(answer)
             finally:

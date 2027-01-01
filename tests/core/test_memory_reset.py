@@ -157,15 +157,23 @@ class MemoryResetTests(unittest.TestCase):
             ram.close();store.close()
 
     def test_stale_queued_dm_is_discarded_without_reading_model(self):
-        from concurrent.futures import Future
+        import io
         from marionette.interfaces import terminal
-        api=Mock(closing=threading.Event())
-        convo=Conversation(api,8192)
-        future=Future();future.memory_epoch='old'
-        convo.epoch='new'
-        convo.incoming.put(('OLD_SECRET','123',future,time.monotonic(),None,None))
-        self.assertTrue(terminal.display_discord(convo))
-        self.assertIn('discarded',future.result()[0])
+        api = Mock(closing=threading.Event())
+        convo = Conversation(api, 8192)
+        convo.epoch = 'old'
+        put = convo.incoming.put
+
+        def cross_reset_boundary(queued):
+            put(queued)
+            convo.epoch = 'new'
+            self.assertTrue(terminal.display_discord(convo))
+
+        with patch.object(convo.incoming, 'put', side_effect=cross_reset_boundary), \
+                patch('sys.stdout', new_callable=io.StringIO) as output:
+            result = convo.submit_discord('OLD_SECRET', sender_id='123', generation='old')
+        self.assertIn('discarded', result[0])
+        self.assertNotIn('OLD_SECRET', output.getvalue())
         api.reply.assert_not_called()
         self.assertFalse(convo.histories)
         self.assertIn('discarded',convo.submit_discord('OLD_SECRET',sender_id='123',generation='old')[0])
