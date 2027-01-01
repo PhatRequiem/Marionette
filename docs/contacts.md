@@ -1,6 +1,6 @@
 # Profiles and sender identity
 
-[`interfaces/terminal.py`](../src/marionette/interfaces/terminal.py) owns the menu and keyboard prompts. `memory/contacts.py` stores and resolves profiles without reading terminal input. At main-chat startup, choose a saved terminal profile or **Add new terminal profile**. The initial profile is **Phat**. New names must be unique (ignoring case), printable, and 1–80 characters. A profile receives one random UUID when created; selecting it again never generates a new ID. Restart main chat to select a different terminal profile.
+[Terminal input](../src/marionette/interfaces/terminal_input.py) handles the profile menu and keyboard input. [Rendering](../src/marionette/interfaces/terminal_render.py) displays the selected profile and prompt. `memory/contacts.py` stores and resolves profiles without reading terminal input. At main-chat startup, choose a saved terminal profile or **Add new terminal profile**. The initial profile is **Phat**. New names must be unique (ignoring case), printable, and 1–80 characters. A profile receives one random UUID when created; selecting it again never generates a new ID. Restart main chat to select a different terminal profile.
 
 ## Saved mapping
 
