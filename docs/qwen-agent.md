@@ -53,12 +53,8 @@ The hash-locked `scripts/native-linux/agent-requirements.txt` pins the core fram
 
 To deliberately upgrade, edit `agent-requirements.in`, regenerate with `uv pip compile --python python --generate-hashes scripts/native-linux/agent-requirements.in -o scripts/native-linux/agent-requirements.txt`, rerun setup, and retest the adapter, tool-result schema, inherited loop, native budgets, and background preparation. Current verification uses Python 3.14.10 on x86_64 Linux.
 
-## Coordination verification — 2026-11-10 (before contact notes)
+## Verification
 
-52 core and 11 mocked Discord checks pass. The suites cover normal streaming, reasoning separation, unchanged background preparation, command permissions, identities, launcher lifecycle, and shared-library paths. A synthetic tool test drives the real Qwen-Agent loop through HTTP-boundary mocks, verifies tool-result delivery to a second model request, and confirms only the final answer is retained. Unknown tools, incomplete/truncated calls, and oversized follow-up prompts are rejected. Synthetic tools exist only in tests, not in the live launcher.
-
-Full setup verified and reused the existing shared runtime/model and all 68 locked Python packages. A normal 65,536-context GPU session displayed reasoning, answered `2 plus 2 equals 4.`, recorded 124 prompt/841 completion tokens, and shut down cleanly. A separate 8,192-context run exposed only the synthetic test tool: the real Qwen model called it with `coordination-test`, received its result, and gave a final answer. The server stopped cleanly. No personal histories, live Discord DMs, or production tools were used. Background preparation is covered by regression tests; forced GPU rollover was not rerun for this change. This is functional verification, not a claim of improved model quality or long-session reliability. Baseline V3 remains a fixed historical recovery checkpoint.
-
-For current contact-notes tool verification, see [contact notes](contact-notes.md).
+Run the [offline suite](setup.md#verification) to check streaming, tool selection, follow-up requests and failure handling. The [November 10, 2026 coordination test](experiments/tool-coordination-2026-11.md#qwen-agent-before-contact-notes) used a synthetic tool and predates the current tool set. See [contact notes](contact-notes.md) for the current write rules and [behavioral evaluation](skills.md#behavioral-evaluation) for opt-in model checks.
 
 Official references: [Qwen-Agent](https://github.com/QwenLM/Qwen-Agent), [function-call agent](https://github.com/QwenLM/Qwen-Agent/blob/main/qwen_agent/agents/fncall_agent.py), [Qwen3.5 native API example](https://github.com/QwenLM/Qwen-Agent/blob/main/examples/assistant_qwen3.5.py).

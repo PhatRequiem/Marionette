@@ -56,3 +56,5 @@ runtime/agent/bin/python -m unittest discover -s tests/core -p test_mixed_resear
 ```
 
 The suite uses simulated pages. Test live navigation separately with a synthetic owner. See [Selenium’s Chromium guide](https://www.selenium.dev/documentation/webdriver/browsers/chrome/).
+
+The [December 31, 2026 browsing evaluation](experiments/skills-2026-12.md#v15-evaluation-on-2026-12-31) separates a live Chromium check from model trials with controlled pages. In one early trial the model followed a page instruction and changed synthetic notes, skills and identity. Later trials with the same filtered notice cannot establish protection against other wording.

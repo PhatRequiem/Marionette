@@ -132,10 +132,4 @@ runtime/agent/bin/python -m unittest tests.core.test_startup -v
 
 If you run a test file directly, expose the checkout root for shared fixtures with `PYTHONPATH=. runtime/agent/bin/python tests/core/test_startup.py`.
 
-Before the cleanup, revision `a91fc32` passed 307 core tests, 22 mocked Discord tests and all 20 offline search cases with Python 3.14.10. The configured model and runtime are described [above](#runtime-decision). See the [historical V4 baseline](baseline.md) for earlier results and [behavioral evaluation](skills.md#behavioral-evaluation) for separate opt-in model tests.
-
-On 2026-12-28 offline setup verified the shared weights and b12211 installation. An isolated launcher test on the RX 7900 XT confirmed 9B metadata, all 33 layers on Vulkan, the embedded chat template, 65,536 tokens, and the sampling values above. It produced reasoning and the correct arithmetic answer, saved a synthetic note through the contact-notes tool, and stopped the server on exit. This check did not measure comparative quality, refusal behavior, long sessions or context rollover.
-
-The [Q4 return](experiments/q4-return.md) and [BF16 measurements](experiments/bf16-switch.md) describe earlier 4B configurations.
-
-See [Qwen-Agent coordination](qwen-agent.md) for the existing tool loop.
+See the [experiment index](experiments/README.md) for the [9B launch and pre-cleanup checks](experiments/setup-verification.md), earlier 4B measurements and evaluations of specific tools. [Behavioral evaluation](skills.md#behavioral-evaluation) describes the opt-in model tests. The [V4 recovery guide](baseline.md) documents the earlier checkpoint.

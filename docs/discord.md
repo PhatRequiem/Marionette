@@ -30,7 +30,7 @@ nvim data/discord/.env
 
 ## Start and stop
 
-Launch [main chat](../STARTUP.md) first. The terminal owner can use `/startdiscord` and `/stopdiscord` without stopping chat. Background activity appears in **Connections and requests**. For foreground operation run `./scripts/native-linux/discord.sh` and press Ctrl+C to disconnect. Wait for **Discord ready** before messaging. Closing chat disconnects Discord. It does not connect automatically on startup.
+Finish configuring the owner ID before launching [main chat](../STARTUP.md). If you added the configuration while chat was running, restart main chat so it can [link the owner](contacts.md#saved-mapping) before the first DM. The terminal owner can use `/startdiscord` and `/stopdiscord` without stopping chat. Background activity appears in **Connections and requests**. For foreground operation run `./scripts/native-linux/discord.sh` and press Ctrl+C to disconnect. Wait for **Discord ready** before messaging. Closing chat disconnects Discord. It does not connect automatically on startup.
 
 ## DM access
 
@@ -82,8 +82,6 @@ Credentials and logs are ignored by Git. Regenerate a token in Discord if it is 
 
 Run [offline verification](setup.md#verification) for the core and mocked transport suites. The same guide lists commands to run them separately.
 
-Historical open-DM verification before history separation (2026-11-10): 64 core and 12 mocked Discord checks pass, including first-sender registration and reopening, separate contact-note files, shared conversation history, per-channel duplicate filtering, bot/group/server rejection, and owner-only `/clear`.
-
 Tests use synthetic messages and mock delivery, not Discord accounts. Live Discord login and phone delivery require your bot token and a manual DM check; passing local tests does not establish that Discord configuration is complete.
 
 To update the optional dependency lock deliberately:
@@ -97,4 +95,4 @@ Review changed packages and licenses and rerun both test suites when updating.
 
 Conversation commands are checked by [command permissions](contacts.md#command-permissions): `/clear` targets only the resolved sender’s originating conversation.
 
-Current separate-history verification and cache measurements are in [the conversation-cache report](experiments/conversation-cache-2026-11-10.md).
+The November 10, 2026 checks covered [open DMs before history separation](experiments/tool-coordination-2026-11.md#discord-before-history-separation) and then [separate histories with a 9 GiB cache](experiments/conversation-cache-2026-11-10.md). See the [current cache policy](context.md#ram-prompt-cache) for the active budget.

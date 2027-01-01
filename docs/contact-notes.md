@@ -4,7 +4,7 @@ Each contact has compact Markdown notes at `data/contact_notes/<contact-uuid>.md
 
 ## Reading and updating
 
-Before each ordinary reply, [tool binding](../src/marionette/tools/binding.py) reads the current sender's file and includes its content, character count, and limit in `contact_notes` inside the existing sender metadata. This is supplied user-message context, not a new personality/system prompt. For standalone greetings, the incoming prompt omits this snapshot while retained history keeps its ordinary metadata. The first message creates a heading-only file if none exists. New Discord accounts receive distinct identities automatically, initially named `Discord <account-id>`. Existing conversation logs and development chats are not imported.
+Before each ordinary reply, [tool binding](../src/marionette/tools/binding.py) reads the current sender's file and includes its content, character count, and limit in `contact_notes` inside the existing sender metadata. This is supplied user-message context, not a new personality/system prompt. The first message creates a heading-only file if none exists. New Discord accounts receive distinct identities under the [sender mapping rules](contacts.md#what-she-receives). Existing conversation logs and development chats are not imported.
 
 `contact_notes.py` provides the small storage interface (`read`, `save`, `current`) and the `update_contact_notes` Qwen-Agent tool. The tool description tells the model to proactively retain lasting preferences, relevant facts, and relationship information, consolidate old notes, distinguish uncertainty, and avoid invented facts and credentials. Small talk needs no update. The model decides when to call the tool; proactive saving is a capability, not a guarantee that every useful detail will be saved accurately.
 
@@ -20,7 +20,7 @@ The `update_contact_notes` tool accepts one of three entry operations, bound to 
 
 The [memory protocol](../prompts/protocols.md) guides decisions about lasting facts. A mixed message can establish a lasting preference alongside a temporary choice. English opt-out cues such as “do not save” disable model memory writes for the turn, including scratchpad and skill edits. Conversation storage and diagnostic retention continue. Contact isolation remains enforced. These cues can miss a request or defer an unrelated edit.
 
-V1.4 leaves greetings, questions, hypotheticals and temporary plans to model judgment. The model may save an irrelevant fact or miss a preference. Check the resulting notes and request corrections as needed. Saved notes have no automatic expiration.
+The model decides how to handle greetings, questions, hypotheticals and temporary plans. It may save an irrelevant fact or miss a preference. Check the resulting notes and request corrections as needed. Saved notes have no automatic expiration.
 
 Unsupported transfers of another person's notes can return `source_blocked`. A failed tool call leaves room to correct an error or explain what is unavailable.
 
@@ -52,7 +52,7 @@ Prefers short answers.
 
 Existing Markdown paragraphs are interpreted as separate legacy entries; their wording is preserved. Reading alone does not rewrite an existing file. Its next successful edit saves the new separator format, normalizing surrounding whitespace but keeping unrelated entry text. The separators count toward the same 1,375-character limit. If conversion plus the edit would exceed it, the entire write is rejected and the original file remains intact. A legacy file near the limit may need an entry shortened or removed before it can be saved in the new format. No facts are imported, inferred, or automatically corrected during conversion.
 
-Restart Marionette after this update so the running process uses the entry tool rather than the old whole-document tool. Launch commands and linked identity mappings are unchanged.
+When upgrading from the whole-document tool, restart Marionette to load the entry operations. Launch commands and linked identity mappings are unchanged.
 
 ## Boundaries
 
@@ -71,14 +71,4 @@ For a backup, stop chat and copy both `data/contacts/profiles.json` and the enti
 
 Same-format restoration and reopening, plus legacy-paragraph conversion to entries, are tested with synthetic notes, including Unicode and exact-limit content. Cross-database migration is not applicable to this file store and is not claimed. Returning to historical `baseline-v3` does not load contact-note files; preserve them and follow the identity guide's separate registry rollback instructions.
 
-## Original whole-document verification — 2026-11-10 (historical)
-
-The complete regression run passes 63 core and 11 mocked Discord checks. Seven character checks cover exact boundaries, rejected writes, identity/path restrictions, stale edits, disk failure, linked accounts, clear/rollover refresh, same-format restore, and the real Qwen-Agent loop over mocked HTTP responses. The loop test rejects oversized notes, accepts the model's corrected replacement, and retains only the final answer in conversation history.
-
-A local GPU test used the existing Q4 model, normal 65,536 context and sampling settings, and isolated synthetic data. The model proactively saved a hobby and response preference, then answered the hobby question in a new conversation using the saved file. The server shut down afterward. This demonstrates functional persistence and tool use, not long-session reliability, universal recall, or profile accuracy. No real profiles or Discord messages were used.
-
-## Entry-operation verification — 2026-11-10
-
-Twelve character checks cover add/patch/remove, preservation of unrelated notes and the heading, missing/ambiguous/repeated matches, exact whole-entry precedence, duplicate adds, legacy tool-argument rejection, reserved separators, stale edits, write failure, the exact Unicode character boundary, legacy paragraph conversion (including a conversion that would overflow), and same-format backup restoration. Existing current-contact binding, clear/rollover, and mocked Qwen-Agent tool-loop checks remain passing. In total, 70 core and 12 mocked Discord checks pass.
-
-A separate live Q4 test at the normal 65,536 context and 9 GiB RAM-cache setting used synthetic profiles in temporary storage. The model called `add` for a response preference, `patch` to change only that preference's wording, and `remove` for that entry. Disk content was checked after each call, and the runtime shut down cleanly. This verifies all three tool operations, not automatic fact accuracy or guaranteed proactive editing. Existing personal files were not rewritten during development; they will convert on their next successful edit after restart.
+The November 10, 2026 checks covered the [earlier whole-document tool](experiments/tool-coordination-2026-11.md#whole-document-contact-notes) and [entry operations](experiments/tool-coordination-2026-11.md#contact-note-entry-operations) separately. They verified persistence with synthetic profiles. The accuracy of saved facts still needs review.

@@ -15,9 +15,9 @@ This is an application command, processed before model inference. It does not de
 ## What /resetmemory and /resetall clear
 
 - All terminal and Discord model histories, all [contact scratchpads](scratchpads.md), pending preparation, soul name and personal description, and previous soul revisions.
-- All contact notes and all contacts except Phat. Phat retains the same contact UUID, name, linked Discord accounts, and owner status; other personal fields are cleared.
+- All contact notes and all contacts except Phat. Phat retains the same contact UUID, name, linked Discord accounts and owner status. The live reset clears the preferred name and timezone and refreshes timestamps. It copies the owner record, so extra fields outside the documented schema can survive.
 - Saved conversation messages, old sessions, logs, protected error windows, and the recorder's RAM buffer.
-- Local memory backups, exports, and revision copies in the documented memory directories, including legacy directories. No new backup is made.
+- Local memory backups, exports and revisions in the documented memory directories. The [live reset](../src/marionette/memory/memory_reset.py) removes all entries except the active identity files and database with its sidecars in `contacts/`, `contact_notes/`, `soul/`, `conversations/` and the legacy `identities/`, `characters/` and `self/` directories under the active data directory. Keep unrelated files out of these directories. No new backup is made.
 
 The soul UUID is preserved. Configuration, credentials, model weights, installed environments, and documentation are preserved. Discord-hosted messages and external backups are not deleted. Existing terminal scrollback is not erased. This is a logical reset, not secure erasure of SQLite free pages, WAL bytes, or GPU/RAM allocations.
 
@@ -25,7 +25,7 @@ The soul UUID is preserved. Configuration, credentials, model weights, installed
 
 Input queued at the terminal before a memory or combined reset is discarded. Wait for confirmation before sending new input. If a Discord reset removes the selected terminal contact, the terminal becomes unassigned. Press Enter and explicitly choose a profile to resume. Discord can still process requests while the terminal awaits Enter. A selected owner remains selected.
 
-The main turn lock waits for pending preparation and serializes the reset with generation. New messages from the old reset generation are discarded rather than replayed into fresh memory. Discord remains connected and the model process remains loaded. The adapter rechecks the generation before sending each reply chunk and notice. An in-flight send cannot be recalled. Transport duplicate-message watermarks remain active so replayed Discord events do not restore old conversations. The application prepares an empty conversation prefix; no old messages are submitted to the next generation.
+The main turn lock waits for pending preparation and serializes the reset with generation. New messages from the old reset generation are discarded rather than replayed into fresh memory. Discord remains connected and the model process remains loaded. The adapter rechecks the generation before sending each reply chunk and notice. An in-flight send cannot be recalled. The running Discord adapter retains the highest message ID it has accepted per channel. It ignores older or duplicate IDs while that adapter remains alive. A restart loses those in-memory watermarks. The application prepares an empty conversation prefix; no old messages are submitted to the next generation.
 
 The live database and its WAL/SHM files stay open. A transaction deletes old payloads and advances a private reset generation. The current session ID and monotonically allocated event IDs remain valid so launchers and live viewers continue working; its start timestamp is refreshed. Reset completion and subsequent activity create new log records, so the running database is not expected to stay empty.
 
@@ -39,6 +39,4 @@ Synthetic checks cover owner commands from terminal and Discord, non-owner rejec
 
 These tests establish application behavior, not answer quality or long-session reliability. Mocked Discord tests do not establish live Discord delivery. No private conversation is used as test data.
 
-A real Q4 GPU smoke test in temporary synthetic storage generated before and after `/resetmemory` with one model load, retained only the post-reset conversation, and shut down with SQLite integrity intact. The personal instance was left stopped and no live Discord message was sent. This establishes loading and short functional generation, not broader quality, performance, or long-session reliability.
-
-Verification: 134 core regression checks and 14 mocked Discord checks passed, plus the isolated live GPU reset test.
+The [November 11, 2026 GPU check](experiments/diagnostics-2026-11.md#live-memory-reset) covered generation before and after `/resetmemory` with one model load. It predates the separate skills and combined resets.

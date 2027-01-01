@@ -139,11 +139,7 @@ persistence. Tests use isolated databases and synthetic profiles only.
 This is not a five-year reliability claim or a live-model performance benchmark.
 The no-payload-writes and shutdown tests must remain in place when storage evolves.
 
-Verification of the RAM change: **118 core checks and 13 mocked Discord checks
-passed**. A separate actual-size test retained exactly 25 × 20 MB batches in RAM,
-confirmed zero diagnostic/event-window rows on disk before shutdown, then saved
-the 500 MB buffer and protected error evidence with SQLite integrity intact.
-The synthetic database was removed; the user's running session was not changed.
+The [November 11, 2026 full-size check](experiments/diagnostics-2026-11.md#ram-buffer-and-shutdown) tested the 500 MB buffer, absence of routine on-disk payloads and integrity after shutdown.
 
 ## Explicit live memory reset
 

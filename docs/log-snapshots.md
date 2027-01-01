@@ -7,7 +7,7 @@ prepares the extraction code for testing before any model connection is approved
 
 ## Run it
 
-First [export the server/model views from SQLite](storage.md#view-and-export). The utility continues to accept the same reversible text format; it does not directly query SQLite. For saved SQLite logs, no text export is required. The current diagnostic buffer stays in RAM until recorder shutdown; this utility is not connected to that live buffer or to the model.
+Read saved diagnostics directly from SQLite or supply [text exports](storage.md#view-and-export). The utility has no access to the live RAM buffer. Routine diagnostic events become available in SQLite after orderly recorder shutdown.
 
 ```bash
 ./scripts/native-linux/log-snapshot.sh \
@@ -132,10 +132,4 @@ references, conversation rejection, incomplete messages, Discord failure and
 sender matching, read-on-demand freshness, limits, and the standalone command.
 Tests confirm that snapshots do not write files or include conversation prose.
 
-Read-only verification on the running session on November 10, 2026 examined
-three completed messages from both live diagnostic files. Prompt and completion
-counts matched their original usage records; single-file and paired-file reports
-agreed, duplicate evidence merged correctly, and log contents were unchanged.
-No live failures or Discord delivery were observed in those three messages;
-those paths were checked with synthetic evidence. No private logs or snapshots
-were copied into the repository, and no model call was made for this verification.
+The [November 10, 2026 snapshot check](experiments/diagnostics-2026-11.md#text-snapshots) used the earlier text logs. Its three messages contained no live failures or Discord deliveries.

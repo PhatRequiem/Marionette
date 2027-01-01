@@ -13,7 +13,7 @@ Reasoning is enabled in the request template and server, with `deepseek` parsing
 
 Histories live in memory under `terminal:<selected-contact-uuid>` and `discord:<sender-account-id>`. Human one-to-one Discord DMs have one sender per conversation, so the account ID is sufficient; group/server chat remains unsupported. The same contact's terminal and Discord histories are separate, while their saved contact notes and [session scratchpad](scratchpads.md) are shared. New histories start empty, and restarting main chat clears all histories. Logs are retained but never replayed into context.
 
-Ordinary task requests receive the shared self system prompt plus its own history, current sender metadata (including `conversation_id`), current contact notes and any nonempty scratchpad for this contact. Only the current turn includes the scratchpad snapshot, clock, selected skill excerpts and any matching owner skill names. The main terminal is an operator view of **all** exchanges; it is not itself the model's combined history. Source/sender labels distinguish terminal and Discord activity. `/clear` is allowed only for the resolved sender's originating conversation, including non-owner DMs, and does not delete contact notes or logs.
+An ordinary request includes the shared system prompt, the selected history, current sender metadata (including `conversation_id`), contact notes and any nonempty scratchpad for this contact. Only the current turn includes the scratchpad snapshot, clock, selected skill excerpts and any matching owner skill names. The main terminal is an operator view of **all** exchanges; it is not itself the model's combined history. Source/sender labels distinguish terminal and Discord activity. `/clear` is allowed only for the resolved sender's originating conversation, including non-owner DMs, and does not delete contact notes or logs.
 
 One server slot handles generation, tool follow-ups, and preparation sequentially. On switching, llama.cpp may save outgoing processed state into RAM and restore a useful token-prefix match. A miss rebuilds the needed context from that conversation's text. Cache eviction does not delete its message history. No custom cache files, conversation-count cap, or separate model instances are added. Message histories are retained until clear/restart; their aggregate Python memory is not bounded by the server's cache budget.
 
@@ -37,7 +37,7 @@ Input remains available during preparation. Before submitting the next message, 
 
 ## Per-message safety and limitations
 
-Each retained user message carries [sender metadata](contacts.md) as part of its user-role content, counted within the existing budget. Metadata stays with that exchange and is removed with it during rollover; there is no separate identity context window.
+Each retained user message carries [sender metadata](contacts.md) as part of its user-role content, counted within the existing budget. Metadata stays with the exchange until rollover or clearing. Older messages can therefore contain earlier snapshots of the contact notes even after the saved file changes.
 
 Every actual input is formatted with `/apply-template` and counted with `/tokenize`, including special tokens. If the message exceeds the reserved input space, it is still accepted when it fits: oldest complete exchanges are removed as needed to leave the reply allowance and one spare token. A message that cannot fit by itself is rejected without truncation. Failed streams do not add partial replies or the failed input to history.
 
@@ -51,8 +51,8 @@ Each launch records a SQLite session with conversation messages, terminal output
 
 Run `runtime/agent/bin/python -m unittest discover -s tests/core -v`. Tests use synthetic conversations and loopback sockets. GPU verification must also check cache reuse after preparation; a successful preparation request alone does not prove the next reply avoids reprocessing.
 
-Verified on the pinned runtime and RX 7900 XT at 65,536 tokens; earlier checks used 1,024, 8,192, and 16,384 tokens. See [historical Q4 GPU preparation results](experiments/idle-rollover.md). Q4_K_M is selected again for infrastructure testing; see [current loading and generation verification](experiments/q4-return.md). This switch does not change rollover policy.
+The [November 2026 rollover tests](experiments/idle-rollover.md) and [Q4 loading check](experiments/q4-return.md) used the earlier 4B model. See [current runtime settings](setup.md#runtime-decision) before comparing results.
 
 ## Separate-conversation verification
 
-See [the November 10 cache-switch experiment](experiments/conversation-cache-2026-11-10.md): 66 core and 12 mocked Discord checks pass. A real GPU run retained three 60,000-token cached contexts with one active slot under the previous 9 GiB budget; cached returns took 0.80–1.22 seconds versus 25.5–26.3 seconds initially. Those results used the previous budget, not the current 5 GiB setting; they are synthetic cache timings, not promised full-response latency. Separate linked terminal/Discord histories were also checked with real generation.
+The [November 10, 2026 cache experiment](experiments/conversation-cache-2026-11-10.md) checked linked terminal and Discord histories with real generation. Its synthetic cache timings used 9 GiB of RAM. The current 5 GiB budget can hold fewer states, and the measured times do not predict full reply latency.
