@@ -44,6 +44,8 @@ History and revisits make no network requests. Cached pages survive prompt compa
 
 ## Maintenance
 
+The [tool interface](../src/marionette/browser/tool.py) dispatches actions and manages each driver process. [Navigation](../src/marionette/browser/navigation.py) resolves destinations and keeps filtered pages, links and reading position for one turn. [Search privacy](../src/marionette/browser/privacy.py) checks queries before encoding. The [network policy](../src/marionette/browser/network.py) checks destinations and resolved addresses independently.
+
 For an intentional dependency update, edit the input pin, regenerate the lock from the repository root, rerun setup and review licenses and smoke tests.
 
 ```bash

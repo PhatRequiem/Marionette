@@ -13,10 +13,10 @@ from openai import OpenAI
 
 import tests.checkout
 from marionette.browser.network import dial, valid_url
-from marionette.browser.tool import Browser, mode, navigate
+from marionette.browser.tool import Browser, PAGE_SIZE, mode, navigate
 from marionette.chat.conversation import Conversation
 from marionette.memory.contacts import ContactProfiles
-from marionette.model.coordination import tool_action, tool_outcome
+from marionette.model.tool_results import tool_action, tool_outcome
 from marionette.model.inference import API
 from marionette.tools.binding import bind_turn
 from tests.fixtures.browser import PAGE, URL
@@ -144,6 +144,23 @@ class BrowserTests(unittest.TestCase):
         self.assertIn('end', tool.call(dict(action='find', query='end')))
         self.assertIn('Public text.', tool.call(dict(action='follow', link=1)))
         self.assertEqual(visit.call_args.args[0], target)
+
+    @patch('marionette.browser.tool.navigate')
+    def test_rejected_redirect_keeps_previous_visit_and_reading_position(self, visit):
+        tool = reader()
+        visit.side_effect = [
+            dict(PAGE, text='x' * PAGE_SIZE + 'remaining', links=[('Next', 'https://example.org/next')]),
+            dict(PAGE, url='https://localhost/', text='Rejected text'),
+        ]
+        tool.call(dict(action='open', url=URL))
+        rejected = json.loads(tool.call(dict(action='follow', link=1)))
+        self.assertEqual(rejected['status'], 'unavailable')
+        self.assertEqual(rejected['current_page']['visit'], 1)
+        self.assertEqual(rejected['available_links'], [1])
+        self.assertTrue(rejected['more'])
+        self.assertEqual(tool.history()['matches'], 1)
+        self.assertEqual(tool.run('more')['text'], 'remaining')
+        self.assertEqual(visit.call_count, 2)
 
     @patch('marionette.browser.tool.navigate')
     def test_failed_visits_do_not_exhaust_a_page_budget(self, visit):

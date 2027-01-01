@@ -13,7 +13,7 @@ from openai import OpenAI
 import tests.checkout
 from marionette.chat.conversation import Conversation
 from marionette.memory.contacts import ContactProfiles
-from marionette.model.coordination import tool_action, tool_outcome
+from marionette.model.tool_results import tool_action, tool_outcome
 from marionette.model.inference import API
 from marionette.skills.library import SkillLibrary, FOUNDATIONS, parse
 from marionette.skills.tools import ManageSkill, ReadSkill, ListSkills
@@ -183,11 +183,31 @@ class SkillsTests(unittest.TestCase):
         self.assertFalse(json.loads(self.tool.call(request))['success'])
         self.assertEqual(self.lib.read('demo', owner=True)['content'], 'Verify. Check twice.')
         self.assertEqual(self.lib.read('demo', owner=True)['description'], self.create['description'])
-        with patch('marionette.skills.library.os.replace', side_effect=OSError):
+        with patch('marionette.skills.revisions.os.replace', side_effect=OSError):
             self.assertFalse(json.loads(self.tool.call(request | dict(revision=2, old_text='twice')))['success'])
         self.assertEqual(self.lib.read('demo', owner=True)['metadata']['revision'], '2')
         self.assertEqual(tool_action('manage_skill', request), 'patch')
         self.assertEqual(tool_outcome('manage_skill', self.tool.call(request)), 'Failed')
+
+    def test_retry_after_archive_succeeds_but_replacement_fails(self):
+        from marionette.skills.revisions import atomic_write
+
+        self.lib.save(**self.create, source='test')
+        original = self.lib.read('demo', owner=True)
+        request = dict(action='edit', name='demo', revision=1, content='Revised.', source='test')
+
+        def fail_replacement(path, text):
+            if path.name == 'SKILL.md':
+                raise OSError('Synthetic write failure')
+            atomic_write(path, text)
+
+        with patch('marionette.skills.revisions.atomic_write', side_effect=fail_replacement):
+            with self.assertRaises(OSError):
+                self.lib.save(**request)
+        self.assertEqual(self.lib.read('demo', owner=True), original)
+        self.assertEqual(parse(self.lib.root / 'revisions/demo/1.md', 'demo'), original)
+        self.assertEqual(self.lib.save(**request)['revision'], 2)
+        self.assertEqual(self.lib.archived('demo', 1), original)
 
     def test_private_backup_restore_and_offline_rollback(self):
         self.lib.save(**self.create, source='test')
@@ -241,7 +261,7 @@ class SkillsTests(unittest.TestCase):
 
     def test_intent_does_not_change_permissions_or_override_no_save(self):
         from marionette.memory.contact_notes import ContactNotes
-        from marionette.model.coordination import WRITE_TOOLS
+        from marionette.tools.registry import WRITE_TOOLS
         from marionette.memory.soul import Soul
         profiles = ContactProfiles(self.root/'contacts/profiles.json')
         owner = profiles.profiles[0]

@@ -5,6 +5,7 @@ from jsonschema import validate, ValidationError
 from qwen_agent.tools import BaseTool
 
 from marionette.logs import diagnostics
+from marionette.skills.validation import CONTENT_LIMIT, DESCRIPTION_LIMIT, KEYWORD_COUNT, KEYWORD_LIMIT
 
 
 def schema(required=(), **properties):
@@ -20,7 +21,7 @@ class ListSkills(BaseTool):
     name = 'list_skills'
     description = ('Rank by name, keywords and description. Check partial_match. Omit query for all. '
                    'Follow next_page. Optional compare_content checks for overlapping methods before creation.')
-    parameters = schema(query=TEXT, compare_content={'type': 'string', 'minLength': 1, 'maxLength': 6000},
+    parameters = schema(query=TEXT, compare_content={'type': 'string', 'minLength': 1, 'maxLength': CONTENT_LIMIT},
                         page={'type': 'integer', 'minimum': 1})
 
     def __init__(self, library, owner, source):
@@ -77,16 +78,18 @@ class ReadSkill(ListSkills):
 
 class ManageSkill(ListSkills):
     name = 'manage_skill'
-    description = ('Save a reusable procedure. create: name, description (200 chars), content (6000 chars). '
+    description = ('Save a reusable procedure. create: name, '
+                   f'description ({DESCRIPTION_LIMIT} chars), content ({CONTENT_LIMIT} chars). '
                    'Use lowercase hyphenated names. Read before patch (revision, unique old_text, new_text) '
-                   'or edit (revision, full content). Optional description and keywords (10 phrases, 40 chars each). '
+                   'or edit (revision, full content). Optional description and keywords '
+                   f'({KEYWORD_COUNT} phrases, {KEYWORD_LIMIT} chars each). '
                    'Omit to preserve. For restore, provide revision (current) and restore_revision (earlier) '
                    'to reapply a snapshot as a new revision. Check success, changed and revision.')
     parameters = schema(['action', 'name'], action={'type': 'string', 'enum': ['create', 'patch', 'edit', 'restore']},
                         name=TEXT, description=TEXT, content=TEXT, revision={'type': 'integer'},
                         restore_revision={'type': 'integer', 'minimum': 1}, old_text=TEXT, new_text=TEXT,
-                        keywords={'type': 'array', 'maxItems': 10, 'uniqueItems': True,
-                                  'items': {'type': 'string', 'minLength': 1, 'maxLength': 40}})
+                        keywords={'type': 'array', 'maxItems': KEYWORD_COUNT, 'uniqueItems': True,
+                                  'items': {'type': 'string', 'minLength': 1, 'maxLength': KEYWORD_LIMIT}})
 
     def execute(self, args):
         if not self.owner:

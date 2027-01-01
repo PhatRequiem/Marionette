@@ -26,7 +26,7 @@ During [research](browser.md) the same seven protocols apply. Check whether a pa
 
 ### Automatic guidance
 
-[Local ranking](../src/marionette/skills/library.py) weights exact names, keywords, English intent phrases and words in descriptions. For likely follow-ups, the preceding user message in this conversation contributes lower-weight matches. Up to three relevant public sections of up to 1,500 characters each travel with the current message. For example, a question about slow replies can combine log querying with diagnostic interpretation. A greeting can surface communication advice. Diagnostics record each selection separately from requested reads.
+[Local ranking](../src/marionette/skills/discovery.py) weights exact names, keywords, English intent phrases and words in descriptions. For likely follow-ups, the preceding user message in this conversation contributes lower-weight matches. Up to three relevant public sections of up to 1,500 characters each travel with the current message. For example, a question about slow replies can combine log querying with diagnostic interpretation. A greeting can surface communication advice. Diagnostics record each selection separately from requested reads.
 
 The owner can also receive up to three matching private names. Read the effective procedure with `read_skill` to see an override or learned body. The index and hints stay separate from saved chat history. These are prompt-size choices. [Tool execution](qwen-agent.md) has no call-count limit. Matching can miss an intent or suggest an irrelevant skill. The model may ignore advice. Authorization remains with the application.
 
@@ -46,6 +46,8 @@ The application resolves the sender against the owner mapping before each model 
 Names use lowercase ASCII letters and digits with single internal hyphens, up to 64 characters. Descriptions are single-line, up to 200 characters. Bodies allow 6,000 characters. A failed or cancelled answer does not undo a completed write. The existing diagnostic stream records operations, result status, matched names or the affected name and revision. No new recorder or retention policy is involved.
 
 ## Files, provenance and recovery
+
+The [library](../src/marionette/skills/library.py) selects the files visible to each sender before ranking. [Validation](../src/marionette/skills/validation.py) checks paths and snapshots and builds the complete deletion plan before a reset. [Revision management](../src/marionette/skills/revisions.py) checks edits, archives the previous snapshot and verifies history during recovery.
 
 The tracked originals live in `skills/foundational/<name>/SKILL.md`. Private state is under `skills/` in the active data directory (default `data/skills/`). Each Markdown file uses a restricted [Agent Skills](https://agentskills.io/specification) format. Write name and description as JSON-quoted strings on separate YAML header lines. An optional header line such as `keywords: ["research", "web search"]` holds a JSON array of up to ten distinct printable phrases, each at most 40 characters. Matching ignores case and normalizes repeated spaces. V1 files without keywords remain readable. The index excludes keywords and private text. Optional metadata is a single JSON flow mapping of strings. This deliberately small reader does not import arbitrary YAML or third-party packages.
 
