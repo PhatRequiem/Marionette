@@ -13,7 +13,7 @@ python scripts/native-linux/setup.py
 
 The setup downloads upstream llama.cpp's Vulkan binary release b12211 and HauhauCS Qwen3.5-9B Uncensored Aggressive Q4_K_M GGUF, derived from Qwen/Qwen3.5-9B. Exact URLs, model revision, and SHA-256 checksums are in `scripts/native-linux/downloads.json`. Downloads are verified before use. Setup verifies existing downloads and installed runtime files against the pinned archive without rewriting them. A new runtime is extracted into a staging directory and moved into place only after validation. Concurrent setup runs in the same checkout are rejected. It requires roughly 6 GB plus runtime/archive space and internet access on first installation. Downloads use temporary files and are published only after checksum verification. A failed download leaves any previous target intact; the next setup run restarts the download. A force-killed setup may leave an unused `.part` file.
 
-The upstream prebuilt release avoids requiring a local compiler toolchain. This is a reproducible installation of pinned binaries, not a claim of reproducible compilation. To verify or complete installation, rerun setup; to recreate on another machine, clone the project, satisfy the documented Linux requirements, and run the same setup. GPU driver compatibility must be checked on that machine. If setup detects altered or missing files in an existing runtime, it stops rather than overwrite potentially running binaries. Close chats, move that version’s directory out of the [shared runtime folder](#shared-inference-runtime), and rerun setup to restore it from the verified archive.
+The upstream prebuilt release avoids requiring a local compiler toolchain. This is a reproducible installation of pinned binaries, not a claim of reproducible compilation. To verify or complete installation, rerun setup; to recreate on another machine, clone the project, satisfy the documented Linux requirements, and run the same setup. GPU driver compatibility must be checked on that machine. If setup detects altered or missing files in an existing runtime, it stops rather than overwrite potentially running binaries. Identify the other consumers of the [shared runtime](#shared-inference-runtime) and coordinate a repair before moving files. Setup can recreate a missing version from the verified archive.
 
 ## Shared inference runtime
 
@@ -63,32 +63,31 @@ Historical reports and the fixed `baseline-v3` tag still describe the previous c
 
 ## Source layout
 
-The [application package](../src/marionette) runs directly from the checkout. The [package map](../README.md#reviewing-the-code) groups modules by responsibility so related changes stay together. The terminal in `interfaces/` supplies a callback to render replies. This lets the terminal and Discord share the conversation rules in `chat/` without tying model inference to a particular display. For diagnostics, `logs/` classifies and presents events while `persistence/` controls retention and SQLite writes.
+The application runs directly from the checkout. The [architecture guide](architecture.md) maps the [scripts](architecture.md#entry-points) and [packages](architecture.md#reviewing-the-code) and explains [import conventions](architecture.md#python-conventions). For an interactive Python session from the checkout, run `PYTHONPATH=src runtime/agent/bin/python -P`.
 
-Use absolute imports such as `from marionette.memory.contacts import ContactProfiles`. Keep each `__init__.py` free of dependency imports so the recorder, agent, browser and Discord environments can load their own components independently. For an interactive Python session from the checkout, run `PYTHONPATH=src runtime/agent/bin/python -P`.
-
-The scripts still launch files directly under `src/marionette/`. These entry points use [`_checkout.py`](../src/marionette/_checkout.py) to find `src/` without installing the package or changing the caller’s working directory. For example, [`storage.py`](../src/marionette/storage.py) forwards the existing command to [`persistence/storage.py`](../src/marionette/persistence/storage.py). Import the implementation with `from marionette.persistence.storage import Store`.
-
-[`paths.py`](../src/marionette/paths.py) supplies checkout locations and resolves private data, log and datasheet overrides. Setup, chat and opt-in evaluations use the same shared library rules and download manifest. [`preflight.py`](../src/marionette/preflight.py) follows local imports from chat’s entry points, including imports inside functions. This lets it catch missing files without importing third-party packages. When adding a separately launched entry point, include it in this check. Register required prompt filenames in `Prompt` and use those same names in inference. Missing or blank prompts stop chat before it creates a session. Runtime inspection commands such as `--version` bypass this check.
-
-The [native Linux scripts](../README.md#reviewing-the-code) and their pinned manifests live in `scripts/native-linux/`. Core application tests live in `tests/core/` and optional Discord transport tests in `tests/discord/`. llama.cpp lives in the shared app library, the optional Discord environment stays under `runtime/discord/`, and private data stays under `data/`. Use the same setup and launch commands after moving or cloning the complete checkout.
+[Path resolution](../src/marionette/paths.py) is shared by setup, chat and opt-in evaluations. [Preflight](../src/marionette/preflight.py) checks required local sources, guidance prompts and the registered tools’ foundational skills before creating a chat session. Runtime inspection commands such as `--version` bypass this check.
 
 ## Operation
 
 For everyday launch, chat, and exit commands, see [STARTUP.md](../STARTUP.md).
 
-The launcher resolves paths relative to itself and can be invoked from any directory. It uses util-linux `script` to record the terminal and `flock` to prevent duplicate sessions, with a Python terminal client and `llama-server` running in the foreground. Three separate desktop terminals follow connections/requests, model processing and reasoning from the existing recorder’s RAM, with saved SQLite fallback. The client starts its own HTTP server process on `127.0.0.1` at a temporary port. It stops with the chat process; no separate daemon or systemd unit is installed. Other local programs can reach this endpoint while chat is running. It has no API authentication; do not expose it to the network. The address is saved in the connections/requests log.
+The [launcher](../scripts/native-linux/chat.sh) resolves paths relative to itself and runs in the foreground. It records terminal output with util-linux `script`. The client starts `llama-server` on a temporary port at `127.0.0.1` and stops it on exit. Model loading uses `--offline`. The local HTTP endpoint has no API authentication. Keep it on loopback.
 
-- The [soul](soul.md) and diagnostic guidance supply system context. See [context rollover](context.md) for preparation, budgeting, and failure behavior.
-- Active model history lasts only for this process; [contact notes](contact-notes.md) persist and are supplied per message. Saved SQLite messages do not enable automatic resume or recall.
-- Chat uses `--offline` for model loading; loopback HTTP still operates. No hosted API or login is needed.
-- `data/conversations/marionette.sqlite3` stores sessions, structured conversation messages, original terminal output, Discord events, and the runtime/client diagnostic buffer saved at shutdown. The server and model windows share unknown and runtime error records. The third window streams reasoning and tool summaries from the same recorder.
-- The launcher records exact arguments, runtime/recorder versions, start/end and exit status. Runtime `--verbose --log-prefix --log-timestamps` remains unchanged. Terminal control bytes are retained; original diagnostic bytes remain within the rolling RAM buffer until expired or saved at shutdown.
-- Python must provide its standard-library `sqlite3` module (verified SQLite 3.54.1 on this host). Core setup imports it; both environment setup scripts verify it. No pip package or download-manifest change is needed.
-- Export the same absolute `MARIONETTE_DATA_DIR` for chat, Discord setup and launch, storage and log queries. It defaults to the checkout’s `data/` and controls private profiles, notes, skills, Discord config, session sockets, the [private setup report](setup-datasheet.md) and the default `conversations/` directory. `MARIONETTE_LOG_DIR` overrides the database directory for chat, storage and log queries. Memory reset requires the normal database location within the active data directory. The report defaults to `data/setup-datasheet.md`. Set `MARIONETTE_SETUP_DATASHEET_PATH` to override it for both chat and queries. Explicit query CLI flags take precedence. No tests should use personal profiles.
-- Data remains private and Git-ignored. Diagnostics use [RAM-backed 20 MB logical batches with a 500 MB rolling payload budget and protected failure windows](log-retention.md); conversation and terminal/Discord transcript storage remains uncapped. A forced kill can leave an incomplete session. Use [SQLite backup/export](storage.md), not a plain copy of a live database; WAL sidecars may hold committed records.
+Main chat opens three [live views](logs.md). The launcher records arguments, versions, start and end times, exit status and terminal control bytes. Runtime flags include `--verbose --log-prefix --log-timestamps`. [SQLite](storage.md) stores conversation records and terminal and Discord output. Routine diagnostics use the [recorder’s RAM](log-retention.md) until orderly shutdown. A forced kill can lose unsaved diagnostics. Use the [SQLite backup procedure](storage.md#backup-and-restore) to include committed WAL data.
 
-For log formats, colors, saved-file viewing, and recovery, see [Reading the logs](logs.md).
+### Private paths
+
+Use the same absolute overrides for setup and every process that needs the corresponding state. The defaults are relative to the checkout. Keep custom paths private and outside tracked source directories. **Use a separate data directory for each running checkout.** The chat lock belongs to the checkout. It cannot protect a shared directory from a second checkout.
+
+| Override | Default | Applies to |
+|---|---|---|
+| `MARIONETTE_DATA_DIR` | `data/` | Contacts, notes, soul, private skills, browser sessions, Discord configuration, session sockets and the defaults below |
+| `MARIONETTE_LOG_DIR` | `conversations/` under the active data directory | The `marionette.sqlite3` database used by chat, storage and queries. [Live memory reset](reset-memory.md) requires the standard location. |
+| `MARIONETTE_SETUP_DATASHEET_PATH` | `setup-datasheet.md` under the active data directory | The [private setup report](setup-datasheet.md) used by chat and queries |
+
+Explicit [query options](log-queries.md#run-a-form) take precedence. The checkout’s `data/downloads/` cache and `data/.chat.lock` stay in place even with an alternate data directory.
+
+### Device selection
 
 The default device is Vulkan0, verified as the RX 7900 XT on this machine. Check device ordering after driver/hardware changes:
 
@@ -106,15 +105,15 @@ When updating, change the download manifest, launcher paths, setup behavior if n
 
 ## Runtime decision
 
-Use `llama-server` from the same pinned b12211 Vulkan archive, managed by the standard-library Python client in `src/marionette/session.py`. The client uses the pinned Qwen-Agent environment and requires no persistent service. At startup, select a saved terminal profile or add a new one; [identity mapping](contacts.md) explains the private UUID registry and Discord link. The client handles typed messages, streams replies, and retains the history that fits for each separate conversation. See [commands](../STARTUP.md#commands) for chat and owner controls.
+The [session client](../src/marionette/session.py) runs in the pinned Qwen-Agent environment and manages `llama-server` from the b12211 Vulkan archive. No persistent service is required. At startup, select a saved terminal profile or add a new one; [identity mapping](contacts.md) explains the private UUID registry and Discord link. The client handles typed messages, streams replies, and retains the history that fits for each separate conversation. See [commands](../STARTUP.md#commands) for chat and owner controls.
 
-The model's native template is used with thinking enabled. The [soul](soul.md) and diagnostic guidance supply the system prompt. The automatic [setup datasheet](setup-datasheet.md) is available through [query_logs](log-queries.md). See [context rollover](context.md) for token budgeting and failure behavior. Context shifting is disabled; rollover prepares a shorter structured conversation between turns while keeping the model loaded. The manifest selects the weights for setup and launch. The client reads the loaded model alias or filename from the local server’s /props response for chat requests.
+The model’s native template runs with thinking enabled. See [tool coordination](qwen-agent.md) for system guidance. The automatic [setup datasheet](setup-datasheet.md) is available through [query_logs](log-queries.md). See [context rollover](context.md) for token budgeting and failure behavior. Context shifting is disabled; rollover prepares a shorter structured conversation between turns while keeping the model loaded. The manifest selects the weights for setup and launch. The client reads the loaded model alias or filename from the local server’s /props response for chat requests.
 
 The context is 65,536 tokens with a 32,768-token combined thinking-and-answer allowance and no separate thinking cap. Greetings share the same settings. Runtime and model versions are pinned in the manifest. Restart chat after client updates to use the new code.
 
 Sampling follows [Qwen3.5-9B's general-thinking guidance](https://huggingface.co/Qwen/Qwen3.5-9B#best-practices): temperature 1.0, top-p 0.95, top-k 20, min-p 0, presence penalty 1.5, and repetition penalty 1.0. The launcher sets `--repeat-last-n 65536` so llama.cpp applies the presence penalty across up to 65,536 tokens rather than its default last 64 tokens. These settings can reduce repetition but do not guarantee short reasoning or accurate answers.
 
-The [HauhauCS model card](https://huggingface.co/HauhauCS/Qwen3.5-9B-Uncensored-HauhauCS-Aggressive) recommends temperature 0.6 for thinking and at least 128K context. For conversational use we follow the original Qwen general-thinking sampler above and retain V4’s 65,536-token limit to bound memory use. The shorter window limits long prompts and reasoning. Only final answers and user inputs carry over to the next turn.
+The [HauhauCS model card](https://huggingface.co/HauhauCS/Qwen3.5-9B-Uncensored-HauhauCS-Aggressive) recommends temperature 0.6 for thinking and at least 128K context. For conversational use we follow the original Qwen general-thinking sampler above and retain V4’s 65,536-token limit to bound memory use. The shorter window limits long prompts and reasoning. Active history retains user inputs with sender metadata and final answers. See [what stays in context](context.md#per-message-safety-and-limitations).
 
 ## Verification
 

@@ -8,6 +8,16 @@
 .codex/
 .agents/
 
+# Local Obsidian workspaces, root daily notes and untitled canvases
+.obsidian/
+/Marionette/
+/[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9].md
+/Untitled.canvas
+/Untitled [0-9]*.canvas
+
+# Local visual references and design prototypes
+/visual design/
+
 # Operating system files
 .DS_Store
 Thumbs.db

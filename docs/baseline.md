@@ -4,6 +4,8 @@ Recovery checkpoint: **`baseline-v4`** in `PhatRequiem/Marionette`. This is the 
 
 The [V3 guide](archive/baseline-v3-2026-11-09.md) is archived; its original tag remains unchanged. V4 adds Qwen-Agent tool coordination, separate conversations and RAM prompt caching, persistent contacts and editable soul, SQLite storage, rolling RAM diagnostics, and owner-only memory reset. Launch commands remain unchanged.
 
+> For the current 9B checkout, use [current setup](setup.md) and [current startup](../STARTUP.md). The instructions below describe the 4B tag.
+
 ## Configuration at this checkpoint
 
 | Component | Setting |
@@ -13,28 +15,28 @@ The [V3 guide](archive/baseline-v3-2026-11-09.md) is archived; its original tag 
 | Hardware used | AMD RX 7900 XT, 20 GB VRAM; Vulkan0, all GPU layers |
 | Context / generation | 65,536 total; 32,768 shared reasoning/answer allowance; 2,048 next-input reserve inside the total |
 | Sampling | Temperature 1.0, top-p 0.95, top-k 20, min-p 0, presence penalty 1.5, repetition penalty 1.0, repeat-last-n 65,536 |
-| Reasoning | Enabled, separate local display/logging; no separate reasoning cap; Discord receives final answers and status notices |
+| Reasoning | Enabled in main chat and logs, no separate reasoning cap. Discord receives answers and notices. |
 | Inference / cache | One sequential inference slot; 5 GiB (5,120 MiB) system-RAM prompt-cache budget; active context/model use VRAM |
 | Tool coordinator | Qwen-Agent 0.0.34; explicit `update_contact_notes` and `update_soul` tools only |
 | Storage | SQLite schema 4 for messages/events; JSON contact registry; Markdown contact notes; revisioned JSON soul |
 | Diagnostic retention | Existing recorder holds 500,000,000 raw bytes in 20,000,000-byte batches; latest 20 recognized failure windows, 20 events before/after |
 
-Q4 is a deliberate speed tradeoff for infrastructure testing; BF16 remains in the shared model library. Publisher guidance, dependencies, licenses and reproducible downloads are documented in [setup](setup.md), [licenses](licenses.md), and [download checksums](../scripts/native-linux/downloads.json). Nothing in this checkpoint changes sampling or model precision.
+V4 used Q4 for infrastructure testing and retained BF16 in the shared model library. Its [setup](https://github.com/PhatRequiem/Marionette/blob/baseline-v4/docs/setup.md), [licenses](https://github.com/PhatRequiem/Marionette/blob/baseline-v4/docs/licenses.md) and [download manifest](https://github.com/PhatRequiem/Marionette/blob/baseline-v4/scripts/native-linux/downloads.json) record the original choices.
 
 ## Behavior and organization
 
-- Follow [STARTUP.md](../STARTUP.md): `./scripts/native-linux/chat.sh`, choose a terminal profile, then optionally `./scripts/native-linux/discord.sh`. Main chat and three live views use four terminals. Foreground Discord adds a fifth.
+- The [V4 launcher](https://github.com/PhatRequiem/Marionette/blob/baseline-v4/STARTUP.md) opens main chat and two log windows, **Connections and requests** and **Model processing**. Reasoning appears in main chat. Foreground Discord adds a fourth terminal.
 - Human one-to-one Discord DMs are accepted. Each sender has a separate conversation; terminal history is separate too. Linked accounts share contact notes, not conversation history. The main terminal displays all exchanges. Generation and preparation are sequential.
-- The client owns exact token counting, oldest-complete-exchange trimming and between-turn cache preparation. Cache eviction does not erase text history. See [context](context.md).
-- [Contacts](contacts.md) have permanent UUIDs and account links. [Contact notes](contact-notes.md) use Markdown entries separated by `§`, with add/patch/remove and a 1,375-character total limit. Current-contact notes are supplied automatically.
-- The [soul](soul.md) has a permanent UUID, editable name (80 characters), and description (1,375 characters). Revisions preserve timestamps/source. Blank name and description produce no custom system message; populated values become system context on subsequent turns. The soul is shared across conversations. Earlier revisions are not supplied to the model.
-- [Qwen-Agent](qwen-agent.md) coordinates only the registered tool loop. Tool results are available within that turn; ordinary retained history contains user messages and final answers. Persistent profile writes survive independently.
-- [SQLite](storage.md) durably stores messages, terminal and Discord output. Routine diagnostics stay in RAM until orderly recorder shutdown; the server and model views share event IDs and timestamps. The Reasoning view groups streaming text and tool summaries by message. [Retention](log-retention.md) governs saving and limits.
-- The [log snapshot utility](log-snapshots.md) exists for operators but remains disconnected from the model. No automatic log recall, general file access, browsing, skill creation, or scheduler is enabled.
-- `/clear` clears only the sender's conversation, preserving saved records/notes. `/resetmemory` is owner-only and clears personal memory/logs while preserving permanent IDs, the owner account link and core installation. Operator resets leave the program stopped; live resets keep it loaded. See [reset scope](reset-memory.md) and [project rules](../AGENTS.md).
+- The client owns exact token counting, oldest-complete-exchange trimming and between-turn cache preparation. Cache eviction does not erase text history. See [context](https://github.com/PhatRequiem/Marionette/blob/baseline-v4/docs/context.md).
+- [Contacts](https://github.com/PhatRequiem/Marionette/blob/baseline-v4/docs/contacts.md) have permanent UUIDs and account links. [Contact notes](https://github.com/PhatRequiem/Marionette/blob/baseline-v4/docs/contact-notes.md) use Markdown entries separated by `§`, with add/patch/remove and a 1,375-character total limit. Current-contact notes are supplied automatically.
+- The [soul](https://github.com/PhatRequiem/Marionette/blob/baseline-v4/docs/soul.md) has a permanent UUID, editable name (80 characters), and description (1,375 characters). Revisions preserve timestamps/source. Blank name and description produce no custom system message; populated values become system context on subsequent turns. The soul is shared across conversations. Earlier revisions are not supplied to the model.
+- [Qwen-Agent](https://github.com/PhatRequiem/Marionette/blob/baseline-v4/docs/qwen-agent.md) coordinates only the registered tool loop. Tool results are available within that turn; ordinary retained history contains user messages and final answers. Persistent profile writes survive independently.
+- [SQLite](https://github.com/PhatRequiem/Marionette/blob/baseline-v4/docs/storage.md) durably stores messages, terminal and Discord output. Routine diagnostics stay in RAM until orderly recorder shutdown; the server and model views share event IDs and timestamps. [Retention](https://github.com/PhatRequiem/Marionette/blob/baseline-v4/docs/log-retention.md) governs saving and limits.
+- The [log snapshot utility](https://github.com/PhatRequiem/Marionette/blob/baseline-v4/docs/log-snapshots.md) exists for operators but remains disconnected from the model. No automatic log recall, general file access, browsing, skill creation, or scheduler is enabled.
+- `/clear` clears only the sender's conversation, preserving saved records/notes. `/resetmemory` is owner-only and clears personal memory/logs while preserving permanent IDs, the owner account link and core installation. Operator resets leave the program stopped; live resets keep it loaded. See [reset scope](https://github.com/PhatRequiem/Marionette/blob/baseline-v4/docs/reset-memory.md) and [project rules](https://github.com/PhatRequiem/Marionette/blob/baseline-v4/AGENTS.md).
 - Local inference needs no hosted API/account. Discord is an optional external service. The temporary unauthenticated HTTP listener remains loopback-only and stops with main chat.
 
-The [README folder map and source guide](../README.md) remain authoritative: source under `src/marionette/`, application guides under `docs/`, platform scripts under `scripts/native-linux/`, private data under `data/`, project environments under `runtime/`. Shared model weights and inference engines live under `~/AI Infrastructure/`. No private data is included in Git.
+The [V4 folder map](https://github.com/PhatRequiem/Marionette/blob/baseline-v4/README.md) describes the checkout at that tag. Shared models and inference engines live under `~/AI Infrastructure/`. Private data stays outside Git.
 
 ## Verification at V4
 
@@ -44,7 +46,7 @@ There were 62 model usage events, 13 contact-note tool invocations and one soul-
 
 The operator preserved a private external archive under `~/Marionette Archives/2026-11-11-multi-user-run/` before resetting memory. It contains transcripts, reasoning, retained diagnostics, final personal state, source snapshot and a full run summary. It is outside normal project memory-reset scope, contains no Discord credentials, and must not be committed. The archival source snapshot precedes the V4 documentation/tag. SQLite backup integrity and foreign keys passed; SQL export/import into an isolated SQLite database matched every table. All archived file checksums were verified. This is same-schema SQLite recovery, not cross-engine migration or a complete fresh-machine rebuild. Retention/reset-deleted evidence cannot be reconstructed.
 
-After archiving, the authorized personal-data reset left an empty valid database, blank soul name/description with one initial revision, no contact notes, and only Phat's contact record. Both permanent IDs, owner/Discord mapping and credentials were verified unchanged. Main chat and Discord remain stopped. This local state is **not embedded in the Git tag**.
+After archiving, the authorized personal-data reset left an empty valid database, blank soul name/description with one initial revision, no contact notes, and only Phat's contact record. Both permanent IDs, owner/Discord mapping and credentials were verified unchanged. Main chat and Discord were left stopped at that time. This local state is **not embedded in the Git tag**.
 
 Automated checkpoint checks on 2026-11-11: **134 core and 14 mocked Discord tests passed**; all launch/setup shell scripts passed syntax checks and the changed documentation links were checked. Tests use isolated synthetic data and mocked Discord; they do not send real Discord messages. Prior live GPU/tool/cache experiments are linked from the component guides and are historical evidence, not repeated V4 load tests.
 
@@ -76,8 +78,10 @@ git switch -c codex/restart-from-baseline-v4
 python scripts/native-linux/setup.py
 ```
 
-Follow [setup prerequisites](setup.md); scripts verify/reuse the shared pinned weights and runtime. Rebuild virtual environments at the new path. For Discord, run `./scripts/native-linux/setup-discord.sh` and restore or enter credentials locally before launch. Stop any other instance using that bot.
+Follow the [tagged setup guide](https://github.com/PhatRequiem/Marionette/blob/baseline-v4/docs/setup.md) for V4’s pinned weights and runtime. Rebuild virtual environments at the new path. For Discord, run `./scripts/native-linux/setup-discord.sh` and restore or enter credentials locally before launch. Stop any other instance using that bot.
 
-Before first launch, privately restore `data/contacts/profiles.json` and `data/soul/profile.json` if preserving permanent IDs. Restore matching notes and the database only if wanted; use the stopped [storage recovery procedure](storage.md#backup-and-restore), never mix old WAL/SHM sidecars with a different database. A fresh checkout without those private records creates new IDs. Do not restore stale session sockets. Restore credentials with mode 600; they are never in Git.
+**Use a separate data directory for V4.** Its [storage code](https://github.com/PhatRequiem/Marionette/blob/baseline-v4/src/marionette/storage.py) accepts schemas through version 4. It cannot open the current schema 5 database. Keep later data and path overrides separate and use only compatible copies.
+
+Before first launch, privately restore `data/contacts/profiles.json` and `data/soul/profile.json` if preserving permanent IDs. Restore matching notes and the database only if wanted; use the [V4 recovery procedure](https://github.com/PhatRequiem/Marionette/blob/baseline-v4/docs/storage.md#backup-and-restore) with chat stopped. Never mix old WAL/SHM sidecars with a different database. A fresh checkout without those private records creates new IDs. Do not restore stale session sockets. Restore credentials with mode 600; they are never in Git.
 
 Then use `./scripts/native-linux/chat.sh` and optionally `./scripts/native-linux/discord.sh` from that checkout. Database restoration preserves records, not automatic live conversation context. Restore personal state from the external test archive only when deliberately choosing to undo the fresh reset. Model weights, environments, credentials, conversations, profiles, visual references and OS/GPU drivers are outside this tag. A full fresh-machine restoration has not been performed for V4.
