@@ -24,6 +24,7 @@ from marionette.logs import diagnostics
 from marionette.memory.contact_notes import ContactNotes
 from marionette.memory.contacts import ContactProfiles
 from marionette.memory.data_migration import migrate_personal_paths
+from marionette.memory.reset_recovery import PENDING
 from marionette.memory.soul import Soul
 from marionette.model.inference import API
 from marionette.persistence.storage import Store
@@ -43,6 +44,8 @@ def observe(line, facts):
 
 def chat(api, capacity, store=None, session_id=None, *, on_startup=None):
     data = paths.data_dir()
+    if os.path.lexists(data/PENDING):
+        raise RuntimeError('Memory reset pending. Restart through scripts/native-linux/chat.sh.')
     migrate_personal_paths(data)
     profiles = ContactProfiles(data / 'contacts/profiles.json')
     profiles.link_owner(data / 'discord/.env')

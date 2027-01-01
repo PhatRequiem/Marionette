@@ -72,7 +72,7 @@ Keep direct entry files thin. For example, [storage.py](../src/marionette/storag
 
 Define its owner, key, lifetime and reset scope first. Keep storage behind a small interface. Use [private paths](../src/marionette/paths.py) and document the portable format, identifiers and provenance. If data moves or its schema changes, add [migration coverage](../tests/core/memory/test_data_migration.py). Coordinate live resets with the [recorder and queue boundaries](reset-memory.md#live-memory-reset-behavior-and-safety).
 
-Use synthetic profiles in a temporary data directory. Verify isolation, failed writes and [reset behavior](../tests/core/memory/test_memory_reset.py). For durable data, test [backup and restoration](storage.md#backup-and-restore) before relying on it. Report same-version restoration and cross-database migration separately.
+Use synthetic profiles in a temporary data directory. Verify isolation, failed writes and [reset behavior](../tests/core/memory/test_memory_reset.py). When adding memory files, update the [validated removal plan](../src/marionette/memory/reset_files.py) and test [interrupted resets](reset-memory.md#interrupted-reset-recovery). For durable data, test [backup and restoration](storage.md#backup-and-restore) before relying on it. Report same-version restoration and cross-database migration separately.
 
 ## Checking a change
 

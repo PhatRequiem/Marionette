@@ -120,4 +120,4 @@ For every reset, verify the requested private state is gone, retained state is p
 
 ### Live application commands
 
-Never substitute a live command for stopped maintenance. The owner can use `/resetmemory`, `/resetskills` or `/resetall` in the terminal or a Discord DM. Memory and combined resets keep the model and session active and coordinate recorder generations with the database open. Extra owner or account fields can survive and unrelated files inside reset directories can be removed. See the [live reset guide](docs/reset-memory.md) for authorization, failure handling and retained metadata.
+Never substitute a live command for stopped maintenance. The owner can use `/resetmemory`, `/resetskills` or `/resetall` in the terminal or a Discord DM. Successful memory and combined resets keep the model and session active and coordinate recorder generations with the database open. If a reset is pending, preserve its receipt and follow [interrupted reset recovery](docs/reset-memory.md#interrupted-reset-recovery) before further maintenance.

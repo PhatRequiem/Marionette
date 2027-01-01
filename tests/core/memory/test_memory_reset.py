@@ -1,4 +1,5 @@
 """Live reset with synthetic identities and real recorder subprocesses."""
+from datetime import datetime, timezone
 import json
 from pathlib import Path
 import subprocess
@@ -40,17 +41,27 @@ class MemoryResetTests(unittest.TestCase):
                 (root/'session').mkdir()
                 profiles=ContactProfiles(root/'contacts/profiles.json')
                 owner=profiles.profiles[0]
-                owner['linked_accounts']=[{'service':'discord','account_id':'123'}]
-                profiles.save()
+                owner_id = owner['uuid']
                 other = profiles.add('Other')
+                profiles.data['private_tag'] = 'old registry field'
+                owner.update(name='Former name', preferred_name='Former nickname', timezone='UTC',
+                             private_details={'note': 'old owner field'}, terminal_enabled=False)
+                owner['linked_accounts'] = [
+                    {'service': 'discord', 'account_id': '123', 'alias': 'old account field'},
+                    {'service': 'future_chat', 'account_id': 'old account'},
+                    {'service': 'discord', 'account_id': '456', 'details': {'note': 'old note'}},
+                ]
+                other['linked_accounts'] = [{'service': 'discord', 'account_id': '789'}]
+                profiles.profiles.reverse()  # Ownership follows the UUID, regardless of list order.
+                profiles.save()
                 notes=ContactNotes(root/'contact_notes')
                 identity=profiles.resolve('terminal',owner['uuid'])
-                notes.current(identity)
-                notes.save(owner['uuid'],'# Phat\nPrivate old note',expected='# Phat\n')
+                heading = notes.current(identity)
+                notes.save(owner['uuid'], heading + 'Private old note', expected=heading)
                 soul=Soul(root/'soul/profile.json')
                 uid=soul.read()['uuid']
                 soul.save('Old private soul',soul.read()['revisions'][-1],name='Before')
-                (root/'soul/export.json').write_text('old private export')
+                (root/'soul/export.json').write_bytes(soul.path.read_bytes())
                 dbpath=root/'conversations/marionette.sqlite3'
                 store=Store(dbpath)
                 session=store.start()
@@ -81,6 +92,7 @@ class MemoryResetTests(unittest.TestCase):
                         if time.monotonic()>deadline: self.fail('Recorder did not start')
                         time.sleep(.02)
                     with patch('marionette.logs.diagnostics.log'),patch('marionette.logs.diagnostics.write',side_effect=lambda raw:(diag.stdin.write(raw),diag.stdin.flush())),patch('sys.stdout',Mock(buffer=terminal.stdin)):
+                        reset_started = datetime.now(timezone.utc)
                         answer,finish=conversation.turn(command,source=source,sender_id='123' if source=='discord' else None)
                     self.assertEqual(finish,'resetmemory')
                     self.assertIn('Memory reset',answer)
@@ -96,7 +108,7 @@ class MemoryResetTests(unittest.TestCase):
                             self.assertIn('Select a terminal profile', conversation.turn('/shutdown')[0])
                         self.assertFalse(conversation.shutdown_requested)
                     else:
-                        self.assertEqual(conversation.terminal_profile['uuid'], owner['uuid'])
+                        self.assertEqual(conversation.terminal_profile, profiles.profiles[0])
                         self.assertIn('manage_skill', {t.name for t in api.tools})
                     api.reply.assert_not_called()
                     self.assertFalse(api.closing.is_set())
@@ -107,9 +119,7 @@ class MemoryResetTests(unittest.TestCase):
                         self.assertFalse(any(conversation.scratchpads[owner['uuid']].contents.values()))
                     else:
                         self.assertEqual(conversation.scratchpads, {})
-                    self.assertEqual(len(profiles.profiles),1)
-                    self.assertEqual(profiles.profiles[0]['uuid'],owner['uuid'])
-                    self.assertEqual(profiles.resolve('discord','123')['contact_uuid'],owner['uuid'])
+                    self.assert_reset_owner(profiles, owner_id, reset_started)
                     self.assertEqual(soul.read()['uuid'],uid)
                     self.assertEqual(soul.read()['revisions'][-1]['content'],'')
                     self.assertEqual(len(soul.read()['revisions']),1)
@@ -129,6 +139,28 @@ class MemoryResetTests(unittest.TestCase):
                         if not proc.stdin.closed:proc.stdin.close()
                         proc.stderr.close()
                     old_writer.close();store.close()
+
+    def assert_reset_owner(self, profiles, owner_id, reset_started):
+        saved = ContactProfiles(profiles.path)
+        self.assertEqual(saved.data, profiles.data)
+        owner = saved.profiles[0]
+        self.assertEqual(saved.data, {
+            'schema_version': 2,
+            'owner_uuid': owner_id,
+            'profiles': [{
+                'uuid': owner_id, 'name': 'Phat', 'preferred_name': None, 'timezone': None,
+                'created_at': owner['created_at'], 'updated_at': owner['updated_at'],
+                'linked_accounts': [
+                    {'service': 'discord', 'account_id': '123'},
+                    {'service': 'discord', 'account_id': '456'},
+                ],
+            }],
+        })
+        for field in ('created_at', 'updated_at'):
+            self.assertGreaterEqual(datetime.fromisoformat(owner[field]), reset_started)
+        self.assertEqual(saved.terminal_profiles, [owner])
+        for account in ('123', '456'):
+            self.assertEqual(saved.resolve('discord', account)['contact_uuid'], owner_id)
 
     def test_nonowner_cannot_reset_or_invoke_model(self):
         with tempfile.TemporaryDirectory() as directory,patch('marionette.logs.diagnostics.log'):

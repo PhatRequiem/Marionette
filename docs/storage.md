@@ -67,7 +67,7 @@ mkdir -p data/conversations/exports
 ./scripts/native-linux/storage.sh view SESSION_UUID discord > data/conversations/exports/SESSION-discord.txt
 ```
 
-These are optional operator exports, not additional automatically saved logs. The snapshot utility reads these text exports or the database directly, including retained error evidence; it is not connected to the model.
+These optional exports are created manually. The snapshot utility reads them or the database directly, including retained error evidence. It has no model connection. While `exports/` contains files, [live memory resets](reset-memory.md#file-checks-before-deletion) stop for operator review because filenames alone cannot establish ownership.
 
 For a portable complete export including structured messages, schema, indexes, provenance, and exact BLOB bytes:
 

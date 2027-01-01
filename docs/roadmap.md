@@ -27,7 +27,6 @@ These are review priorities. Each behavior change needs its own decision and reg
 
 | Priority | Follow-up |
 |---|---|
-| Critical | Review [memory reset](reset-memory.md) deletion scope and unexpected fields that can survive in the owner profile. Verify unrelated files remain safe. |
 | High | Check Discord replay across reset and reconnection, owner linking during first setup, stale contact-note snapshots in retained messages and multiple checkouts sharing one data directory. |
 | Medium | Exercise [diagnostic evidence limits](log-queries.md#results-and-limits) on long tool sequences. Recheck callable-tool reporting and startup coverage as integrations change. Phases 2, 3 and 5 added [preflight](../tests/core/integration/test_setup.py) and [selection](../tests/core/tools/test_tool_selection.py) regressions. |
 

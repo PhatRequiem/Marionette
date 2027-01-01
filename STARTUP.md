@@ -29,7 +29,7 @@ Type `/startdiscord` in main chat to connect in the background. For foreground o
 
 - Everyone can use `/help`, inspect context usage with `/context` and clear their own active history with `/clear`. Saved messages and notes remain.
 - The owner can use `/status`, `/connections`, `/ddm`, `/cancel` and `/shutdown` from either interface. The terminal owner can also control Discord and run `/refreshsetup` to update the [private setup report](docs/setup-datasheet.md).
-- **Owner resets take effect immediately without confirmation.** Read [what each reset clears](docs/reset-memory.md) before using `/resetmemory`, `/resetskills` or `/resetall`. All three leave the model loaded.
+- **Owner resets run without confirmation.** Read [what each reset clears](docs/reset-memory.md) before using `/resetmemory`, `/resetskills` or `/resetall`. Successful resets keep the model loaded. If a memory reset is interrupted, follow [restart recovery](docs/reset-memory.md#interrupted-reset-recovery).
 
 ## Stop or start fresh
 

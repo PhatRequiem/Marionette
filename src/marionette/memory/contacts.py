@@ -117,7 +117,7 @@ class ContactProfiles:
         except (KeyError, TypeError, ValueError, AttributeError, ZoneInfoNotFoundError):
             raise ValueError('Invalid profiles file; restore or repair it rather than resetting identities.') from None
 
-    def save(self):
+    def save(self, *, staging=None):
         self.validate()
         previous = {p['uuid']: p for p in self._saved['profiles']} if self._saved else {}
         for profile in self.profiles:
@@ -125,7 +125,7 @@ class ContactProfiles:
                 profile['updated_at'] = datetime.now(timezone.utc).isoformat()
         self.path.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
         # Only the main chat writes profiles; its launcher lock excludes another writer.
-        fd, temporary = tempfile.mkstemp(dir=self.path.parent, prefix='.profiles-')
+        fd, temporary = tempfile.mkstemp(dir=staging or self.path.parent, prefix='.profiles-')
         try:
             with os.fdopen(fd, 'w') as output:
                 json.dump(self.data, output, ensure_ascii=False, indent=2)
@@ -235,6 +235,28 @@ class ContactProfiles:
                 'display_name': profile['name'], 'contact_uuid': profile['uuid'],
                 'preferred_name': profile['preferred_name'] or profile['name'],
                 'timezone': profile['timezone']}
+
+
+def reset_profiles(profiles: ContactProfiles) -> dict:
+    """Build a fresh registry without changing the live profiles or saving to disk."""
+    profiles.validate()
+    owner_id = profiles.data['owner_uuid']
+    owner = next(profile for profile in profiles.profiles if profile['uuid'] == owner_id)
+    now = datetime.now(timezone.utc).isoformat()
+    # Both profiles and account links may contain additional private fields.
+    clean_owner = {
+        'uuid': owner_id,
+        'name': 'Phat',
+        'preferred_name': None,
+        'timezone': None,
+        'created_at': now,
+        'updated_at': now,
+        'linked_accounts': [
+            {'service': 'discord', 'account_id': link['account_id']}
+            for link in owner['linked_accounts'] if link['service'] == 'discord'
+        ],
+    }
+    return {'schema_version': 2, 'owner_uuid': owner_id, 'profiles': [clean_owner]}
 
 
 def message_with_identity(message, identity):

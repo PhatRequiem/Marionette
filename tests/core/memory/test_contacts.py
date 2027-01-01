@@ -12,7 +12,7 @@ import uuid
 import tests.checkout
 from marionette.chat.conversation import Conversation
 from marionette.interfaces.terminal import select_profile
-from marionette.memory.contacts import ContactProfiles
+from marionette.memory.contacts import ContactProfiles, reset_profiles
 
 
 class ContactProfileTests(unittest.TestCase):
@@ -40,6 +40,21 @@ class ContactProfileTests(unittest.TestCase):
         self.assertNotIn('never-copy-this', self.path.read_text())
         with self.assertRaises(ValueError):
             profiles.resolve('discord', '456')
+
+    def test_reset_plan_preserves_live_profiles_until_saved(self):
+        self.profiles.add('Guest')
+        before = self.path.read_bytes()
+        plan = reset_profiles(self.profiles)
+        plan['profiles'][0]['linked_accounts'][0]['account_id'] = '456'
+        self.assertEqual(self.profiles.data, json.loads(before))
+        self.assertEqual(self.path.read_bytes(), before)
+
+    def test_reset_refuses_ambiguous_owner_mapping(self):
+        before = self.path.read_bytes()
+        self.profiles.profiles.append(dict(self.profiles.profiles[0], name='Duplicate', linked_accounts=[]))
+        with self.assertRaises(ValueError):
+            reset_profiles(self.profiles)
+        self.assertEqual(self.path.read_bytes(), before)
 
     def test_selector_new_profile_survives_restart_without_owner_link(self):
         with patch('builtins.input', side_effect=['bad', '2', 'Guest']), patch('sys.stdout', io.StringIO()):

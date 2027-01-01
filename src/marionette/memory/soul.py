@@ -30,9 +30,14 @@ class Soul:
                 'created_at': datetime.now(timezone.utc).isoformat()}
 
     def read(self):
-        if self.path.is_symlink() or self.path.parent.is_symlink():
+        return self.read_path(self.path)
+
+    @classmethod
+    def read_path(cls, path: Path) -> dict:
+        """Validate an existing profile or export without initializing or migrating it."""
+        if path.is_symlink() or path.parent.is_symlink():
             raise ValueError('Soul paths must not be symbolic links.')
-        state = json.loads(self.path.read_text(encoding='utf-8'))
+        state = json.loads(path.read_text(encoding='utf-8'))
         try:
             if state['schema_version'] not in (1, 2) or str(uuid.UUID(state['uuid'])) != state['uuid']:
                 raise ValueError('Invalid soul identity.')
@@ -41,7 +46,7 @@ class Soul:
             for revision in state['revisions']:
                 ContactNotes.validate(revision['content'])
                 if state['schema_version'] == 2:
-                    self.validate_name(revision['name'])
+                    cls.validate_name(revision['name'])
                 if not isinstance(revision['source'], str):
                     raise ValueError('Invalid revision source.')
                 datetime.fromisoformat(revision['created_at'])
@@ -49,11 +54,11 @@ class Soul:
             raise ValueError('Malformed soul identity; restore a valid backup.') from exc
         return state
 
-    def write(self, state):
+    def write(self, state, *, staging=None):
         if self.path.is_symlink() or self.path.parent.is_symlink():
             raise ValueError('Soul paths must not be symbolic links.')
         self.path.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
-        fd, name = tempfile.mkstemp(dir=self.path.parent, prefix='.self-')
+        fd, name = tempfile.mkstemp(dir=staging or self.path.parent, prefix='.self-')
         try:
             with os.fdopen(fd, 'w', encoding='utf-8') as stream:
                 json.dump(state, stream, ensure_ascii=False, indent=2)

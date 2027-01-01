@@ -3,6 +3,8 @@ import json
 from pathlib import Path
 import re
 
+from marionette import paths
+
 DESCRIPTION_LIMIT = 200
 CONTENT_LIMIT = 6000
 KEYWORD_COUNT = 10
@@ -87,18 +89,23 @@ def valid_metadata(meta: object, section: str) -> bool:
             and (meta['origin'] == 'foundational' or bool(meta.get('created_at'))))
 
 
-def _check_folder(folder: Path) -> list[Path]:
+def _check_folder(folder: Path, *, recovering: bool) -> list[Path]:
     name = validate_name(folder.name)
     if folder.is_symlink() or not folder.is_dir() or folder.is_mount():
         raise ValueError('Unexpected entry in skill storage. Inspect before reset.')
     section = folder.parent.name
     archive = section == 'revisions'
     if not archive and not safe_path(folder, 'SKILL.md').is_file():
+        # A committed combined reset may have unlinked the file just before
+        # interruption. Recovery also checks the original directory identity.
+        if recovering and not any(folder.iterdir()):
+            return [folder]
         raise ValueError('Missing private skill. Inspect before reset.')
     pattern = r'[1-9][0-9]*\.md' if archive else r'SKILL\.md'
     files = []
     for path in folder.iterdir():
-        if not re.fullmatch(pattern, path.name) or path.is_symlink() or not path.is_file():
+        if (not re.fullmatch(pattern, path.name) or path.is_symlink()
+                or not path.is_file() or path.stat().st_nlink != 1):
             raise ValueError('Unexpected skill file. Inspect before reset.')
         meta = parse(path, name)['metadata']
         if not valid_metadata(meta, section) or (archive and meta['revision'] != path.stem):
@@ -107,14 +114,16 @@ def _check_folder(folder: Path) -> list[Path]:
     return [*files, folder]
 
 
-def reset_plan(root: Path, database: Path | str | None) -> list[Path]:
+def reset_plan(root: Path, database: Path | str | None, *, recovering: bool = False) -> list[Path]:
     """Reject unfamiliar files before removing any entry, even during a combined reset."""
     root = safe_path(root)
     if database and Path(database).resolve().is_relative_to(root.resolve()):
         raise ValueError('Skill reset refused. The active database is inside skill storage.')
     if not root.exists():
         return []
-    if not root.is_dir() or root.is_mount():
+    location = root.resolve()
+    if (not root.is_dir() or root.is_mount()
+            or any(point.is_relative_to(location) for point in paths.mount_points())):
         raise ValueError('Reset requires a private skills directory.')
     plan = []
     for section in root.iterdir():
@@ -122,6 +131,6 @@ def reset_plan(root: Path, database: Path | str | None) -> list[Path]:
                 or not section.is_dir() or section.is_mount()):
             raise ValueError('Unexpected directory or file in skill storage. Inspect before reset.')
         for folder in section.iterdir():
-            plan.extend(_check_folder(folder))
+            plan.extend(_check_folder(folder, recovering=recovering))
         plan.append(section)
     return [*plan, root]

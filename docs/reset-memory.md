@@ -15,11 +15,27 @@ This is an application command, processed before model inference. It does not de
 ## What /resetmemory and /resetall clear
 
 - All terminal and Discord model histories, all [contact scratchpads](scratchpads.md), pending preparation, soul name and personal description, and previous soul revisions.
-- All contact notes and all contacts except Phat. Phat retains the same contact UUID, name, linked Discord accounts and owner status. The live reset clears the preferred name and timezone and refreshes timestamps. It copies the owner record, so extra fields outside the documented schema can survive.
+- All contact notes and all contacts except Phat. The [fresh registry](../src/marionette/memory/contacts.py) preserves the owner UUID, name `Phat`, owner status and Discord service/account ID pairs. It sets fresh timestamps, clears preferred name and timezone, and discards other fields on both the profile and account links.
 - Saved conversation messages, old sessions, logs, protected error windows, and the recorder's RAM buffer.
-- Local memory backups, exports and revisions in the documented memory directories. The [live reset](../src/marionette/memory/memory_reset.py) removes all entries except the active identity files and database with its sidecars in `contacts/`, `contact_notes/`, `soul/`, `conversations/` and the legacy `identities/`, `characters/` and `self/` directories under the active data directory. Keep unrelated files out of these directories. No new backup is made.
+- Recognized local memory backups and exports in the active data directory. No new memory backup is made.
 
 The soul UUID is preserved. Configuration, credentials, model weights, installed environments, and documentation are preserved. Discord-hosted messages and external backups are not deleted. Existing terminal scrollback is not erased. This is a logical reset, not secure erasure of SQLite free pages, WAL bytes, or GPU/RAM allocations.
+
+## File checks before deletion
+
+The [file planner](../src/marionette/memory/reset_files.py) checks the entire memory scope before the reset starts. Combined resets also validate the [private skills tree](skills.md#resets-and-verification) before changing memory. Only planned entries can be removed. Keep other files, including personal vaults, outside these directories.
+
+| Under the active data directory | Expected entries |
+|---|---|
+| `contacts/` | Active `profiles.json` and an optional matching `profiles.v1.backup.json` |
+| `contact_notes/` | Valid contact notes named by canonical UUID with the `.md` extension |
+| `soul/` | Active `profile.json` and an optional valid `export.json` with the same UUID |
+| `conversations/` | Active `marionette.sqlite3` and its WAL/SHM sidecars, recognized current-format `backup.sqlite3` and `export.sql`, and empty `archive/` or `exports/` directories |
+| `session/` | Live `log-session.json` and the chat socket when present |
+
+Unexpected entries, links, mounted folders or files, ambiguous archives, legacy identity directories or an alternate database location block the command. The application checks Linux `/proc/self/mountinfo` for bind mounts, including those on the same disk. It refuses the reset if it cannot read the mount table.
+
+For a conflict inside a memory folder, the refusal identifies the folder and omits private filenames. Inspect the affected directories with chat stopped. Move unrelated items to safe storage. Review unrecognized memory copies separately before retrying. Moving a copy elsewhere preserves its contents. Do not edit the directories while a reset is in progress.
 
 ## Live memory reset behavior and safety
 
@@ -31,12 +47,22 @@ The live database and its WAL/SHM files stay open. A transaction deletes old pay
 
 Ordered markers in the diagnostic and terminal streams drain buffered old bytes and acknowledge the boundary. Stale terminal/Discord writers cannot save payloads until crossing the new boundary. The diagnostic recorder discards its old RAM and protected errors; even an interrupted reset cannot save the old generation at shutdown. Discord synchronizes its stream on reset completion or the next fresh message. The ordinary 500 MB / 20 MB RAM retention and latest-20 error-window policy is unchanged.
 
-The command refuses symlinked memory paths and logs outside the active data directory. Such alternate configurations require an operator reset. A failure after reset begins blocks further turns instead of claiming success; inspect the error and restart before continuing. Neither IDs nor current identity files are deliberately deleted before their blank replacements are written atomically. A reset is not an atomic transaction across all JSON/Markdown files and SQLite; a filesystem failure can leave a partial reset.
+## Interrupted reset recovery
+
+SQLite and the individual files cannot share one transaction. The [live reset](../src/marionette/memory/memory_reset.py) first saves a private `.memory-reset.json` receipt under the active data root. It records the scope, session, generations and fingerprints needed to recheck the plan. It contains no copies of conversations, profiles, notes or skill text. The SQLite transaction commits the new generation before any identity replacement or file removal. Live success requires the file work, both recorder acknowledgements and fresh context preparation.
+
+If chat reports an interrupted reset, let it shut down. Restart with the same [private paths](setup.md#private-paths) through `./scripts/native-linux/chat.sh`. Under the chat and Discord locks, [recovery](../src/marionette/memory/reset_recovery.py) checks the receipt and database before opening a new session or selecting a profile.
+
+- **Before the SQLite commit**, personal files are unchanged. The launcher reports that previous memory was retained. Request a new reset if still wanted.
+- **After the commit**, the launcher finishes the authorized scope. It rechecks permanent identities and remaining targets, including any partially removed private skills for a combined reset. A successful recovery clears the receipt. New recorders use the committed generation.
+- **If validation or recovery fails**, startup stops. Keep the receipt, inspect the reported conflict privately and resolve it before relaunching. Check for another connection, changed paths or files, storage errors and insufficient space. Do not delete the receipt to bypass recovery. Missing or damaged identity files need operator review.
+
+Standalone `/resetskills` does not use the memory transaction or this recovery mechanism. Stopped [operator maintenance](../AGENTS.md#operator-instruction-reset-memory) remains a separate procedure.
 
 ## Verification
 
-Synthetic checks cover owner commands from terminal and Discord, non-owner rejection, arbitrary stream-marker chunk boundaries, stale disk writers, old RAM suppression on interrupted reset, ID/account preservation, blank soul, local-copy deletion, and normal shutdown after reset. A launcher test runs a conversation, resets, continues chatting using the same server process, and verifies that old conversation text does not return after recorder shutdown. Existing RAM tests still verify no routine diagnostic payload writes and orderly shutdown saving.
+Synthetic checks cover [owner and guest behavior](../tests/core/memory/test_memory_reset.py), removal of extra owner and account fields, [file recognition and refusal](../tests/core/memory/test_reset_files.py), [transaction and file interruptions](../tests/core/memory/test_reset_interruption.py) and [launcher recovery](../tests/core/integration/test_reset_recovery.py). They also exercise stale writers, reset markers split across reads, same-server continuation and shutdown saving without the old generation.
 
 These tests establish application behavior, not answer quality or long-session reliability. Mocked Discord tests do not establish live Discord delivery. No private conversation is used as test data.
 
-The [November 11, 2026 GPU check](experiments/diagnostics-2026-11.md#live-memory-reset) covered generation before and after `/resetmemory` with one model load. It predates the separate skills and combined resets.
+The [November 11, 2026 GPU check](experiments/diagnostics-2026-11.md#live-memory-reset) covered generation before and after `/resetmemory` with one model load. A January 1, 2027 terminal check used the local 9B model and disposable profiles. An unrelated file blocked `/resetall` before deletion. After the file was moved, `/resetmemory` retained private skills and their revisions, then `/resetall` cleared them. Both resets preserved permanent IDs and the owner link. Generation continued and SQLite integrity and foreign key checks passed after shutdown.

@@ -48,6 +48,10 @@ mkdir -p -- "$LOG_DIR"
 LOG_DIR="$(cd -- "$LOG_DIR" && pwd)"
 export MARIONETTE_LOG_DB="$LOG_DIR/marionette.sqlite3"
 export MARIONETTE_LOG_SESSION
+# Recover before opening a new session, starting recorders or loading identities.
+if [[ -e "$DATA/.memory-reset.json" || -L "$DATA/.memory-reset.json" ]]; then
+    PYTHONPATH="$ROOT/src" "$AGENT_PYTHON" -P -m marionette.memory.reset_recovery
+fi
 MARIONETTE_LOG_SESSION="$(python "$ROOT/src/marionette/storage.py" "$MARIONETTE_LOG_DB" start)"
 # Existing recorder keeps routine diagnostics in RAM and saves the retained buffer at EOF.
 exec 3> >(trap '' INT; python "$ROOT/src/marionette/storage.py" "$MARIONETTE_LOG_DB" capture "$MARIONETTE_LOG_SESSION" diagnostic)

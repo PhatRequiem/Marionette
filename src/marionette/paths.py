@@ -3,6 +3,7 @@ from enum import StrEnum
 import json
 import os
 from pathlib import Path
+import re
 
 PACKAGE = Path(__file__).resolve().parent
 ROOT = PACKAGE.parents[1]
@@ -28,6 +29,20 @@ def data_dir():
 
 def log_dir():
     return Path(os.environ.get('MARIONETTE_LOG_DIR') or data_dir() / 'conversations')
+
+
+def mount_points() -> set[Path]:
+    """Include same-device Linux bind mounts that Path.is_mount() can miss."""
+    points = set()
+    for line in Path('/proc/self/mountinfo').read_bytes().splitlines():
+        fields = line.split(b' ', 5)
+        if len(fields) != 6 or not fields[4].startswith(b'/'):
+            raise ValueError('Unrecognized mount table.')
+        raw = re.sub(rb'\\([0-7]{3})', lambda m: bytes([int(m[1], 8)]), fields[4])
+        points.add(Path(os.fsdecode(raw)))
+    if not points:
+        raise ValueError('Missing mount table.')
+    return points
 
 
 def datasheet_path():
