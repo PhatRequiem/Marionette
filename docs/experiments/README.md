@@ -4,6 +4,7 @@ Use [setup](../setup.md) for the active runtime and [offline verification](../se
 
 | Recorded in 2026 | Report | What was checked |
 |---|---|---|
+| Dec 31 | [Phase 8 integration](phase-8-integration-2026-12-31.md) | Post-cleanup 9B session, contact isolation, tools, browsing, rollover, cancellation, RAM diagnostics and SQLite recovery |
 | Dec 28–31 | [Skills V1 through V1.5](skills-2026-12.md) | Discovery, upgrades, model behavior, scratchpads, unintended writes and controlled browsing |
 | Dec 28–31 | [Setup verification](setup-verification.md) | 9B loading, generation and offline regression checks |
 | Nov–Dec | [Log queries](log-queries-2026.md) | Archive and synthetic queries, live Discord answers, timing units and unsupported claims |

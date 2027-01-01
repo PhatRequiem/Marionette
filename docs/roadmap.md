@@ -13,19 +13,13 @@ The current milestone is making Marionette easier to maintain while preserving h
 | 5 · Tools | One [registry](qwen-agent.md#tool-selection) controls per-turn tool selection and checks required foundational skills. |
 | 6 · Components | Input, rendering, streaming, tool results, skills, navigation, storage and diagnostic queries have distinct owners. See the [request lifecycle](architecture.md#request-lifecycle). |
 | 7 · Documentation and housekeeping | The [folder map](../README.md#folder-map), maintainer guide and [experiment index](experiments/README.md) separate current instructions from evidence. Startup writes [observations](setup-datasheet.md) under the private data directory by default. |
-
-## Phase 8 · Integration verification
-
-Planned. Use isolated synthetic profiles, a separate database and a recorded revision. Keep personal profiles, credentials, live conversations and raw diagnostics out of test results.
-
-1. Run [offline verification](setup.md#verification). Confirm foundational skill reads, routing, reset boundaries, same-version backup restoration, no routine diagnostic payload writes and orderly recorder saving.
-2. Launch the installed 9B model through the normal scripts. Verify the loaded model, device, template, token allowances and effective sampling against [setup](setup.md#runtime-decision). Check ordinary generation, cancellation and clean shutdown.
-3. Exercise local tools, private skill changes, browsing and mixed tool use. Compare outcomes with the actual stored changes and source evidence. Identify which checks used fixtures or live services.
-4. Switch synthetic contacts, exercise rollover and inspect database integrity after shutdown. Report loading, functional behavior, answer quality, performance and long-session reliability separately. Keep cross-database migration listed as unverified until tested.
+| 8 · Integration verification | [December 31 results](experiments/phase-8-integration-2026-12-31.md) cover offline checks, the installed 9B model, synthetic contacts, tools, browsing, both rollover paths, cancellation, shutdown and SQLite restoration. |
 
 ## Phase 9 · Recovery checkpoint decision
 
 After reviewing the integration results and unresolved risks, decide whether to create a new stable tag. Keep [baseline-v4](baseline.md) fixed. A candidate needs a specific commit, configuration, recovery instructions, verification record and explicit approval. A passing offline suite alone does not create a baseline.
+
+Phase 8 exposed repeated skill-edit failures before recovery, inaccurate source comparisons and inconsistent compliance with short-answer requests. The setup datasheet also fell back to the launch argument for temperature. Long-session reliability, live Discord delivery and cross-database migration remain unverified by this run.
 
 ## Issues to track separately
 

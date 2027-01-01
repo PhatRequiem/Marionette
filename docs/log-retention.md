@@ -102,8 +102,9 @@ and must stay visible when future versions change shutdown behavior.
 The saved 500 MB payload budget does not cap the entire database file. Conversation
 records, terminal/Discord output, protected evidence, indexes, and WAL need extra
 space. SQLite reuses deleted pages; the file need not shrink. No live `VACUUM`,
-compression, or rotated text files are added. Saved data continues using schema 2;
-there is no new on-disk schema migration for this RAM change.
+compression, or rotated text files are added. Schema 2 introduced the retention
+tables. The [current database](storage.md#what-is-stored) uses schema 5. The RAM
+buffer requires no separate on-disk format.
 
 ## Operator commands
 
