@@ -1,7 +1,7 @@
 """Validate the chat checkout without loading agent, Discord or browser dependencies."""
 import ast
 
-from marionette.paths import PACKAGE, PROMPTS, ROOT, Prompt
+from marionette.paths import FOUNDATIONS, PACKAGE, PROMPTS, ROOT, Prompt
 
 
 def local_imports(source):
@@ -47,6 +47,16 @@ def check_chat():
         path = PROMPTS / name
         if not path.is_file() or not path.read_text(encoding='utf-8').strip():
             raise SystemExit(f'Missing application prompt: {name}')
+
+    # Check originals even for optional tools, before opening a session or logs.
+    from marionette.skills.library import parse, safe_path, validate_name
+    from marionette.tools.registry import REGISTRY
+    for name in sorted({spec.skill for spec in REGISTRY.values()}):
+        try:
+            path = safe_path(FOUNDATIONS, validate_name(name), 'SKILL.md')
+            parse(path, name)
+        except (OSError, ValueError) as error:
+            raise SystemExit(f'Invalid foundational skill: {name}/SKILL.md. {error}') from None
 
 
 if __name__ == '__main__':

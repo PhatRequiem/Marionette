@@ -438,6 +438,13 @@ class LauncherTests(unittest.TestCase):
         (self.fixture.root / 'prompts/protocols.md').unlink()
         self.assert_startup_rejected('Missing application prompt', 'protocols.md')
 
+    def test_optional_tool_still_requires_a_readable_foundational_skill(self):
+        skill = self.fixture.root / 'skills/foundational/chromium-browser/SKILL.md'
+        skill.write_text('Malformed original')
+        self.assert_startup_rejected('Invalid foundational skill', 'chromium-browser/SKILL.md')
+        skill.unlink()
+        self.assert_startup_rejected('Invalid foundational skill', 'chromium-browser/SKILL.md')
+
     def test_blank_prompt_fails_before_creating_logs(self):
         (self.fixture.root / 'prompts/identity.md').write_text(' \t\n')
         self.assert_startup_rejected('Missing application prompt', 'identity.md')

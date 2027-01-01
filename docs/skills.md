@@ -6,6 +6,8 @@ Start chat as usual. In the owner profile, try “Teach yourself a skill called 
 
 The [16 original procedures](../skills/foundational/) cover self-understanding, soul management, contact management, memory management, scratchpads, context, tools, [Chromium browsing](../skills/foundational/chromium-browser/SKILL.md), log queries, diagnostic interpretation, communication and connections, privacy and permissions, problem solving, reasoning and verification, reflection and learning, and skill management. They are written for this checkout. Update them alongside changes in the corresponding features. Keep volatile facts in live observations.
 
+Every new model tool must ship with a dedicated original in `skills/foundational/<name>/SKILL.md` and name it in the [tool registry](../src/marionette/tools/registry.py). Startup checks that each referenced original can be parsed before creating a session or opening logs, including for optional tools. Offline tests search by tool name and read the corresponding public procedure as both owner and guest. A private skill or override cannot supply a missing original.
+
 ### Seven protocols
 
 The [protocols](../prompts/protocols.md) accompany the [skill guidance](../prompts/skills.md), original skill index and callable tool names on model turns with the skill library. The model chooses how much work a request warrants. A greeting can be answered directly. A difficult investigation may involve many tools and revisiting earlier judgments.
