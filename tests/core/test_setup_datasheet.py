@@ -15,6 +15,31 @@ class DatasheetTests(unittest.TestCase):
         self.original = 'operator introduction\n'+sheet.START+'\nold facts\n'+sheet.END+'\noperator conclusion\n'
         self.path.write_text(self.original)
 
+    def test_first_refresh_publishes_a_private_report_without_a_template(self):
+        path = self.path.parent / 'new data' / 'setup-datasheet.md'
+        sheet.update(path, 'starting', {})
+        self.assertEqual(path.stat().st_mode & 0o777, 0o600)
+        self.assertEqual(path.parent.stat().st_mode & 0o777, 0o700)
+        self.assertIn('Startup status: **starting**', path.read_text())
+        sheet.update(path, 'ready', {}, capacity=8192)
+        self.assertIn('Startup status: **ready**', path.read_text())
+        self.assertEqual(path.read_text().count(sheet.START), 1)
+        self.assertEqual(list(path.parent.iterdir()), [path])
+
+    def test_creation_does_not_overwrite_a_concurrent_report(self):
+        path = self.path.parent / 'new.md'
+        publish = sheet.os.link
+
+        def another_writer(temporary, destination):
+            destination.write_text('operator edit')
+            publish(temporary, destination)
+
+        with patch.object(sheet.os, 'link', side_effect=another_writer):
+            with self.assertRaises(FileExistsError):
+                sheet.update(path, 'ready', {})
+        self.assertEqual(path.read_text(), 'operator edit')
+        self.assertEqual(set(path.parent.iterdir()), {path, self.path})
+
     def test_runtime_fields_and_context_refresh_preserve_operator_text(self):
         facts = {}
         for line in ('llama_model_loader: - kv 1: general.name str = Synthetic Model',

@@ -125,4 +125,4 @@ from their IDs. Raw runtime lines are not assigned to a message by proximity alo
 For storage and query details, see [storage](storage.md). For budgets and durability,
 see [retention](log-retention.md). The [snapshot reader](log-snapshots.md) remains operator-only. The [request form](log-request-form.md) defines lookup inputs for the [operator query handler](log-queries.md); `query_logs` exposes these lookups through Qwen-Agent within the current conversation and session.
 
-For application/setup facts and their verification status, see the [setup datasheet](setup-datasheet.md).
+The [setup datasheet guide](setup-datasheet.md) explains how to read recorded observations and check the evidence for each setting.

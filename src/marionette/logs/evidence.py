@@ -7,6 +7,7 @@ import socket
 import sqlite3
 import time
 
+from marionette import paths
 from marionette.logs.diagnostics import message_id as validate_id
 from marionette.persistence.database import open_read
 from marionette.persistence.migrations import schema_version
@@ -123,8 +124,14 @@ def message_evidence(form: dict, *, database: str | Path, session: str, conversa
 def setup(path: str | Path) -> dict:
     """Read only the marked section of the dated startup sheet."""
     from marionette.setup_datasheet import START, END
-    with Path(path).open('rb') as stream:
-        raw = stream.read(MAX_DATASHEET + 1)
+    try:
+        with Path(path).open('rb') as stream:
+            raw = stream.read(MAX_DATASHEET + 1)
+    except FileNotFoundError:
+        # A fresh checkout has no startup evidence. A missing operator archive is an error.
+        if Path(path) != paths.datasheet_path() or Path(path).is_symlink():
+            raise
+        return {'observed_at': None, 'startup_status': 'unknown', 'fields': []}
     if len(raw) > MAX_DATASHEET:
         raise ValueError('Setup datasheet exceeds limit.')
     text = raw.decode()

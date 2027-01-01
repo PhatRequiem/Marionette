@@ -96,21 +96,28 @@ def render(status, facts, *, capacity=None, details=None):
 
 
 def update(path, status, facts, *, capacity=None, details=None):
-    """Replace only the marked section atomically, without keeping old copies."""
+    """Publish the first private report or atomically replace its marked section."""
     path = Path(path)
     if path.is_symlink():
         raise ValueError('Datasheet must be a regular file, not a symlink.')
     if status not in ('starting', 'ready', 'failed'):
         raise ValueError('Invalid startup status.')
-    original = path.read_text()
-    if len(original.encode()) > 128 * 1024:
-        raise ValueError('Datasheet exceeds the update size limit.')
-    if original.count(START) != 1 or original.count(END) != 1:
-        raise ValueError('Datasheet needs exactly one startup-observations marker pair.')
-    start, end = original.index(START), original.index(END)
-    if end < start:
-        raise ValueError('Datasheet markers are out of order.')
-    revised = original[:start] + render(status, facts, capacity=capacity, details=details) + original[end + len(END):]
+    section = render(status, facts, capacity=capacity, details=details)
+    try:
+        original = path.read_text(encoding='utf-8')
+    except FileNotFoundError:
+        original = None
+        path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+        revised = f'# Setup datasheet\n\n{section}\n'
+    else:
+        if len(original.encode()) > 128 * 1024:
+            raise ValueError('Datasheet exceeds the update size limit.')
+        if original.count(START) != 1 or original.count(END) != 1:
+            raise ValueError('Datasheet needs exactly one startup-observations marker pair.')
+        start, end = original.index(START), original.index(END)
+        if end < start:
+            raise ValueError('Datasheet markers are out of order.')
+        revised = original[:start] + section + original[end + len(END):]
     temporary = None
     try:
         with tempfile.NamedTemporaryFile(mode='w', encoding='utf-8', dir=path.parent,
@@ -119,10 +126,14 @@ def update(path, status, facts, *, capacity=None, details=None):
             stream.write(revised)
             stream.flush()
             os.fsync(stream.fileno())
-        temporary.chmod(path.stat().st_mode & 0o777)
+        if original is None:
+            # Publish the complete 0600 file only if no other writer created it.
+            os.link(temporary, path)
+            return
         # Avoid overwriting an operator edit noticed during report generation.
-        if path.is_symlink() or path.read_text() != original:
+        if path.is_symlink() or path.read_text(encoding='utf-8') != original:
             raise ValueError('Datasheet changed during startup update.')
+        temporary.chmod(path.stat().st_mode & 0o777)
         os.replace(temporary, path)
     finally:
         if temporary is not None:

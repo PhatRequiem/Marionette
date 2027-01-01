@@ -205,8 +205,30 @@ class LauncherTests(unittest.TestCase):
     def setUp(self):
         self.fixture = LauncherFixture(self)
 
+    def test_chat_and_query_share_private_report_without_touching_docs(self):
+        data = self.fixture.root / 'separate data'
+        self.fixture.env['MARIONETTE_DATA_DIR'] = str(data)
+        guide = self.fixture.root / 'docs/setup-datasheet.md'
+        before = guide.read_bytes()
+        command = [ROOT / 'scripts/native-linux/log-query.sh']
+
+        def query(*args):
+            return subprocess.run([*command, *args], cwd='/tmp', env=self.fixture.env,
+                                  input='{"lookup":"setup","target":"startup"}',
+                                  capture_output=True, text=True)
+
+        self.assertEqual(json.loads(query().stdout)['status'], 'unavailable')
+        self.assertNotEqual(query('--datasheet', str(data / 'missing.md')).returncode, 0)
+        self.assertFalse(data.exists())
+        result = self.fixture.run_chat()
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(json.loads(query().stdout)['data']['startup_status'], 'ready')
+        self.assertTrue((data / 'setup-datasheet.md').is_file())
+        self.assertFalse((self.fixture.root / 'data/setup-datasheet.md').exists())
+        self.assertEqual(guide.read_bytes(), before)
+
     def test_application_startup_failures_never_report_ready(self):
-        sheet = self.fixture.root/'docs/setup-datasheet.md'
+        sheet = self.fixture.root / 'data/setup-datasheet.md'
         for component in ('profiles', 'soul', 'connection'):
             with self.subTest(component=component):
                 if component == 'profiles':

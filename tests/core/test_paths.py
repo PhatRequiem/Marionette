@@ -16,11 +16,12 @@ class PathTests(unittest.TestCase):
         with patch.dict(os.environ, {}, clear=True):
             self.assertEqual(paths.data_dir(), ROOT / 'data')
             self.assertEqual(paths.log_dir(), ROOT / 'data/conversations')
-            self.assertEqual(paths.datasheet_path(), ROOT / 'docs/setup-datasheet.md')
+            self.assertEqual(paths.datasheet_path(), ROOT / 'data/setup-datasheet.md')
             with tempfile.TemporaryDirectory() as directory:
                 base = Path(directory)
                 os.environ['MARIONETTE_DATA_DIR'] = str(base / 'test data')
                 self.assertEqual(paths.log_dir(), base / 'test data/conversations')
+                self.assertEqual(paths.datasheet_path(), base / 'test data/setup-datasheet.md')
                 os.environ['MARIONETTE_LOG_DIR'] = str(base / 'logs')
                 os.environ['MARIONETTE_SETUP_DATASHEET_PATH'] = str(base / 'report.md')
                 self.assertEqual(paths.log_dir(), base / 'logs')
@@ -29,7 +30,7 @@ class PathTests(unittest.TestCase):
             for variable in ('MARIONETTE_DATA_DIR', 'MARIONETTE_LOG_DIR', 'MARIONETTE_SETUP_DATASHEET_PATH'):
                 os.environ[variable] = ''
             self.assertEqual(paths.log_dir(), ROOT / 'data/conversations')
-            self.assertEqual(paths.datasheet_path(), ROOT / 'docs/setup-datasheet.md')
+            self.assertEqual(paths.datasheet_path(), ROOT / 'data/setup-datasheet.md')
 
     def test_operator_commands_need_only_the_standard_library(self):
         with tempfile.TemporaryDirectory() as directory:

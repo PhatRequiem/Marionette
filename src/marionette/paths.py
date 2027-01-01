@@ -31,7 +31,7 @@ def log_dir():
 
 
 def datasheet_path():
-    return Path(os.environ.get('MARIONETTE_SETUP_DATASHEET_PATH') or ROOT / 'docs/setup-datasheet.md')
+    return Path(os.environ.get('MARIONETTE_SETUP_DATASHEET_PATH') or data_dir() / 'setup-datasheet.md')
 
 
 def environment_python(name, root=ROOT):
