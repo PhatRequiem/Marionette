@@ -107,12 +107,12 @@ The application loads [log-query instructions](../prompts/log-queries.md) into t
 
 ## Verification
 
-`tests/core/test_log_query.py` covers valid/invalid forms, conversation scope,
+`tests/core/logs/test_log_query.py` covers valid/invalid forms, conversation scope,
 previous-message anchoring, processing/delivery/error extraction, deduplication,
 bounds, live RAM reads without disk event writes, startup-only parsing, and
 isolated status probes. Discord status uses synthetic bot state, not credentials.
 
-[Adapter tests](../tests/core/test_log_tool.py) exercise Qwen-Agent dispatch and delivery of facts to a second model request. They check that extra scope fields and another conversation’s message are rejected.
+[Adapter tests](../tests/core/logs/test_log_tool.py) exercise Qwen-Agent dispatch and delivery of facts to a second model request. They check that extra scope fields and another conversation’s message are rejected.
 
 ## Current reliability limits
 

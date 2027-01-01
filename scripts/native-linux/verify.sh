@@ -30,6 +30,16 @@ print('Python', sys.version.split()[0])
 for folder in ('src', 'scripts/native-linux', 'tests'):
     for source in sorted(Path(folder).rglob('*.py')):
         compile(source.read_bytes(), str(source), 'exec')
+
+# unittest discovery silently skips subfolders without package initializers.
+core = Path('tests/core')
+for test in core.rglob('test*.py'):
+    for package in test.parents:
+        if package == core:
+            break
+        if not (package / '__init__.py').is_file():
+            sys.exit(f'Missing {package}/__init__.py. Test discovery would skip {test}.')
+
 try:
     with socket.socket() as tcp, socket.socket(socket.AF_UNIX) as local:
         tcp.bind(('127.0.0.1', 0))

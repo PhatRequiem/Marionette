@@ -19,7 +19,7 @@ One selection covers the model request and all its follow-ups. `api.tools` expos
 
 The effective selection supplies system guidance, schemas, exact token counts, dispatch, the diagnostic list of callable tools and [status reports](log-queries.md#results-and-limits). The adapter checks that the outgoing schemas match the selection before sending a tool request. Startup, reset and `/context` use the same selection process without creating a note or requesting a reply. The browser discards private comparisons and page state on completion, cancellation or failure.
 
-When adding a tool, register its factory and policy in one entry, ship its [foundational skill](skills.md#what-ships) and extend the [selection tests](../tests/core/test_tool_selection.py). Test both allowed and denied calls. A new write tool must also pass the no-save checks.
+When adding a tool, register its factory and policy in one entry, ship its [foundational skill](skills.md#what-ships) and extend the [selection tests](../tests/core/tools/test_tool_selection.py). Test both allowed and denied calls. A new write tool must also pass the no-save checks.
 
 ### Turn clock
 

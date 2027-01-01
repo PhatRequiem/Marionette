@@ -129,7 +129,7 @@ rows, not a running RAM buffer or model history.
 
 ## Verification and future regression guardrails
 
-`tests/core/test_ram_logs.py` checks the exact default sizes, no routine payload or
+`tests/core/persistence/test_ram_logs.py` checks the exact default sizes, no routine payload or
 recent-context rows on disk before saving, whole-batch expiry, latest-20 errors,
 shutdown save with original IDs, atomic rollback/retry, backup restoration, live
 views, ID reservation collisions, oversized-event rejection, EOF/SIGTERM saving,

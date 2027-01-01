@@ -121,14 +121,15 @@ After agent setup, run [`./scripts/native-linux/verify.sh`](../scripts/native-li
 
 The verifier gives tests a temporary home and separate data and datasheet paths. Synthetic launchers use disposable checkouts. Local TCP and Unix sockets are required. These checks run without internet access, GPU inference, a browser session or a Discord login.
 
-From the checkout root, use `unittest` so [the test helper](../tests/checkout.py) can load the same package as the launchers. Run either suite with verbose output or select a single module.
+From the checkout root, use `unittest` so [the test helper](../tests/checkout.py) can load the same package as the launchers. Run either suite, a [component](architecture.md#checking-a-change) or a single module.
 
 ```bash
 runtime/agent/bin/python -m unittest discover -s tests/core -v
 runtime/discord/bin/python -m unittest discover -s tests/discord -v
-runtime/agent/bin/python -m unittest tests.core.test_startup -v
+runtime/agent/bin/python -m unittest discover -s tests/core/chat -v
+runtime/agent/bin/python -m unittest tests.core.integration.test_startup -v
 ```
 
-If you run a test file directly, expose the checkout root for shared fixtures with `PYTHONPATH=. runtime/agent/bin/python tests/core/test_startup.py`.
+If you run a test file directly, expose the checkout root for shared fixtures with `PYTHONPATH=. runtime/agent/bin/python tests/core/integration/test_startup.py`.
 
 See the [experiment index](experiments/README.md) for the [9B launch and pre-cleanup checks](experiments/setup-verification.md), earlier 4B measurements and evaluations of specific tools. [Behavioral evaluation](skills.md#behavioral-evaluation) describes the opt-in model tests. The [V4 recovery guide](baseline.md) documents the earlier checkpoint.

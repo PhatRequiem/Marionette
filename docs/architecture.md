@@ -53,28 +53,32 @@ Keep mutable state with the component that owns its lifetime. Name functions aft
 
 Use absolute imports such as `from marionette.memory.contacts import ContactProfiles`. Keep package initializers free of dependency imports so operator commands and optional environments can run independently. Import optional adapters where needed. Use type hints at component boundaries.
 
-Keep direct entry files thin. For example, [storage.py](../src/marionette/storage.py) uses [the checkout bootstrap](../src/marionette/_checkout.py) and delegates to [persistence/storage.py](../src/marionette/persistence/storage.py). Import the implementation in application code. Preflight follows local imports, including those inside functions. Add separately launched files required by chat to its starting list. Declare required prompts in [Prompt](../src/marionette/paths.py). Check [package isolation](../tests/core/test_packages.py) and [launcher behavior](../tests/core/test_setup.py).
+Keep direct entry files thin. For example, [storage.py](../src/marionette/storage.py) uses [the checkout bootstrap](../src/marionette/_checkout.py) and delegates to [persistence/storage.py](../src/marionette/persistence/storage.py). Import the implementation in application code. Preflight follows local imports, including those inside functions. Add separately launched files required by chat to its starting list. Declare required prompts in [Prompt](../src/marionette/paths.py). Check [package isolation](../tests/core/integration/test_packages.py) and [launcher behavior](../tests/core/integration/test_setup.py).
 
 ## Adding an interface
 
 1. Define how the transport verifies accounts, admits messages and maps them to stable contact and conversation IDs. The current resolver, source validation and permissions explicitly support terminal and Discord. Extend these checks together for a new source.
 2. Use the existing conversation scheduler. Follow the [DM path](discord.md#following-a-dm-through-the-code) for queueing, cancellation and reset checks. Keep transport credentials outside model input and restrict remote replies to final answers and appropriate notices.
-3. Test sender isolation, denial before logging, stale queued messages, cancellation and partial delivery with a fake transport. Start with the [connection](../tests/core/test_connection.py), [routing](../tests/core/test_command_routing.py) and [Discord](../tests/discord/test_discord.py) tests.
+3. Test sender isolation, denial before logging, stale queued messages, cancellation and partial delivery with a fake transport. Start with the [connection](../tests/core/interfaces/test_connection.py), [routing](../tests/core/chat/test_command_routing.py) and [Discord](../tests/discord/test_discord.py) tests.
 
 ## Adding a tool
 
 1. Implement a `BaseTool` with JSON Schema parameters. Bind the sender and permitted data sources in the factory. Validate inputs and enforce any [outbound privacy limits](browser.md#what-leaves-the-machine) before acting.
 2. Add a `ToolSpec` to `REGISTRY` with prerequisites, purpose, owner, write and external-access flags, and the foundational skill name. Declare applicable guidance, safe action labels and result format. Use `api.turn_tools` for callable tools. The bound set can include writers withheld for this turn.
 3. Ship a dedicated `skills/foundational/<name>/SKILL.md` in the same change. Follow the [skills guide](skills.md#what-ships) for permissions, valid inputs, verification, failures and a synthetic example. Preflight checks registered originals even when an optional feature is disabled.
-4. Extend the [selection tests](../tests/core/test_tool_selection.py) to discover and read the original as both roles, compare counted and sent schemas, and exercise permitted and denied calls. Include no-save behavior for writers.
+4. Extend the [selection tests](../tests/core/tools/test_tool_selection.py) to discover and read the original as both roles, compare counted and sent schemas, and exercise permitted and denied calls. Include no-save behavior for writers.
 
 ## Adding a memory component
 
-Define its owner, key, lifetime and reset scope first. Keep storage behind a small interface. Use [private paths](../src/marionette/paths.py) and document the portable format, identifiers and provenance. If data moves or its schema changes, add [migration coverage](../tests/core/test_data_migration.py). Coordinate live resets with the [recorder and queue boundaries](reset-memory.md#live-memory-reset-behavior-and-safety).
+Define its owner, key, lifetime and reset scope first. Keep storage behind a small interface. Use [private paths](../src/marionette/paths.py) and document the portable format, identifiers and provenance. If data moves or its schema changes, add [migration coverage](../tests/core/memory/test_data_migration.py). Coordinate live resets with the [recorder and queue boundaries](reset-memory.md#live-memory-reset-behavior-and-safety).
 
-Use synthetic profiles in a temporary data directory. Verify isolation, failed writes and [reset behavior](../tests/core/test_memory_reset.py). For durable data, test [backup and restoration](storage.md#backup-and-restore) before relying on it. Report same-version restoration and cross-database migration separately.
+Use synthetic profiles in a temporary data directory. Verify isolation, failed writes and [reset behavior](../tests/core/memory/test_memory_reset.py). For durable data, test [backup and restoration](storage.md#backup-and-restore) before relying on it. Report same-version restoration and cross-database migration separately.
 
 ## Checking a change
+
+Put component tests in the [core test folder](../tests/core/) matching the [source package](#reviewing-the-code). Use [integration](../tests/core/integration/) for startup, checkout checks and workflows spanning packages. Give each subfolder an `__init__.py` so `unittest` discovers its tests.
+
+[Mocked Discord tests](../tests/discord/) use the separate Discord environment. Tests of terminal controls for Discord stay in [core interfaces](../tests/core/interfaces/). Both suites share [synthetic fixtures](../tests/fixtures/). The [behavior runner](../tests/behavior/) also supports opt-in model evaluations.
 
 Update the component guide with the code. When adding a runtime dependency, check the license, update [licenses](licenses.md), pins and affected setup scripts, and verify the rebuild. Keep generated reports, test profiles and credentials out of Git. See [project rules](../AGENTS.md) and the [cleanup roadmap](roadmap.md).
 
