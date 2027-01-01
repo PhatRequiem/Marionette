@@ -423,6 +423,16 @@ class LauncherTests(unittest.TestCase):
             session.write('\n\ndef later():\n    from marionette.synthetic_dependency import run\n')
         self.assert_startup_rejected('Application source missing', 'synthetic_dependency.py')
 
+    def test_preflight_checks_nested_modules_and_package_initializers(self):
+        source = self.fixture.root / 'src/marionette'
+        package = source / 'synthetic'
+        package.mkdir()
+        with (source / 'session.py').open('a') as session:
+            session.write('\n\ndef later():\n    from marionette.synthetic import worker\n')
+        self.assert_startup_rejected('Application source missing', 'synthetic/worker.py')
+        (package / 'worker.py').write_text('raise AssertionError("preflight must not run this")\n')
+        self.assert_startup_rejected('Application source missing', 'synthetic/__init__.py')
+
     def test_missing_protocols_prompt_fails_before_creating_logs(self):
         (self.fixture.root / 'prompts/protocols.md').unlink()
         self.assert_startup_rejected('Missing application prompt', 'protocols.md')
