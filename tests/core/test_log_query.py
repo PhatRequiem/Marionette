@@ -1,12 +1,13 @@
 """Request-form handler tests use isolated synthetic data and sockets."""
 import json
 from pathlib import Path
+import subprocess
 import tempfile
 import threading
 import unittest
 from unittest.mock import Mock, patch
 
-import tests.checkout
+from tests.checkout import ROOT
 from marionette.chat.conversation import Conversation
 from marionette.interfaces.connection import LocalConnection
 from marionette.logs.query import handle, validate, records
@@ -147,6 +148,40 @@ class QueryTests(unittest.TestCase):
         result=self.query('processing',live=True)
         self.assertEqual(result['data']['outcome'],'completed')
         self.assertEqual(self.store.db.execute('SELECT count(*) FROM events').fetchone()[0],0)
+
+    def test_ambiguous_conversation_scope_rejected_before_live_lookup(self):
+        self.store.message(self.session, self.identifier, 'discord:99', None, 'discord', '99',
+                           'user', 'input', 'Another conversation', 'received')
+        with patch('marionette.persistence.ram_logs.read_live') as read:
+            with self.assertRaisesRegex(ValueError, 'outside the bound conversation'):
+                self.query('processing', live=True)
+            read.assert_not_called()
+
+    def test_reset_between_saved_and_live_reads_invalidates_both(self):
+        self.event('========== MESSAGE START | processing ==========')
+
+        def reset_during_read(*args, **kwargs):
+            generation = self.store.generation
+            self.store.reset_memory(self.session, 'new-generation')
+            return 0, json.dumps({'generation': generation, 'events': []}).encode()
+
+        with patch('marionette.persistence.ram_logs.read_live', side_effect=reset_during_read):
+            with self.assertRaisesRegex(ValueError, 'Memory reset during query'):
+                self.query('processing', live=True)
+
+    def test_operator_saved_query_and_input_limit(self):
+        self.event('========== MESSAGE START | processing ==========')
+        self.event('========== MESSAGE END | processing | completed ==========')
+        command = [ROOT / 'scripts/native-linux/log-query.sh', '--database', self.path,
+                   '--session', self.session, '--conversation', self.conversation, '--saved-only']
+        form = {'lookup': 'processing', 'target': 'message_id', 'message_id': self.identifier}
+        result = subprocess.run(command, input=json.dumps(form), capture_output=True, text=True, check=True)
+        report = json.loads(result.stdout)
+        self.assertEqual(report['data']['outcome'], 'completed')
+        self.assertNotIn('SECRET USER TEXT', result.stdout)
+        oversized = subprocess.run(command, input=' ' * 4097, capture_output=True, text=True)
+        self.assertEqual(oversized.returncode, 1)
+        self.assertEqual(json.loads(oversized.stdout), {'status': 'error', 'error': 'Request exceeds 4 KiB.'})
 
     def test_status_fresh_probe_and_unavailable(self):
         path=self.root/'chat.sock'

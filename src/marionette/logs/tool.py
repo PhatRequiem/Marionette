@@ -6,6 +6,7 @@ from jsonschema import ValidationError
 from qwen_agent.tools import BaseTool
 
 from marionette.logs.query import handle
+from marionette.logs.request import LOOKUP_TARGETS, MAX_REQUEST, MESSAGE_TARGETS
 
 
 class QueryLogs(BaseTool):
@@ -27,9 +28,9 @@ class QueryLogs(BaseTool):
     # Keep the native schema simple for llama.cpp; handle() enforces all eight
     # allowed combinations and rejects extra fields, exactly as the request form.
     parameters = {'type': 'object', 'properties': {
-        'lookup': {'type': 'string', 'enum': ['setup', 'status', 'processing', 'delivery', 'errors'],
+        'lookup': {'type': 'string', 'enum': list(LOOKUP_TARGETS),
                    'description': 'Information to retrieve.'},
-        'target': {'type': 'string', 'enum': ['startup', 'current', 'previous_message', 'message_id'],
+        'target': {'type': 'string', 'enum': ['startup', 'current', *MESSAGE_TARGETS],
                    'description': 'When lookup is "setup", set target to "startup". When lookup is "status", set target to "current". For lookup "processing", "delivery" or "errors", set target to "previous_message" or "message_id".'},
         'message_id': {'type': 'string', 'description': 'Exact known message ID, beginning with local: or discord:. Include this field only when target is "message_id".'}},
         'required': ['lookup', 'target']}
@@ -40,7 +41,7 @@ class QueryLogs(BaseTool):
 
     def call(self, params, **kwargs):
         try:
-            if isinstance(params, str) and len(params.encode()) > 4096:
+            if isinstance(params, str) and len(params.encode()) > MAX_REQUEST:
                 raise ValueError('Request exceeds 4 KiB.')
             form = self._verify_json_format_args(params)
             result = handle(form, **self.context)

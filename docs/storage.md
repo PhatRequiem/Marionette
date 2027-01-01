@@ -2,6 +2,19 @@
 
 Marionette stores conversations and shutdown-saved diagnostics in **`data/conversations/marionette.sqlite3`**. Python's standard-library `sqlite3` module provides local storage without a database service, account, or new pip dependency. The application uses [`persistence/storage.py`](../src/marionette/persistence/storage.py). Operators use [`storage.sh`](../scripts/native-linux/storage.sh). Character entries remain Markdown under `data/contact_notes/` with the 1,375-character limit. Identities remain JSON under `data/contacts/`.
 
+## Where to change storage
+
+[`storage.py`](../src/marionette/persistence/storage.py) keeps the operator commands and existing Python imports together. The implementation lives under [`persistence/`](../src/marionette/persistence/).
+
+| Module | Responsibility |
+|---|---|
+| [database.py](../src/marionette/persistence/database.py) | Open SQLite connections and manage session, message, event and reset transactions. |
+| [migrations.py](../src/marionette/persistence/migrations.py) | Check the schema version and apply upgrades on writable opens. |
+| [streams.py](../src/marionette/persistence/streams.py) | Route diagnostics to the [RAM recorder](log-retention.md), capture terminal and Discord bytes, and follow live or saved views. |
+| [backup.py](../src/marionette/persistence/backup.py) | Verify SQLite backups and export a consistent SQL snapshot. |
+
+Read-only views, backups and [diagnostic queries](log-queries.md) can inspect supported older schemas without applying migrations. The recorder uses the same schema in RAM so live and saved readers can interpret the same event IDs.
+
 ## What is stored
 
 Schema version 5 retains these primary tables (introduced in version 1):

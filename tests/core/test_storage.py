@@ -90,6 +90,18 @@ class StorageTests(unittest.TestCase):
             self.assertEqual(self.rows(imported), self.rows(self.store.db))
             self.assertEqual(imported.execute('PRAGMA user_version').fetchone()[0], 5)
 
+    def test_failed_backup_removes_only_its_incomplete_destination(self):
+        target = Path(self.temp.name) / 'backup.sqlite3'
+        missing = target.with_name('missing.sqlite3')
+        with self.assertRaises(sqlite3.OperationalError):
+            backup(missing, target)
+        self.assertFalse(missing.exists())
+        self.assertFalse(target.exists())
+        target.write_bytes(b'previous backup')
+        with self.assertRaises(FileExistsError):
+            backup(missing, target)
+        self.assertEqual(target.read_bytes(), b'previous backup')
+
     def test_concurrent_writers_and_reader(self):
         failures = []
         def writer(number):

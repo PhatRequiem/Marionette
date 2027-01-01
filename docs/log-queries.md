@@ -6,6 +6,14 @@ The handler accepts the [request form](log-request-form.md) and returns JSON fac
 evidence references and limitations. Qwen-Agent exposes the handler as **`query_logs`**.
 The [glossary](log-glossary.md) explains the fields. Any admitted contact can ask about shared setup and status. The application fixes message scope to the current session and conversation. The model receives error categories with exception details stripped. The operator CLI can include short error excerpts. No snapshot library is involved.
 
+## How a request is handled
+
+The [operator command](../scripts/native-linux/log-query.sh) and [model adapter](../src/marionette/logs/tool.py) share [`query.handle`](../src/marionette/logs/query.py). Only the adapter supplies the model’s conversation scope and callable tool names. Operators provide their own scope on the command line.
+
+1. [request.py](../src/marionette/logs/request.py) checks the lookup, target and optional message ID before reading evidence.
+2. [evidence.py](../src/marionette/logs/evidence.py) reads the requested setup or status source. For message queries it verifies the session and conversation in SQLite, combines retained records with optional recorder RAM evidence, and checks for a memory reset across those reads.
+3. [interpretation.py](../src/marionette/logs/interpretation.py) interprets scoped events as processing, delivery or failure facts. It attaches the event IDs that support each result. The model adapter removes failure details before returning the answer.
+
 ## Run a form
 
 From the checkout:
