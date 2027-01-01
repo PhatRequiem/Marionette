@@ -1,6 +1,8 @@
-"""Shared terminal colors; presentation only, with no third-party dependencies."""
+"""Shared interface presentation with no third-party dependencies."""
 import os
 import sys
+
+LENGTH_NOTICE = '[Reasoning and answer reached their shared token allowance.]'
 
 PALETTE = {
     'input': '#39FF14', 'data': '#FFFFFF', 'meta': '#55E7FF',

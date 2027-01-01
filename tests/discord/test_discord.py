@@ -13,7 +13,9 @@ from unittest.mock import AsyncMock, Mock, PropertyMock, patch
 import tests.checkout
 from marionette.chat.conversation import Conversation
 from marionette.interfaces import discord_bot as bot
+from marionette.interfaces import discord_delivery, discord_messages
 from marionette.memory.contacts import ContactProfiles
+from marionette.persistence import reset_boundary
 
 
 @contextlib.asynccontextmanager
@@ -77,6 +79,32 @@ class DMTests(unittest.IsolatedAsyncioTestCase):
         self.request.assert_awaited_once()
         self.assertEqual(incoming.channel.send.await_args.args[0], 'Cancellation requested')
 
+    async def test_reset_discards_waiting_dm_before_logging_or_advancing_watermark(self):
+        incoming = message()
+        with patch.object(reset_boundary, 'current_generation', return_value='') as generation:
+            async with self.client.turn_lock:
+                waiting = asyncio.create_task(self.client.on_message(incoming))
+                await asyncio.sleep(0)
+                generation.assert_called_once()
+                generation.return_value = 'next-generation'
+            await waiting
+        self.request.assert_not_awaited()
+        self.events.assert_not_called()
+        self.transcript.assert_not_called()
+        self.assertEqual(self.client.last_message_ids, {})
+        incoming.channel.send.assert_not_awaited()
+
+    async def test_terminal_reset_during_request_suppresses_stale_answer_and_notice(self):
+        incoming = message()
+        self.request.side_effect = None
+        self.request.return_value = {'answer': 'Previous generation', 'finish': 'length'}
+        with patch.object(reset_boundary, 'current_generation', side_effect=['', '', 'next-generation']):
+            await self.client.on_message(incoming)
+        self.transcript.assert_called_once()
+        self.assertEqual(self.transcript.call_args.args[0], 'user')
+        self.assertEqual(self.events.call_args.kwargs['outcome'], 'interrupted')
+        incoming.channel.send.assert_not_awaited()
+
     async def asyncSetUp(self):
         self.api = FakeAPI()
         temporary = tempfile.TemporaryDirectory()
@@ -87,13 +115,13 @@ class DMTests(unittest.IsolatedAsyncioTestCase):
         async def request(address, text, sender_id, *, message_id=None, generation=None, display_name=None):
             answer, finish = self.conversation.turn(text, source='discord', sender_id=str(sender_id), message_id=message_id, display_name=display_name)
             return {'answer': answer, 'finish': finish, 'timings': {'main_queue_ms': 2, 'processing_ms': 3}}
-        self.request = patch.object(bot, 'request', side_effect=request).start()
+        self.request = self.enterContext(patch.object(discord_messages, 'request', side_effect=request))
         self.client = bot.DMChat('/synthetic/socket', 123)
         self.client.access = bot.DiscordAccess(temporary.name)
-        self.logged = patch('marionette.logs.diagnostics.log').start()
-        self.events = patch.object(bot, 'log').start()
-        self.transcript = patch.object(bot, 'transcript').start()
-        self.addCleanup(patch.stopall)
+        self.logged = self.enterContext(patch('marionette.logs.diagnostics.log'))
+        self.events = self.enterContext(patch.object(discord_delivery, 'log'))
+        self.enterContext(patch.object(bot, 'log', self.events))
+        self.transcript = self.enterContext(patch.object(discord_delivery, 'transcript'))
 
     async def test_shutdown_owner_only_and_acknowledged_without_model(self):
         denied = message(owner=456, content='/shutdown')
@@ -120,18 +148,19 @@ class DMTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(self.conversation.profiles.resolve('discord', '456'), identity)
 
     async def test_reset_completion_keeps_transport_watermarks_and_delivers_notice(self):
-        token='00000000-0000-0000-0000-000000000001'
-        incoming=message(number=777,content='/resetmemory')
-        self.client.last_message_ids[456]=99
-        with patch.object(bot,'current_generation',side_effect=['', '', token, token]), \
-             patch.object(bot,'request',new=AsyncMock(return_value={'answer':'Memory reset.','finish':'resetmemory'})), \
-             patch.object(bot.sys,'stdout',Mock()) as output:
+        token = '00000000-0000-0000-0000-000000000001'
+        incoming = message(number=777, content='/resetmemory')
+        self.client.last_message_ids[456] = 99
+        self.request.side_effect = None
+        self.request.return_value = {'answer': 'Memory reset.', 'finish': 'resetmemory'}
+        with patch.object(reset_boundary, 'current_generation', side_effect=['', '', token, token]), \
+             patch.object(bot.sys, 'stdout', Mock()) as output:
             await self.client.on_message(incoming)
         incoming.channel.send.assert_awaited_once()
-        self.assertEqual(incoming.channel.send.call_args.args[0],'Memory reset.')
-        self.assertEqual(self.client.last_message_ids[456],99)
-        self.assertEqual(self.client.last_message_ids[incoming.channel.id],777)
-        output.buffer.write.assert_called_once_with(bot.marker(token)+b'\n')
+        self.assertEqual(incoming.channel.send.call_args.args[0], 'Memory reset.')
+        self.assertEqual(self.client.last_message_ids[456], 99)
+        self.assertEqual(self.client.last_message_ids[incoming.channel.id], 777)
+        output.buffer.write.assert_called_once_with(reset_boundary.marker(token) + b'\n')
 
     async def test_message_log_id_and_delivery_boundaries(self):
         await self.client.on_message(message(number=7654))
@@ -226,7 +255,7 @@ class DMTests(unittest.IsolatedAsyncioTestCase):
             epoch[0] = 'new-generation'
             return SimpleNamespace(id=987)
         item.channel.send.side_effect = reset_during_send
-        with patch.object(bot, 'current_generation', side_effect=lambda _: epoch[0]), \
+        with patch.object(reset_boundary, 'current_generation', side_effect=lambda _: epoch[0]), \
              patch.object(self.api, 'reply', return_value=('x'*4100, 'length')):
             await self.client.on_message(item)
         item.channel.send.assert_awaited_once()
@@ -244,14 +273,14 @@ class DMTests(unittest.IsolatedAsyncioTestCase):
     async def test_fresh_receipt_follows_reset_marker(self):
         token = '00000000-0000-0000-0000-000000000002'
         events = []
-        with patch.object(bot, 'current_generation', return_value=token), \
+        with patch.object(reset_boundary, 'current_generation', return_value=token), \
              patch.object(bot.sys, 'stdout', Mock()) as output:
             output.buffer.write.side_effect = events.append
             self.events.side_effect = lambda text, **kw: events.append(text)
             self.request.side_effect = None
             self.request.return_value = {'answer':'done', 'finish':'stop'}
             await self.client.on_message(message())
-        self.assertEqual(events[:2], [bot.marker(token)+b'\n', 'Discord message received.'])
+        self.assertEqual(events[:2], [reset_boundary.marker(token) + b'\n', 'Discord message received.'])
 
     async def test_received_metadata_and_timing_breakdown(self):
         item = message()

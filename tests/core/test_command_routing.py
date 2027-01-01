@@ -1,4 +1,5 @@
 """Check that input, dispatch, help and rendering use the same command definition."""
+from concurrent.futures import Future
 import io
 from pathlib import Path
 import tempfile
@@ -8,7 +9,7 @@ from unittest.mock import Mock, call, patch
 
 import tests.checkout
 from marionette.chat import commands
-from marionette.chat.conversation import Conversation
+from marionette.chat.conversation import Conversation, QueuedDM
 from marionette.interfaces import terminal
 from marionette.memory.contacts import ContactProfiles
 
@@ -73,3 +74,23 @@ class CommandRoutingTests(unittest.TestCase):
         self.api.reply.assert_called_once()
         self.assertTrue(self.chat.history[0]['content'].endswith('/unknown'))
         self.assertEqual(self.chat.pending_key, 'discord:123')
+
+    def test_external_loop_restores_terminal_prompt_after_discord_reply(self):
+        def reply(messages, reserve, *, on_delta):
+            on_delta('reasoning', 'Private reasoning')
+            on_delta('answer', 'Visible answer')
+            return 'Visible answer', 'length'
+
+        self.api.count.return_value = 20
+        self.api.reply.side_effect = reply
+        future = Future()
+        self.chat.incoming.put(QueuedDM(message=commands.parse('Hello', 'discord'), sender_id='456',
+                                        epoch=self.chat.epoch, future=future))
+        with patch('select.select', return_value=([True], [], [])), patch('builtins.input', return_value='/exit'):
+            terminal.run(self.chat, external=True)
+        self.assertEqual(future.result(timeout=1), ('Visible answer', 'length'))
+        prompt = f"[Terminal · {self.owner['uuid']}]\n> "
+        self.assertEqual(self.output.getvalue(), (
+            f'\n{prompt}\n\n[Discord · 456]\nHello\n\nAnswer:\nVisible answer\n'
+            f'[Reasoning and answer reached their shared token allowance.]\n\n\n{prompt}'
+        ))

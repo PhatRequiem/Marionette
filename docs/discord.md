@@ -52,6 +52,13 @@ Use `/ddm` as owner in chat or Discord to inspect access. Rules persist in priva
 
 The main chat owns the model and conversation histories. A Unix socket at `data/session/chat.sock` lets the optional Discord process submit text and sender identity; it does not expose a new network port. Its directory is private to your OS account, and the socket is removed on normal shutdown. Locks prevent duplicate main sessions and duplicate Discord connections. The adapter contains no history storage or model-launch code. See [context policy](context.md).
 
+### Following a DM through the code
+
+1. [The Discord client](../src/marionette/interfaces/discord_bot.py) reads the private configuration, connects to Discord and watches the main chat socket. When the socket disappears or changes, it waits for the active reply to finish before disconnecting.
+2. [Incoming message handling](../src/marionette/interfaces/discord_messages.py) checks access before reading a DM and again after it waits for earlier messages. It discards duplicates and messages queued before a memory reset. `/cancel` goes directly to main chat so it can interrupt a running turn.
+3. The [local connection](../src/marionette/interfaces/connection.py) passes the request to the [terminal loop](../src/marionette/interfaces/terminal.py). The terminal handles [input and cancellation](../src/marionette/interfaces/terminal_input.py) while [rendering the reply](../src/marionette/interfaces/terminal_render.py) locally.
+4. [Delivery](../src/marionette/interfaces/discord_delivery.py) splits the answer into Discord messages and checks the memory generation before each send. A shutdown acknowledgement can still be delivered after the socket closes. See [reset boundaries](reset-memory.md) for what happens to queued and in-flight messages.
+
 ## Local logs and verification
 
 Main chat and Discord now share the main launch's SQLite session. Terminal output and Discord connection events are stored streams; server/model diagnostics use the existing recorder’s RAM and are saved at shutdown; structured conversation messages are recorded by main chat. Main chat displays labeled Discord exchanges. The separate Reasoning window shows local reasoning and tool summaries. Remote requests are queued for the main terminal thread and the input prompt returns afterward.
