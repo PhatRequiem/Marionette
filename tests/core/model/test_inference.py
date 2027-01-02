@@ -52,6 +52,31 @@ class InferenceTests(unittest.TestCase):
             self.assertEqual(api.reply(messages, 100), ('Done', 'stop'))
             self.assertIsNone(api.active_response)
 
+    def test_disconnected_read_is_a_failure_unless_the_active_request_was_cancelled(self):
+        api = API('http://127.0.0.1:1')
+
+        class DroppedRead(httpx.SyncByteStream):
+            def __iter__(self):
+                yield b'data: {"choices":[{"delta":{"content":"partial"}}]}\n\n'
+                if cancel:
+                    api.cancel_reply()
+                raise httpx.ReadError('disconnected')
+
+        for cancel in (False, True):
+            transport = httpx.MockTransport(lambda request: httpx.Response(
+                200, headers={'content-type': 'text/event-stream'}, stream=DroppedRead()))
+            sdk = OpenAI(base_url=api.address + '/v1', api_key='EMPTY',
+                         http_client=httpx.Client(transport=transport))
+            records = []
+            with (self.subTest(cancel=cancel),
+                  patch('marionette.model.inference.OpenAI', return_value=sdk),
+                  patch('marionette.logs.diagnostics.write', side_effect=records.append),
+                  self.assertRaises(RuntimeError)):
+                api.reply([{'role': 'user', 'content': 'Test'}], 100)
+            self.assertIsNone(api.active_response)
+            self.assertEqual(b'Model Request failed:' in b''.join(records), not cancel)
+            self.assertIn(b'END | cancelled' if cancel else b'END | failed', records[-1])
+
     def test_local_http_and_json_errors_release_the_response(self):
         api = API('http://127.0.0.1:1')
         body = io.BytesIO(b'synthetic failure')

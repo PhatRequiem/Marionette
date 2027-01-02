@@ -2,6 +2,8 @@
 import json
 import re
 
+from marionette.logs.diagnostics import message_id as validate_message_id
+
 COLUMNS = ('event_type', 'request_number', 'tool_number', 'tool_name',
            'conversation_id', 'sender_id', 'channel_id', 'outgoing_message_id',
            'contact_uuid', 'display_name', 'preferred_name', 'protocol_tool_call_id')
@@ -41,6 +43,37 @@ DISCORD = {
 }
 
 
+def read_fields(payload):
+    """Malformed metadata must not interrupt capture of the original bytes."""
+    try:
+        fields = json.loads(payload)
+    except (ValueError, RecursionError):
+        return None
+    return fields if isinstance(fields, dict) else None
+
+
+def event_message_id(stream: str, raw: bytes) -> str | None:
+    """Read correlation metadata only from the stream's record envelope."""
+    try:
+        if stream == 'diagnostic':
+            match = re.match(rb'^Client: \[message ([^\]\r\n]+)\] ', raw)
+            identifier = match[1].decode('ascii') if match else None
+        elif stream == 'discord':
+            payload = raw
+            if not raw.lstrip().startswith(b'{'):
+                match = re.fullmatch(rb'\d{4}-\d{2}-\d{2}T\S+ [^{\r\n]+ (\{[^\r\n]*\})\s*', raw)
+                if not match:
+                    return None
+                payload = match[1]
+            fields = read_fields(payload)
+            identifier = fields.get('log_message_id') if fields else None
+        else:
+            return None  # Terminal output is presentation, not a metadata envelope.
+        return validate_message_id(identifier) if identifier is not None else None
+    except ValueError:
+        return None  # Preserve malformed/unknown bytes without assigning an ID.
+
+
 def extract(stream, raw):
     result = dict.fromkeys(COLUMNS)
     if stream not in ('diagnostic', 'discord') or (stream == 'diagnostic' and not raw.startswith(b'Client: ')):
@@ -56,7 +89,7 @@ def extract(stream, raw):
             if body.startswith(prefix):
                 result['event_type'] = kind
                 break
-        boundary = re.fullmatch(r'---------- (MODEL REQUEST|TOOL CALL) (START|END)(?: \| (?:completed|returned|failed|interrupted))? ----------', body)
+        boundary = re.fullmatch(r'---------- (MODEL REQUEST|TOOL CALL) (START|END)(?: \| (?:completed|returned|cancelled|failed|interrupted))? ----------', body)
         phase = re.fullmatch(r'========== MESSAGE (START|END) \| (processing|cache preparation)(?: \| (?:completed|cancelled|failed|interrupted|finished))? ==========', body)
         if boundary:
             result['event_type'] = '_'.join(boundary.groups()).lower().replace(' ', '_')
@@ -65,32 +98,27 @@ def extract(stream, raw):
         if result['event_type'] == 'conversation_selected':
             result['conversation_id'] = body[len('Conversation selected: '):].removesuffix('.')
         elif result['event_type'] in ('tool_identity', 'tool_summary', 'tool_result_summary', 'sender_identity'):
-            try:
-                fields = json.loads(body.split(': ', 1)[1])
-                if isinstance(fields, dict):
-                    keys = ('name', 'protocol_tool_call_id') if result['event_type'] != 'sender_identity' else ('sender_id', 'contact_uuid', 'display_name', 'preferred_name')
-                    for key in keys:
-                        value = fields.get(key)
-                        if isinstance(value, str):
-                            result['tool_name' if key == 'name' else key] = value
-            except ValueError:
-                pass
+            fields = read_fields(body.split(': ', 1)[1])
+            if fields:
+                keys = ('name', 'protocol_tool_call_id') if result['event_type'] != 'sender_identity' else ('sender_id', 'contact_uuid', 'display_name', 'preferred_name')
+                for key in keys:
+                    value = fields.get(key)
+                    # JSON can decode unpaired surrogates that SQLite cannot store as text.
+                    if isinstance(value, str) and not re.search(r'[\ud800-\udfff]', value):
+                        result['tool_name' if key == 'name' else key] = value
     elif stream == 'discord':
         # JSON transcript rows deliberately do not supply diagnostic metadata.
         match = re.fullmatch(r'\d{4}-\d{2}-\d{2}T\S+ (.*?) (\{.*\})', text, re.S)
         if match:
-            try:
-                fields = json.loads(match[2])
-                if isinstance(fields, dict):
-                    result['event_type'] = DISCORD.get(match[1])
-                    for key in ('sender_id', 'channel_id', 'outgoing_message_id'):
-                        value = fields.get(key)
-                        if isinstance(value, str) and value.isascii() and value.isdigit():
-                            result[key] = value
-                    if result['sender_id']:
-                        result['conversation_id'] = 'discord:' + result['sender_id']
-            except ValueError:
-                pass
+            fields = read_fields(match[2])
+            if fields is not None:
+                result['event_type'] = DISCORD.get(match[1])
+                for key in ('sender_id', 'channel_id', 'outgoing_message_id'):
+                    value = fields.get(key)
+                    if isinstance(value, str) and value.isascii() and value.isdigit():
+                        result[key] = value
+                if result['sender_id']:
+                    result['conversation_id'] = 'discord:' + result['sender_id']
     return tuple(result.values())
 
 

@@ -2,6 +2,10 @@
 
 Use [setup](../setup.md) for the active runtime and [offline verification](../setup.md#verification) for current checks. The reports below describe the checkout, data and settings used at the time. Older paths, commands, access rules and model choices may have changed.
 
+| Recorded in 2027 | Report | What was checked |
+|---|---|---|
+| Jan 1 | [Diagnostic recovery](log-recovery-2027-01-01.md) | Long tool sequences, verified changes, live 9B failure diagnosis and fresh-session retries |
+
 | Recorded in 2026 | Report | What was checked |
 |---|---|---|
 | Dec 31 | [Phase 8 integration](phase-8-integration-2026-12-31.md) | Post-cleanup 9B session, contact isolation, tools, browsing, rollover, cancellation, RAM diagnostics and SQLite recovery |

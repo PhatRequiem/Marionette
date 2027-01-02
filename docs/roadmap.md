@@ -28,6 +28,6 @@ These are review priorities. Each behavior change needs its own decision and reg
 | Priority | Follow-up |
 |---|---|
 | High | Check Discord replay across reset and reconnection, owner linking during first setup, stale contact-note snapshots in retained messages and multiple checkouts sharing one data directory. |
-| Medium | Exercise [diagnostic evidence limits](log-queries.md#results-and-limits) on long tool sequences. Recheck callable-tool reporting and startup coverage as integrations change. Phases 2, 3 and 5 added [preflight](../tests/core/integration/test_setup.py) and [selection](../tests/core/tools/test_tool_selection.py) regressions. |
+| Medium | Recheck callable-tool reporting and startup coverage as integrations change. The [diagnostic recovery checks](experiments/log-recovery-2027-01-01.md) cover a 21-call sequence and fresh-session retries. Phases 2, 3 and 5 added [preflight](../tests/core/integration/test_setup.py) and [selection](../tests/core/tools/test_tool_selection.py) regressions. |
 
 Changes to autonomy, memory-writing policy, tool execution limits or model behavior require a separate design decision.

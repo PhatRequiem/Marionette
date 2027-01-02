@@ -135,7 +135,9 @@ class LiveView:
                             identifier = message_id(request.get('message_id'))
                             if request.get('message_id') is None:
                                 raise ValueError('Explicit message ID required.')
-                            body = {'events': query_records(buffer.memory.db, buffer.session, identifier), 'generation': buffer.generation}
+                            events = query_records(buffer.memory.db, buffer.session, identifier,
+                                                   lookup=request.get('lookup'))
+                            body = {'events': events, 'generation': buffer.generation}
                         except ValueError as error:
                             body = {'error': str(error), 'generation': buffer.generation}
                         payload, last = json.dumps(body).encode(), request['after']
@@ -160,7 +162,7 @@ class LiveView:
         self.thread.join()
 
 
-def read_live(path, session, view, after, *, message_id=None):
+def read_live(path, session, view, after, *, message_id=None, lookup=None):
     """None means no matching live recorder; callers then read saved SQLite rows."""
     try:
         with socket.socket(socket.AF_UNIX) as client:
@@ -169,7 +171,8 @@ def read_live(path, session, view, after, *, message_id=None):
             _, uid, _ = struct.unpack('3i', client.getsockopt(socket.SOL_SOCKET, socket.SO_PEERCRED, 12))
             if uid != os.getuid():
                 raise PermissionError('RAM log server belongs to a different OS user.')
-            client.sendall(json.dumps({'session':session,'view':view,'after':after,'message_id':message_id}).encode()+b'\n')
+            request = dict(session=session, view=view, after=after, message_id=message_id, lookup=lookup)
+            client.sendall(json.dumps(request).encode()+b'\n')
             with client.makefile('rb') as reader:
                 header = reader.readline(4097)
                 if not header:
@@ -187,18 +190,19 @@ def read_live(path, session, view, after, *, message_id=None):
 
 
 def capture(path, session):
+    from marionette.persistence.reset_boundary import BoundaryReader
     from marionette.persistence.storage import Store
     from marionette.logs.router import category
     import sys
+    boundary = BoundaryReader()
     # Existing recorder already ignores Ctrl+C. Orderly termination also flushes.
     def terminate(signum, frame):
         raise SystemExit(128 + signum)
     previous = signal.signal(signal.SIGTERM, terminate)
-    with closing(Store(path)) as disk, closing(RamLogs(disk, session)) as buffer:
-        with closing(LiveView(buffer, path)):
+    try:
+        with (closing(Store(path)) as disk, closing(RamLogs(disk, session)) as buffer,
+              closing(LiveView(buffer, path))):
             try:
-                from marionette.persistence.reset_boundary import BoundaryReader
-                boundary = BoundaryReader()
                 for raw in sys.stdin.buffer:
                     for generation, payload in boundary.feed(raw):
                         if generation is not None:
@@ -206,7 +210,10 @@ def capture(path, session):
                         elif payload:
                             buffer.append(payload, category(payload))
             finally:
+                # A late or repeated SIGTERM must not roll back the shutdown transaction.
+                signal.signal(signal.SIGTERM, signal.SIG_IGN)
                 if boundary.pending:
                     buffer.append(boundary.pending, category(boundary.pending))
                 buffer.save()
-    signal.signal(signal.SIGTERM, previous)
+    finally:
+        signal.signal(signal.SIGTERM, previous)

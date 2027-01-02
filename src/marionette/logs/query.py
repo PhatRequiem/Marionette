@@ -8,6 +8,7 @@ import sqlite3
 import sys
 
 from marionette import paths
+from marionette.logs import tool_failures
 from marionette.logs.evidence import MAX_BYTES, MAX_EVENTS, current, merge, message_evidence, records, setup
 from marionette.logs.interpretation import FIELD_MEANINGS, extract
 from marionette.logs.request import MAX_REQUEST, MAX_RESULT, validate
@@ -70,6 +71,8 @@ def _message_result(result: dict, found: tuple[str, list[dict], list[str]] | Non
     identifier, rows, limitations = found
     lookup = result['lookup']
     data, evidence, notes = extract(lookup, rows, identifier, conversation)
+    if lookup == 'errors':
+        result['field_meanings'].update(tool_failures.meanings(data['tool_failures']))
     result.update(
         data=data, evidence=evidence, limitations=limitations + notes, message_id=identifier,
         message_id_meaning='Incoming user message ID anchoring this exchange, not the outgoing assistant reply ID.',
@@ -89,7 +92,7 @@ def handle(form: dict, *, database: str | Path | None = None, session: str | Non
     lookup = form['lookup']
     result = {
         'lookup': lookup, 'status': 'ok', 'queried_at': now(), 'data': {}, 'evidence': [],
-        'limitations': [], 'field_meanings': FIELD_MEANINGS[lookup],
+        'limitations': [], 'field_meanings': FIELD_MEANINGS[lookup].copy(),
     }
     if lookup == 'setup':
         _setup_result(result, datasheet, model_turn=tool_names is not None)

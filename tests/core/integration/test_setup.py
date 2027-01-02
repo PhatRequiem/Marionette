@@ -19,7 +19,7 @@ import unittest
 from unittest.mock import patch
 
 from tests.checkout import ROOT
-from marionette.persistence.storage import open_read
+from marionette.persistence.storage import Store, open_read
 from tests.fixtures.launcher import LauncherFixture
 
 spec = importlib.util.spec_from_file_location('setup', ROOT / 'scripts/native-linux/setup.py')
@@ -348,6 +348,7 @@ class LauncherTests(unittest.TestCase):
             self.assertIn('--parallel 1', debug)
             self.assertNotIn('synthetic diagnostic', chat)
             self.assertIn('synthetic diagnostic', debug)
+            self.assertIn('Local server stopped. Shutdown requested (status 0).', debug)
             self.assertIn('Exit status: 0', debug)
             self.assertIn('Debug window could not open', result.stderr)
             self.assertIn('synthetic diagnostic', self.fixture.saved('server', session['id']))
@@ -367,6 +368,48 @@ class LauncherTests(unittest.TestCase):
         self.assertEqual(result.returncode, 1)
         self.assertIn('Chat exited with status 1', result.stderr)
         self.assertIn('status 7', self.fixture.saved('model'))
+
+    def test_server_exit_after_readiness_is_still_a_failure_on_exit_command(self):
+        server = self.fixture.runtime.read_text()
+        endpoint = "elif self.path == '/v1/chat/completions':"
+        for code in (17, 0):
+            with self.subTest(code=code):
+                self.fixture.runtime.write_text(server.replace(endpoint, f'{endpoint}\n            sys.exit({code})'))
+                result = self.fixture.run_chat()
+                self.assertEqual(result.returncode, 1, result.stderr)
+                self.assertIn('Ready. Context limit:', result.stdout)
+                detail = f'Local server exited unexpectedly after readiness (status {code}).'
+                self.assertIn(detail, result.stdout)
+                saved = self.fixture.saved('model')
+                self.assertIn(f'Client error: {detail}', saved)
+                self.assertIn('Exit status: 1', saved)
+                with closing(open_read(self.fixture.logs/'marionette.sqlite3')) as db:
+                    self.assertEqual(db.execute('SELECT count(*) FROM sessions WHERE ended_at IS NULL').fetchone()[0], 0)
+
+    def test_failed_shutdown_save_leaves_session_unfinished_and_conversation_durable(self):
+        database = self.fixture.logs/'marionette.sqlite3'
+        with closing(Store(database)) as store:
+            store.db.execute("""CREATE TRIGGER fail_save BEFORE INSERT ON events WHEN NEW.stream='diagnostic'
+                                BEGIN SELECT RAISE(ABORT, 'synthetic save failure'); END""")
+        result = self.fixture.run_chat()
+        self.assertEqual(result.returncode, 1, result.stderr)
+        self.assertIn('Diagnostic log writer failed', result.stderr)
+        self.assertFalse((self.fixture.root/'data/session/log-session.json').exists())
+        with closing(open_read(database)) as db:
+            self.assertIsNone(db.execute('SELECT ended_at FROM sessions').fetchone()[0])
+            self.assertEqual(db.execute("SELECT count(*) FROM events WHERE stream='diagnostic'").fetchone()[0], 0)
+            self.assertEqual(db.execute("SELECT content FROM messages WHERE kind='answer'").fetchone()[0], 'Synthetic reply.')
+
+    def test_failed_terminal_writer_leaves_session_unfinished(self):
+        database = self.fixture.logs/'marionette.sqlite3'
+        with closing(Store(database)) as store:
+            store.db.execute("""CREATE TRIGGER fail_terminal BEFORE INSERT ON events WHEN NEW.stream='terminal'
+                                BEGIN SELECT RAISE(ABORT, 'synthetic terminal failure'); END""")
+        result = self.fixture.run_chat()
+        self.assertEqual(result.returncode, 1, result.stderr)
+        self.assertIn('Terminal log writer failed', result.stderr)
+        with closing(open_read(database)) as db:
+            self.assertIsNone(db.execute('SELECT ended_at FROM sessions').fetchone()[0])
 
     def test_inspection_skips_missing_prompts_and_does_not_create_a_session(self):
         (self.fixture.root / 'prompts').rename(self.fixture.root / 'unavailable prompts')

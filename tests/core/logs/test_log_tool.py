@@ -12,9 +12,11 @@ from tests.checkout import ROOT
 from marionette.chat.conversation import Conversation
 from marionette.logs.tool import QueryLogs
 from marionette.model.inference import API
+from marionette.persistence.ram_logs import LiveView, RamLogs
 from marionette.persistence.storage import Store
 from marionette.tools.binding import bind_turn
-from tests.fixtures.model import response
+from marionette.tools.registry import REGISTRY, ToolSpec
+from tests.fixtures.model import EchoTool, response
 
 
 class LogToolTests(unittest.TestCase):
@@ -78,6 +80,60 @@ class LogToolTests(unittest.TestCase):
         answer = tool.call(json.dumps({'lookup':'errors', 'target':'message_id', 'message_id':'discord:123'}))
         self.assertNotIn('private exception', answer)
         self.assertEqual(json.loads(answer)['data']['failures'][0]['component'], 'message')
+
+    def test_long_tool_loop_with_mixed_discord_and_live_then_saved_evidence(self):
+        ram = RamLogs(self.store, self.session)
+        self.addCleanup(ram.close)
+        view = LiveView(ram, self.path)
+        self.addCleanup(view.close)
+        echo = EchoTool()
+        spec = ToolSpec(lambda ctx: echo, lambda ctx: True, 'synthetic', 'Test dispatch',
+                        owner_only=False, writes=False, external=False)
+        api = API('http://localhost')
+        api.count = lambda messages: 20
+        chat = Conversation(api, 8192, store=self.store, session_id=self.session)
+
+        def transport(request):
+            n = len(echo.calls) + 1
+            if n > 21:
+                return response({'content': 'Finished.'}, 'stop')
+            return response({'tool_calls': [{'index': 0, 'id': f'call_{n}', 'type': 'function',
+                            'function': {'name': echo.name, 'arguments': json.dumps({'value': str(n)})}}]},
+                            'tool_calls')
+
+        sdk = OpenAI(base_url='http://localhost/v1', api_key='EMPTY',
+                     http_client=httpx.Client(transport=httpx.MockTransport(transport)))
+        with sdk, patch.dict(REGISTRY, {echo.name: spec}), patch('marionette.model.inference.OpenAI', return_value=sdk), \
+                patch('marionette.logs.diagnostics.write', lambda raw: ram.append(raw, 'both')):
+            self.assertEqual(chat.turn('test', source='discord', sender_id='42', message_id='discord:124')[1], 'stop')
+            chat.finish_preparation()
+        self.assertEqual(len(echo.calls), 21)
+        self.assertGreater(ram.memory.db.execute('SELECT count(*) FROM events').fetchone()[0], 256)
+        fields = dict(log_message_id='discord:124', sender_id='42')
+        self.store.event(self.session, 'discord', json.dumps(dict(fields, text='PRIVATE {bad json}')).encode())
+        for title, extra in [('Discord turn started.', dict(adapter_queue_ms=5)),
+                             ('Local response completed.', dict(processing_ms=1000)),
+                             ('Discord chunk sent.', dict(kind='answer')),
+                             ('========== MESSAGE END | Discord delivery ==========', dict(outcome='delivered'))]:
+            self.store.event(self.session, 'discord',
+                             f'2026-12-31T00:00:00Z {title} {json.dumps(fields | extra)}\n'.encode())
+        for live in (True, False):
+            tool = QueryLogs(database=self.path, session=self.session, conversation=chat.key, live=live)
+            def query(lookup):
+                answer = tool.call(json.dumps(dict(lookup=lookup, target='message_id', message_id='discord:124')))
+                self.assertNotIn('PRIVATE', answer)
+                return json.loads(answer)
+            processing = query('processing')
+            self.assertEqual(processing['status'], 'ok')
+            self.assertEqual(len(processing['data']['tools']), 21)
+            delivery = query('delivery')['data']
+            self.assertEqual((delivery['outcome'], delivery['chunks_sent']), ('delivered', 1))
+            self.assertEqual(delivery['timings_ms'], dict(adapter_queue_ms=5, processing_ms=1000))
+            self.assertEqual(query('errors')['status'], 'no_matches')
+            if live:
+                self.assertEqual(self.store.db.execute(
+                    "SELECT count(*) FROM events WHERE message_id='discord:124' AND stream='diagnostic'").fetchone()[0], 0)
+                ram.save()
 
     def test_extra_fields_cannot_override_bound_scope(self):
         tool = QueryLogs(database=self.path, session=self.session, conversation='discord:99', live=False)

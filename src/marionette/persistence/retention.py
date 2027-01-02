@@ -1,5 +1,4 @@
 """Transactional diagnostic batches and independently retained failure evidence."""
-import json
 import re
 
 from marionette.persistence import log_metadata
@@ -62,39 +61,35 @@ def migrate(db):
         db.execute('UPDATE diagnostic_batches SET bytes=? WHERE id=?', (size, batch))
     policy = db.execute('SELECT * FROM retention_state').fetchone()
     for row in db.execute("SELECT id,session_id,recorded_at,stream,category,message_id,raw FROM events WHERE stream IN ('diagnostic','discord') ORDER BY id"):
-        retain(db, tuple(row), policy)
+        identifier = log_metadata.event_message_id(row['stream'], row['raw'])
+        retain(db, (*row[:5], identifier, row['raw']), policy)
     db.execute("UPDATE failures SET state='incomplete' WHERE state='collecting' AND session_id IN (SELECT id FROM sessions WHERE ended_at IS NOT NULL)")
     db.execute('PRAGMA user_version=2')
 
 
 def failure_identity(stream, raw):
-    """Match event types, never words inside conversation text or reasoning."""
+    """Recognize request, tool and component. Only the event supplies a validated message ID."""
     if stream == 'diagnostic':
-        match = re.match(rb'Client: (?:\[message ([^\]\r\n]+)\] )?(?:\[request (\d+)\] )?(?:\[tool (\d+)\] )?(.*)', raw)
+        match = re.match(rb'Client: (?:\[message [^\]\r\n]+\] )?(?:\[request (\d+)\] )?(?:\[tool (\d+)\] )?(.*)', raw)
         if match:
-            msg, request, tool, text = match.groups()
+            request, tool, text = match.groups()
             if text.startswith(b'Tool result summary: '):
-                try:
-                    summary = json.loads(text.removeprefix(b'Tool result summary: '))
-                except ValueError:
-                    summary = {}
-                if isinstance(summary, dict) and summary.get('outcome') == 'Failed':
-                    return tuple(x.decode() if x else None for x in (msg, request, tool)) + ('tool',)
+                summary = log_metadata.read_fields(text.removeprefix(b'Tool result summary: '))
+                if summary and summary.get('outcome') == 'Failed':
+                    return request and request.decode(), tool and tool.decode(), 'tool'
             for prefix, component in ((b'Model Request failed:', 'model'), (b'Tool Call failed:', 'tool'),
                                       (b'Message failed:', 'message'), (b'Discord local request failed:', 'bridge'),
                                       (b'Rollover preparation failed;', 'preparation'), (b'Client error:', 'client')):
                 if text.startswith(prefix):
-                    return tuple(x.decode() if x else None for x in (msg, request, tool)) + (component,)
+                    return request and request.decode(), tool and tool.decode(), component
         if re.match(rb'^\d[\d.]*\s+E\s+', raw):
-            return None, None, None, 'runtime'
+            return None, None, 'runtime'
     elif stream == 'discord' and not raw.lstrip().startswith(b'{'):
         match = re.match(rb'\S+ (Discord (?:turn|chunk) failed[^\{]*) (\{.*\})\s*$', raw)
         if match:
-            try:
-                fields = json.loads(match[2])
-            except ValueError:
-                return None
-            return fields.get('log_message_id'), None, None, 'delivery' if fields.get('phase') != 'local_response' else 'bridge'
+            fields = log_metadata.read_fields(match[2])
+            if fields is not None:
+                return None, None, 'bridge' if fields.get('phase') == 'local_response' else 'delivery'
     return None
 
 
@@ -125,7 +120,7 @@ def retain(db, row, policy):
                    (remaining, 'complete' if remaining == 0 else 'collecting', failure['id']))
     identity = failure_identity(stream, raw)
     if identity:
-        msg, request, tool, component = identity
+        request, tool, component = identity
         prior = None
         if msg:
             candidates = db.execute("SELECT * FROM failures WHERE session_id=? AND message_id=? ORDER BY id DESC", (session, msg)).fetchall()

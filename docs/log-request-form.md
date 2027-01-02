@@ -21,7 +21,7 @@ and evidence definitions are in the [log glossary](log-glossary.md).
 | `status` | `current` | Current server health, Discord connection, available tools and processing state. |
 | `processing` | `previous_message` or `message_id` | Message outcome, token usage, model requests, tool calls and available timings. |
 | `delivery` | `previous_message` or `message_id` | Reply delivery outcome, including partial delivery. |
-| `errors` | `previous_message` or `message_id` | Recognized failures associated with the message. |
+| `errors` | `previous_message` or `message_id` | Recognized failures, retained attempts, confirmed changes and available readback evidence. |
 
 `previous_message` means the previous user message in the caller's conversation,
 before the user message that triggered this lookup. Tool calls and the lookup

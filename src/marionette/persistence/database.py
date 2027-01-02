@@ -1,42 +1,18 @@
 """SQLite connections and transactions shared by the chat and recorders."""
 from datetime import datetime, timezone
-import json
 import os
 from pathlib import Path
-import re
 import sqlite3
 import uuid
 
-from marionette.logs.diagnostics import message_id as validate_message_id
 from marionette.persistence import log_metadata, migrations, retention
+from marionette.persistence.log_metadata import event_message_id
 
 LOCK_TIMEOUT = 10
 
 
 def now() -> str:
     return datetime.now(timezone.utc).isoformat(timespec='microseconds')
-
-
-def event_message_id(stream: str, raw: bytes) -> str | None:
-    """Read correlation metadata only from the stream's record envelope."""
-    try:
-        if stream == 'diagnostic':
-            match = re.match(rb'^Client: \[message ([^\]\r\n]+)\] ', raw)
-            identifier = match[1].decode('ascii') if match else None
-        elif stream == 'discord':
-            payload = raw
-            if not raw.lstrip().startswith(b'{'):
-                match = re.fullmatch(rb'\d{4}-\d{2}-\d{2}T\S+ [^{\r\n]+ (\{[^\r\n]*\})\s*', raw)
-                if not match:
-                    return None
-                payload = match[1]
-            fields = json.loads(payload)
-            identifier = fields.get('log_message_id') if isinstance(fields, dict) else None
-        else:
-            return None  # Terminal output is presentation, not a metadata envelope.
-        return validate_message_id(identifier) if identifier is not None else None
-    except (ValueError, UnicodeError):
-        return None  # Preserve malformed/unknown bytes without assigning an ID.
 
 
 def open_read(path: str | Path) -> sqlite3.Connection:

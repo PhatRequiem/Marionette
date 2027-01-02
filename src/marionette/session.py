@@ -178,24 +178,35 @@ def run(command):
                 controller.refresh(reason='startup')
                 startup_verified = True
             chat(api, capacity, store, os.environ.get('MARIONETTE_LOG_SESSION'), on_startup=capture_application)
-        return 0
+    except KeyboardInterrupt:
+        # A normal interrupt exits cleanly, but cannot erase a prior server failure.
+        if not ready.is_set() or child.poll() is None:
+            raise
     finally:
         if not startup_verified:
             refresh('failed')
         if api is not None:
             api.closing.set()
-        if child.poll() is None:
+        shutdown_requested = child.poll() is None
+        if shutdown_requested:
+            reason = 'Shutdown requested'
             child.terminate()
             try:
                 child.wait(timeout=5)
             except subprocess.TimeoutExpired:
+                reason = 'Forced kill after shutdown timeout'
                 child.kill()
                 child.wait()
+        else:
+            reason = 'Unexpected exit after readiness' if ready.is_set() else 'Exit before readiness'
         if api is not None and api.worker is not None:
             api.worker.join(timeout=5)
         reader.join(timeout=5)
         child.stdout.close()
-        diagnostics.log('Local server stopped.')
+        diagnostics.log(f'Local server stopped. {reason} (status {child.returncode}).')
+    if not shutdown_requested and ready.is_set():
+        raise RuntimeError(f'Local server exited unexpectedly after readiness (status {child.returncode}).')
+    return 0
 
 
 if __name__ == '__main__':

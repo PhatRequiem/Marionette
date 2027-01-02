@@ -1,8 +1,11 @@
 """On-demand diagnostic extraction. Deliberately not registered as a model tool."""
 import argparse
 from datetime import datetime, timezone
+from heapq import merge
+from itertools import groupby
 import json
 import math
+from operator import itemgetter
 from pathlib import Path
 import re
 import sqlite3
@@ -10,11 +13,20 @@ import sqlite3
 from marionette.logs.diagnostics import message_id as validate_id
 
 HEADER = re.compile(r'^\[event (\d+)\] \[([^\]]+)\](.*)\n$')
-TAG = re.compile(r'^Client: \[message ([^\]]+)\] (.*)$', re.S)
 BUDGET = re.compile(r'^(?:Prompt budget|Tool-loop prompt budget): (\d+) tokens \+ (\d+) reply allowance < (\d+)(?:; removed_exchanges=(\d+))?\.$')
 BOUNDARY = re.compile(r'^========== MESSAGE (START|END) \| (processing|cache preparation)(?: \| (completed|cancelled|failed|interrupted|finished))? ==========$')
 CALL_TAGS = re.compile(r'^(?:\[request (\d+)\] )?(?:\[tool (\d+)\] )?')
-OPERATION = re.compile(r'^---------- (MODEL REQUEST|TOOL CALL) (START|END)(?: \| (completed|returned|failed|interrupted))? ----------$')
+OPERATION = re.compile(r'^---------- (MODEL REQUEST|TOOL CALL) (START|END)(?: \| (completed|returned|cancelled|failed|interrupted))? ----------$')
+ERROR_PREFIXES = ('Message failed:', 'Message interrupted:', 'Discord local request failed:',
+                  'Rollover preparation failed;', 'Model Request failed:', 'Tool Call failed:',
+                  'Model Request interrupted:', 'Tool Call interrupted:')
+WARNING_PREFIXES = ('Input-time rollover:', 'Rollover preparation stopped',
+                    'Contact notes update rejected:', 'Character update rejected:')
+CACHE_PREFIXES = ('Rollover preparation ', 'Prepared cache timings:', 'Preparation wait after input:')
+REPORT_PREFIXES = ('========== MESSAGE', 'Conversation selected: ', 'Tool call identity: ',
+                   'Prompt budget:', 'Tool-loop prompt budget:', 'Runtime usage: ',
+                   'Reply completed: finish_reason=', *ERROR_PREFIXES, *WARNING_PREFIXES, *CACHE_PREFIXES)
+FAILED_TOOL = 'Tool result summary: Failed'
 MAX_SCAN = 512 * 1024 * 1024
 MAX_EVENT = 4 * 1024 * 1024
 MAX_MATCHES = 256
@@ -46,9 +58,20 @@ def decode_rows(rows):
 
 def diagnostic_events(path, issues):
     header, rows, length, damaged = None, [], 0, False
+    # Server exports interleave two cursors. RAM diagnostics reserve ID blocks
+    # independently of Discord's persisted events.
+    previous = {'diagnostic': 0, 'discord': 0}
+    server = path.name.endswith('-server.txt')
+
     def event():
         if header is None:
             return None
+        number = int(header[1])
+        discord = server and rows and rows[0].startswith('Discord: ')
+        stream = 'discord' if discord else 'diagnostic'
+        if number <= previous[stream]:
+            raise ValueError('Diagnostic event numbers must increase within each stream.')
+        previous[stream] = number
         if damaged or (not rows and '[blank line]' not in header[3]):
             if len(issues) >= MAX_MATCHES:
                 raise ValueError('Too many damaged log events.')
@@ -57,17 +80,15 @@ def diagnostic_events(path, issues):
         stamp = datetime.fromisoformat(header[2])
         if stamp.utcoffset() is None:
             raise ValueError('Log timestamps must include a UTC offset.')
-        return int(header[1]), header[2], decode_rows(rows)
-    previous = 0
+        if discord:
+            return None  # Delivery fields come only from the separate, sender-checked log.
+        return number, header[2], decode_rows(rows), f'{path.name}:event {number}'
     for line in bounded_lines(path):
         match = HEADER.fullmatch(line)
         if match:
             item = event()
             if item:
                 yield item
-            if int(match[1]) <= previous:
-                raise ValueError('Diagnostic event numbers must increase within a session.')
-            previous = int(match[1])
             header, rows, length, damaged = match, [], 0, False
         elif header is not None:
             if not line.startswith('    | ') or not line.endswith('\n'):
@@ -84,17 +105,21 @@ def diagnostic_events(path, issues):
         yield item
 
 
+def validate_scope(identifier, conversation_id):
+    if identifier is None:
+        raise ValueError('An explicit message ID is required.')
+    validate_id(identifier)
+    if not isinstance(conversation_id, str) or not conversation_id:
+        raise ValueError('An explicit conversation ID is required.')
+
+
 def snapshot(paths, identifier, conversation_id, *, discord_paths=()):
     """Return a new plain dict; no cache, writes, model calls, or history changes.
 
     Paths and conversation scope are operator-supplied here. A future tool must
     bind both itself, rather than accepting arbitrary model-selected files/scope.
     """
-    if identifier is None:
-        raise ValueError('An explicit message ID is required.')
-    validate_id(identifier)
-    if not isinstance(conversation_id, str) or not conversation_id:
-        raise ValueError('An explicit conversation ID is required.')
+    validate_scope(identifier, conversation_id)
     paths = [Path(p) for p in paths]
     stems = {re.sub(r'-(?:server|model)\.txt$', '', p.name) for p in paths}
     if not paths or len(paths) > 2 or len(stems) != 1 or any(
@@ -104,44 +129,55 @@ def snapshot(paths, identifier, conversation_id, *, discord_paths=()):
         raise ValueError('Supply distinct diagnostic files.')
     if len({p.resolve().parent for p in paths}) != 1:
         raise ValueError('Session files must come from the same directory.')
-    issues, matched = [], {}
-    for path in paths:
-        for number, stamp, text in diagnostic_events(path, issues):
-            collect_event(matched, identifier, number, stamp, text, f'{path.name}:event {number}')
-    records = [matched[n] for n in sorted(matched)]
+    issues = []
+    events = merge(*(diagnostic_events(path, issues) for path in paths), key=itemgetter(0))
+    records = collect_records(events, identifier)
     result = build_snapshot(records, identifier, conversation_id, next(iter(stems)), issues)
     add_discord(result, discord_paths)
     check_size(result)
     return result
 
 
-def collect_event(matched, identifier, number, stamp, text, source):
-    tag = TAG.fullmatch(text)
-    if not tag or tag[1] != identifier:
-        return
-    call_tags = CALL_TAGS.match(tag[2])
-    body = tag[2][call_tags.end():]
-    if body.startswith(('Message input:', 'Reasoning:', 'Discord input', 'Discord answer:',
-                           'Contact notes supplied:', 'Contact notes updated:',
-                           'Character supplied:', 'Character updated:')):
-        return
-    record = {'at': stamp, 'text': body, 'request': call_tags[1], 'tool': call_tags[2], 'sources': [source]}
-    if number in matched:
-        old = matched[number]
-        if (old['at'], old['text'], old['request'], old['tool']) != (stamp, body, call_tags[1], call_tags[2]):
-            raise ValueError('Conflicting copies of the same diagnostic event.')
-        old['sources'].extend(record['sources'])
-    else:
-        matched[number] = record
-    if len(matched) > MAX_MATCHES:
-        raise ValueError('Message exceeds the diagnostic event limit.')
+def collect_records(events, identifier):
+    """Compare adjacent copies before filtering, then count only report evidence."""
+    prefix = f'Client: [message {identifier}] '
+    tagged = (event for event in events if event[2].startswith(prefix))
+    records = []
+    for _, copies in groupby(tagged, key=itemgetter(0)):
+        _, stamp, text, source = next(copies)
+        sources = [source]
+        for _, other_stamp, other_text, other_source in copies:
+            if (stamp, text) != (other_stamp, other_text):
+                raise ValueError('Conflicting copies of the same diagnostic event.')
+            sources.append(other_source)
+        body = text[len(prefix):]
+        tags = CALL_TAGS.match(body)
+        body = body[tags.end():]
+        name = None
+        if body.startswith('Tool result summary: '):
+            summary = json.loads(body.removeprefix('Tool result summary: '))
+            if not isinstance(summary, dict) or not isinstance(summary.get('outcome'), str):
+                raise ValueError('Malformed tool result summary.')
+            if summary['outcome'] != 'Failed':
+                continue
+            body = FAILED_TOOL
+            name = summary.get('name')
+            if name is not None and not isinstance(name, str):
+                raise ValueError('Malformed tool result name.')
+        elif not (body.startswith(REPORT_PREFIXES) or OPERATION.fullmatch(body)):
+            continue
+        records.append({'at': stamp, 'text': body, 'request': tags[1], 'tool': tags[2],
+                        'sources': sources, 'name': name})
+        if len(records) > MAX_MATCHES:
+            raise ValueError('Message exceeds the diagnostic event limit.')
+    return records
 
 
 def build_snapshot(records, identifier, conversation_id, session, issues, verified_scope=None):
     scopes = {r['text'][len('Conversation selected: '):-1] for r in records
               if r['text'].startswith('Conversation selected: ') and r['text'].endswith('.')}
     if not records:
-        raise LookupError('Message ID not found in the supplied session logs.')
+        raise LookupError('No diagnostic evidence for this message ID in the supplied session logs.')
     if not scopes and verified_scope == conversation_id:
         scopes = {verified_scope}
         issues.append('Conversation scope verified from stored messages; its diagnostic marker was rolled out.')
@@ -170,6 +206,9 @@ def build_snapshot(records, identifier, conversation_id, session, issues, verifi
         'null means unavailable. Empty errors/warnings mean none found in the supplied tagged records.',
         'Live files are read to their observed lengths; this is not an atomic view across files.',
     ])
+    # A raised call can emit both a Failed summary and a more specific exception.
+    raised_tools = {(r['request'], r['tool']) for r in records
+                    if r['tool'] is not None and r['text'].startswith('Tool Call failed:')}
     starts, ends = 0, 0
     for record in records:
         text = record['text']
@@ -178,7 +217,6 @@ def build_snapshot(records, identifier, conversation_id, session, issues, verifi
             detail['model_request_id'] = f"{identifier}/request-{int(record['request']):02d}"
         if record['tool'] is not None:
             detail['tool_call_id'] = f"{identifier}/tool-{int(record['tool']):02d}"
-        used = True
         if match := OPERATION.fullmatch(text):
             kind, edge, outcome = match.groups()
             report['operations'].append(dict(detail, kind=kind, event=edge, outcome=outcome))
@@ -188,6 +226,9 @@ def build_snapshot(records, identifier, conversation_id, session, issues, verifi
                 raise ValueError('Malformed tool call identity.')
             report['operations'].append(dict(detail, kind='TOOL CALL', event='identity',
                 name=identity.get('name'), protocol_tool_call_id=identity.get('protocol_tool_call_id')))
+        elif text == FAILED_TOOL:
+            if (record['request'], record['tool']) not in raised_tools:
+                report['errors'].append(dict(detail, message=text, name=record['name'], truncated=False))
         elif match := BOUNDARY.fullmatch(text):
             edge, phase, outcome = match.groups()
             if (edge == 'START' and outcome is not None) or (edge == 'END' and outcome is None):
@@ -236,18 +277,13 @@ def build_snapshot(records, identifier, conversation_id, session, issues, verifi
             report['processing']['finish_reason'] = reason
             if reason == 'length':
                 report['warnings'].append(dict(detail, message='Generation allowance reached.'))
-        elif text.startswith(('Message failed:', 'Message interrupted:', 'Discord local request failed:',
-                              'Rollover preparation failed;', 'Model Request failed:', 'Tool Call failed:',
-                              'Model Request interrupted:', 'Tool Call interrupted:')):
+        elif text.startswith(ERROR_PREFIXES):
             report['errors'].append(dict(detail, message=text[:1500], truncated=len(text) > 1500))
-        elif text.startswith(('Input-time rollover:', 'Rollover preparation stopped', 'Contact notes update rejected:', 'Character update rejected:')):
+        elif text.startswith(WARNING_PREFIXES):
             report['warnings'].append(dict(detail, message=text[:1500], truncated=len(text) > 1500))
-        elif text.startswith(('Rollover preparation ', 'Prepared cache timings:', 'Preparation wait after input:')):
+        elif text.startswith(CACHE_PREFIXES):
             report['cache_preparation']['details'].append(dict(detail, message=text[:1500]))
-        else:
-            used = False  # Exclude conversation prose, contact notes, and reasoning.
-        if used:
-            report['evidence'].append(detail)
+        report['evidence'].append(detail)
     if starts > 1 or ends > 1:
         raise ValueError('Message ID has multiple processing attempts; attribution is ambiguous.')
     processing = report['processing']
@@ -316,34 +352,41 @@ def add_discord(report, paths):
             report['evidence'].append(detail)
 
 
+def database_events(db, path, session, identifier, issues):
+    scope = "WHERE session_id=? AND message_id=? AND stream='diagnostic' AND category <> 'reasoning'"
+    version = db.execute('PRAGMA user_version').fetchone()[0]
+    if version >= 5:
+        # Unindexed and older records still go through the same text selection.
+        scope += (" AND (event_type IS NULL OR event_type NOT IN ('reasoning_delta','reasoning',"
+                  "'message_input','contact_notes_supplied','sender_identity','tool_summary','connection_event'))")
+    payload = "CASE WHEN length(raw)<=? THEN raw END AS raw"
+    query = f"SELECT id,recorded_at,{payload},0 AS truncated,'events' AS origin FROM events {scope}"
+    args = [MAX_EVENT, session, identifier]
+    if version >= 2:
+        query += f" UNION ALL SELECT event_id,recorded_at,{payload},truncated,'error_evidence' FROM error_evidence {scope}"
+        args *= 2
+    for row in db.execute(query + ' ORDER BY id', args):
+        if row['truncated'] or row['raw'] is None:
+            issues.append(f"Retained event {row['id']} was truncated or exceeds the reader size limit; excluded from field extraction.")
+            continue
+        text = row['raw'].removesuffix(b'\n').decode('utf-8', errors='replace')
+        yield row['id'], row['recorded_at'], text, f"{Path(path).name}:{row['origin']}:{row['id']}"
+
+
 def database_snapshot(path, session, identifier, conversation_id):
     """Read current and retained diagnostic evidence in one SQLite read snapshot."""
     from contextlib import closing
     from marionette.persistence.storage import open_read
-    if identifier is None:
-        raise ValueError('An explicit message ID is required.')
-    validate_id(identifier)
-    matched, issues = {}, ['Diagnostic history may have rolled out; retained error windows are partial evidence.']
+    validate_scope(identifier, conversation_id)
+    issues = ['Diagnostic history may have rolled out; retained error windows are partial evidence.']
     with closing(open_read(path)) as db:
         db.execute('BEGIN')
-        version = db.execute('PRAGMA user_version').fetchone()[0]
-        query = "SELECT id,recorded_at,raw,0 AS truncated,'events' AS origin FROM events WHERE session_id=? AND message_id=? AND stream='diagnostic'"
-        args = [session, identifier]
-        if version >= 2:
-            query += " UNION ALL SELECT event_id,recorded_at,raw,truncated,'error_evidence' FROM error_evidence WHERE session_id=? AND message_id=? AND stream='diagnostic'"
-            args += [session, identifier]
-        for row in db.execute(query + ' ORDER BY id', args):
-            if row['truncated'] or len(row['raw']) > MAX_EVENT:
-                issues.append(f"Retained event {row['id']} was truncated or exceeds the reader size limit; excluded from field extraction.")
-                continue
-            collect_event(matched, identifier, row['id'], row['recorded_at'],
-                row['raw'].removesuffix(b'\n').decode('utf-8', errors='replace'),
-                f"{Path(path).name}:{row['origin']}:{row['id']}")
+        records = collect_records(database_events(db, path, session, identifier, issues), identifier)
         scopes = {row[0] for row in db.execute('SELECT DISTINCT conversation_id FROM messages WHERE session_id=? AND message_id=?', (session,identifier))}
         verified = next(iter(scopes)) if len(scopes) == 1 else None
         if scopes and scopes != {conversation_id}:
             raise ValueError('Message is outside the requested conversation scope.')
-    result = build_snapshot([matched[n] for n in sorted(matched)], identifier, conversation_id, session, issues, verified)
+    result = build_snapshot(records, identifier, conversation_id, session, issues, verified)
     result['limitations'] = [x for x in result['limitations'] if not x.startswith('Live files are read')]
     result['limitations'].append('Database fields were read in one consistent read transaction; Discord delivery is available via retained error inspection or text exports.')
     check_size(result)

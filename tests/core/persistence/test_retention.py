@@ -92,15 +92,25 @@ class RetentionTests(unittest.TestCase):
         self.event(prefix+b'Reasoning: "0.1 E synthetic"\n')
         self.event(b'0.1 W runtime: warning\n')
         self.assertEqual(self.errors(),[])
+        self.event(prefix+b'[request 01] [tool 01] Tool result summary: {"name":"synthetic","outcome":"Failed"}\n')
         self.event(prefix+b'[request 01] [tool 01] Tool Call failed: RuntimeError: synthetic\n')
         self.event(prefix+b'Message failed: RuntimeError: synthetic\n')
         self.event(prefix+b'Discord local request failed: synthetic\n')
         self.assertEqual(len(self.errors()),1)
-        self.assertEqual(self.scalar("SELECT count(*) FROM failure_events WHERE relation='error'"),3)
+        self.assertEqual(self.scalar("SELECT count(*) FROM failure_events WHERE relation='error'"),4)
         self.event(prefix+b'[request 01] [tool 02] Tool Call failed: RuntimeError: another failure\n')
         self.assertEqual(len(self.errors()),2)
         self.store.end(self.session)
         self.assertTrue(all(r['state']=='incomplete' for r in self.errors()))
+
+    def test_unassigned_bridge_failure_does_not_split_or_absorb_a_related_exception(self):
+        prefix = b'Client: [message discord:1234] '
+        first = self.event(prefix+b'[request 02] Model Request failed: OSError: synthetic\n')
+        self.event(prefix+b'Message failed: RuntimeError: synthetic\n')
+        other = self.event(b'Client: [message unassigned] Discord local request failed: ValueError\n')
+        last = self.event(prefix+b'Discord local request failed: RuntimeError\n')
+        self.assertEqual([(r['message_id'], r['first_event'], r['last_error']) for r in self.errors()],
+                         [('discord:1234', first, last), (None, other, other)])
 
     def test_discord_failures_and_last_following_event_are_grouped(self):
         def discord(title, **fields):
@@ -121,6 +131,45 @@ class RetentionTests(unittest.TestCase):
         self.assertEqual(self.scalar('SELECT count(*) FROM failure_events'),42)
         self.event(b'{"role":"user","content":"Discord turn failed"}\n','discord')
         self.assertEqual(len(self.errors()),1)
+
+    def test_unassigned_failures_do_not_extend_a_shared_error_window(self):
+        for _ in range(50):
+            self.event(b'Client: [message unassigned] Discord local request failed: ValueError\n')
+        errors = self.errors()
+        self.assertEqual(len(errors), 20)
+        self.assertTrue(all(r['message_id'] is None for r in errors))
+        self.assertEqual([r['first_event'] for r in errors], list(range(31, 51)))
+        self.assertEqual(self.scalar("SELECT count(*) FROM failure_events WHERE relation='error'"), 20)
+        self.assertEqual(self.scalar('SELECT count(*) FROM error_evidence'), 40)
+
+    def test_unusable_ids_preserve_independent_errors_and_raw_bytes(self):
+        discord = b'2026-11-11T00:00:00+00:00 Discord chunk failed. '
+        rows = [
+            ('diagnostic', b'Client: [message \xff] [request 01] [tool 02] Tool result summary: '
+                           b'{"outcome":"Failed","name":"\\ud800"}\n'),
+            ('diagnostic', b'Client: [message \xff] Message failed: synthetic\n'),
+            ('discord', discord + b'{"log_message_id":{"invalid":1}}\n'),
+            ('discord', discord + b'{"log_message_id":"invalid"}\n'),
+            ('discord', discord + b'{"log_message_id":"invalid"}\n'),
+        ]
+        for stream, raw in rows:
+            self.event(raw, stream)
+        self.assertEqual([r['message_id'] for r in self.errors()], [None] * len(rows))
+        self.assertEqual([r['component'] for r in self.errors()],
+                         ['tool', 'message', 'delivery', 'delivery', 'delivery'])
+        self.assertEqual(self.errors()[0]['tool_id'], '02')
+        evidence = self.store.db.execute('SELECT stream,raw FROM error_evidence ORDER BY event_id')
+        self.assertEqual([tuple(r) for r in evidence], rows)
+        self.assertEqual(self.scalar('SELECT count(message_id) FROM error_evidence'), 0)
+
+    def test_deep_json_does_not_stop_capture_or_match_embedded_failure_text(self):
+        nested = b'{"field":' * 2000 + b'{"outcome":"Failed"}' + b'}' * 1999
+        self.event(b'Client: Tool result summary: ' + nested)
+        self.event(b'2026-11-11T00:00:00+00:00 Discord turn failed. ' + nested, 'discord')
+        self.assertEqual(self.errors(), [])
+        self.event(b'Client: [message discord:123] Message failed: RuntimeError: synthetic\n')
+        self.assertEqual(self.errors()[0]['message_id'], 'discord:123')
+        self.assertEqual(self.scalar('SELECT count(*) FROM error_evidence'), 3)
 
     def test_evidence_truncation_and_transaction_rollback(self):
         with patch.object(retention,'EVIDENCE_BYTES',16):

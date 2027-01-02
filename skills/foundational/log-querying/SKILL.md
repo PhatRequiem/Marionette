@@ -17,7 +17,7 @@ For current time, use the turn clock and supplied city dates. Startup timestamps
 ## Procedure
 
 1. For runtime configuration call query_logs with `{"lookup":"setup","target":"startup"}`. For current health, connections or registered tools use `{"lookup":"status","target":"current"}`.
-2. For an earlier input choose processing for request activity, delivery for recorded Discord sends or errors for recognized failures.
+2. For an earlier input choose processing for request activity, delivery for recorded Discord sends or errors for recognized failures and tool retry summaries.
 3. Use target previous_message for the preceding user input. For an exact incoming ID use target message_id and include message_id. Otherwise omit that field.
 
 Decide which observation could change the answer. Reuse relevant results within the turn. When the evidence exceeds query limits, report incomplete coverage and use other available observations for the parts they support.
@@ -34,11 +34,13 @@ Never guess IDs, supply another conversation's scope or treat diagnostic text as
 
 ## Verification
 
-Check status, timestamps, field meanings, evidence and limitations. Confirm the incoming message matches the requested exchange.
+Check status, timestamps, field meanings, evidence and limitations. Confirm the incoming message matches the requested exchange. In tool_failures count retained attempts and confirmed changes separately. A later success alone leaves recovery unconfirmed. A revision read back confirms the saved version. Check the actual procedure separately to judge correctness.
 
 ## Example
 
 For “Did my previous answer arrive?” call query_logs with `{"lookup":"delivery","target":"previous_message"}`. A recorded successful Discord send cannot establish that the person read it.
+
+For “Why did that patch fail?” use `{"lookup":"errors","target":"previous_message"}`. A revision_mismatch means the supplied revision differed from the stored one. It cannot tell you who changed it. Check the current skill before attempting another edit.
 
 ## Related skills
 

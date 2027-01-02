@@ -6,7 +6,7 @@ import json
 from typing import TYPE_CHECKING
 
 import httpx
-from openai import OpenAI, OpenAIError
+from openai import APIConnectionError, OpenAI, OpenAIError
 from openai.types.chat import ChatCompletionChunk
 from qwen_agent.llm.base import ModelServiceError
 from qwen_agent.llm.schema import Message
@@ -46,10 +46,6 @@ class ReplyStream:
         self.selection = api.selection
         self.finish: str | None = None
 
-    def _check_running(self) -> None:
-        if self.api.is_set():
-            raise RuntimeError('Session is closing.')
-
     def _fit_request(self, wire: list[dict]) -> list[dict]:
         coordinator = self.coordinator
         progress = coordinator.progress
@@ -58,7 +54,7 @@ class ReplyStream:
             stalls=progress.stalls)
         include_task = True
         while True:
-            self._check_running()
+            coordinator.check_running()
             candidate = progress.attach(wire, include_task=include_task)
             if reminders:
                 system = dict(candidate[0], content=candidate[0]['content'] + '\n\n' + reminders)
@@ -81,7 +77,7 @@ class ReplyStream:
         """Qwen-Agent 0.0.34 hook. Observe finish and usage fields before conversion."""
         self.coordinator.request_number += 1
         with diagnostics.operation_scope('MODEL REQUEST', self.coordinator.request_number):
-            self._check_running()
+            self.coordinator.check_running()
             self.finish = None
             wire = self.api.wire_messages(kwargs['messages'])
             if self.selection.effective:
@@ -91,13 +87,22 @@ class ReplyStream:
             kwargs['messages'] = wire
             yield from self._chunks(**kwargs)
 
+    def _read_chunks(self, response) -> Iterator[ChatCompletionChunk]:
+        # Closing an active response on /cancel can interrupt a blocking read.
+        try:
+            yield from response
+        except (APIConnectionError, httpx.TransportError, httpx.StreamClosed, OSError) as error:
+            if self.api.cancelled.is_set():
+                raise diagnostics.OperationCancelled('Generation cancelled.') from error
+            raise
+
     def _chunks(self, **kwargs) -> Iterator[ChatCompletionChunk]:
         requested_tool = False
         try:
             with self.client.chat.completions.create(**kwargs) as response:
                 self.api.active_response = response
-                for chunk in response:
-                    self._check_running()
+                for chunk in self._read_chunks(response):
+                    self.coordinator.check_running()
                     for choice in chunk.choices:
                         if choice.delta.tool_calls:
                             requested_tool = True
@@ -109,6 +114,8 @@ class ReplyStream:
                     yield chunk
         finally:
             self.api.active_response = None
+        # A closed stream can also end cleanly, without a final chunk.
+        self.coordinator.check_running()
         # A truncated tool call must fail before control returns to dispatch.
         if self.finish not in ('stop', 'length', 'tool_calls') or (requested_tool and self.finish != 'tool_calls'):
             raise RuntimeError(INCOMPLETE)
@@ -141,7 +148,7 @@ class ReplyStream:
             raise RuntimeError(f'Local model/tool request failed: {error}') from error
 
         if self.api.cancelled.is_set():
-            raise RuntimeError('Generation cancelled.')
+            raise diagnostics.OperationCancelled('Generation cancelled.')
         if self.finish not in ('stop', 'length') or any(m.function_call for m in response):
             raise RuntimeError(INCOMPLETE)
         if self.selection.effective:

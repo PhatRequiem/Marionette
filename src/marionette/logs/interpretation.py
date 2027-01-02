@@ -1,8 +1,9 @@
 """Interpret already scoped diagnostic records without accessing storage."""
 from datetime import datetime
-import json
 import re
 
+from marionette.logs import tool_failures
+from marionette.persistence.log_metadata import read_fields
 from marionette.persistence.retention import failure_identity
 
 # Definitions travel with the facts; the model need not infer units or boundaries.
@@ -31,7 +32,11 @@ FIELD_MEANINGS = {
         'Reasoning format': 'Wire format for separating reasoning from the answer; not the model family.',
     },
     'status': {'tools': 'Tools bound at the instant of this probe; the application may rebind tools for each contact turn.'},
-    'errors': {'failures': 'Recognized failures in retained evidence only. An empty list does not establish an error-free run.'},
+    'errors': {
+        'failures': 'Recognized events only. Several events can describe one failure. No matches does not prove success.',
+        'tool_failures': 'Retained results by tool and action, grouped across actions on the same skill. '
+                         'Only explicit changes count. Event IDs identify log records. Revision numbers are omitted.',
+    },
 }
 
 
@@ -53,11 +58,13 @@ def _diagnostic(raw: str, identifier: str) -> re.Match | None:
 
 
 def _discord(raw: str, identifier: str, conversation: str) -> tuple[str, dict] | None:
+    if raw.lstrip().startswith('{'):
+        return None  # A transcript, even if its text contains a diagnostic-looking JSON object.
     match = re.fullmatch(r'\S+ (.*?) (\{.*\})', raw, re.S)
     if not match:
         return None
-    fields = json.loads(match[2])
-    if not isinstance(fields, dict):
+    fields = read_fields(match[2])
+    if fields is None:
         raise ValueError('Malformed Discord record.')
     if fields.get('log_message_id') != identifier:
         return None
@@ -67,8 +74,8 @@ def _discord(raw: str, identifier: str, conversation: str) -> tuple[str, dict] |
 
 
 def _usage(text: str) -> dict:
-    usage = json.loads(text.removeprefix('Runtime usage: '))
-    if not isinstance(usage, dict):
+    usage = read_fields(text.removeprefix('Runtime usage: '))
+    if usage is None:
         raise ValueError('Malformed token usage.')
     counts = {key: usage.get(key) for key in ('prompt_tokens', 'completion_tokens', 'total_tokens')}
     if any(value is not None and (type(value) is not int or value < 0) for value in counts.values()):
@@ -84,7 +91,7 @@ def _token_total(requests: list[dict], field: str) -> int | None:
 
 def _record_tool(tools: dict, request: str | None, number: str | None, text: str, ref: dict) -> None:
     """Join identity, action and outcome records by their request and tool ordinals."""
-    identity = json.loads(text.split(': ', 1)[1])
+    identity = read_fields(text.split(': ', 1)[1])
     if not isinstance(identity, dict) or not isinstance(identity.get('name'), str):
         raise ValueError('Malformed tool identity.')
     item = tools.setdefault((request, number), {
@@ -95,7 +102,13 @@ def _record_tool(tools: dict, request: str | None, number: str | None, text: str
         raise ValueError('Conflicting tool identity.')
     for key in ('protocol_tool_call_id', 'action', 'outcome'):
         if isinstance(identity.get(key), str):
+            if item[key] not in (None, 'unknown', identity[key]):
+                raise ValueError('Conflicting tool summary.')
             item[key] = identity[key]
+    if text.startswith('Tool result summary: '):
+        # Cite the actual outcome. The identity and start remain in the evidence list.
+        item.update(ref)
+        item.update(tool_failures.outcome_facts(identity))
     item['evidence'].append(ref)
 
 
@@ -205,7 +218,7 @@ def _delivery(rows: list[dict], identifier: str, conversation: str, evidence: li
 
 
 def _errors(rows: list[dict], identifier: str, conversation: str, evidence: list) -> dict:
-    failures = []
+    failures, calls = [], []
     for row in rows:
         raw = row['raw'].rstrip('\n')
         ref = _reference(row)
@@ -214,9 +227,14 @@ def _errors(rows: list[dict], identifier: str, conversation: str, evidence: list
             if not tag:
                 continue
             request, number, text = tag.groups()
+            if text.startswith('Tool result summary: '):
+                result = read_fields(text.removeprefix('Tool result summary: '))
+                if result is None:
+                    raise ValueError('Malformed tool result summary.')
+                calls.append((number, result, ref))
             failure = failure_identity('diagnostic', raw.encode())
             if failure:
-                failures.append({'component': failure[3], 'request_number': request,
+                failures.append({'component': failure[-1], 'request_number': request,
                                  'tool_number': number, 'detail': text[:300], **ref})
             elif text.startswith(('Message interrupted:', 'Model Request interrupted:', 'Tool Call interrupted:')):
                 failures.append({'component': 'interruption', 'detail': text[:300], **ref})
@@ -226,11 +244,12 @@ def _errors(rows: list[dict], identifier: str, conversation: str, evidence: list
             event = _discord(raw, identifier, conversation)
             if not event or not event[0].startswith(('Discord turn failed;', 'Discord chunk failed.')):
                 continue
-            failures.append({'component': 'delivery', 'detail': event[0], **ref})
+            component = 'bridge' if event[1].get('phase') == 'local_response' else 'delivery'
+            failures.append({'component': component, 'detail': event[0], **ref})
         else:
             continue
         evidence.append(ref)
-    return {'failures': failures}
+    return {'failures': failures, 'tool_failures': tool_failures.summarize(calls, evidence)}
 
 
 def extract(lookup: str, rows: list[dict], identifier: str, conversation: str) -> tuple[dict, list[dict], list[str]]:

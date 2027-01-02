@@ -12,7 +12,8 @@ import unittest
 from unittest.mock import patch
 
 from tests.checkout import ROOT
-from marionette.persistence.ram_logs import RamLogs, LiveView, read_live
+from marionette.persistence import retention
+from marionette.persistence.ram_logs import RamLogs, LiveView, capture, read_live
 from marionette.persistence.storage import Store, view_log, open_read, backup
 
 
@@ -259,6 +260,28 @@ class RamLogTests(unittest.TestCase):
         self.assertEqual(process.returncode,0,error)
         self.assertEqual(self.disk.db.execute('SELECT count(*) FROM events').fetchone()[0],1)
         self.assertEqual(self.disk.db.execute('SELECT state FROM failures').fetchone()[0],'incomplete')
+
+    def test_sigterm_during_shutdown_transaction_preserves_buffer_and_error_window(self):
+        prune = retention.prune
+        signalled = False
+        def interrupt_save(db, policy):
+            nonlocal signalled
+            if db.execute('PRAGMA database_list').fetchone()[2]:
+                self.assertTrue(db.in_transaction)
+                signal.raise_signal(signal.SIGTERM)
+                signalled = True
+            prune(db, policy)
+        def unexpected_signal(*_):
+            self.fail('Recorder restored SIGTERM before completing its save')
+        original = signal.signal(signal.SIGTERM, unexpected_signal)
+        self.addCleanup(signal.signal, signal.SIGTERM, original)
+        raw = b'0.1 E runtime: synthetic failure\n'
+        with patch('sys.stdin', buffer=io.BytesIO(raw)), patch.object(retention, 'prune', interrupt_save):
+            capture(self.path, self.session)
+        self.assertTrue(signalled)
+        self.assertIs(signal.getsignal(signal.SIGTERM), unexpected_signal)
+        self.assertEqual(self.disk.db.execute('SELECT raw FROM events').fetchone()[0], raw)
+        self.assertEqual(self.disk.db.execute('SELECT state FROM failures').fetchone()[0], 'incomplete')
 
     def test_sigterm_saves_but_sigkill_cannot_save_ram(self):
         process=self.recorder()

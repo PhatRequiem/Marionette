@@ -86,11 +86,21 @@ orderly recorder SIGTERM, the recorder attempts one atomic SQLite transaction:
 2. Merge protected error windows, including evidence whose ordinary batch expired.
 3. Enforce the existing 500 MB saved-diagnostic payload budget across shutdowns.
 
-Ctrl+C continues to be handled by the producer; the recorder ignores it and drains
-through EOF before saving. The launcher waits for recording to finish before
-marking the session ended. A failed save rolls back and reports failure; it does
-not claim success or silently fall back to per-event disk writes. Save time can
-increase with the buffer size. Conversation persistence remains independent.
+The producer handles Ctrl+C. The recorder ignores it and drains through EOF
+before saving. SIGTERM during capture initiates a save and exits with status
+143. Once saving begins, the recorder ignores further SIGTERM signals through
+cleanup so they cannot interrupt the transaction. Save time can increase with
+the buffer size. A failed save rolls back. A failure of either main recorder
+leaves the [session end timestamp](storage.md) unset and the launcher reports
+failure. Previously committed conversation records remain available.
+
+The client logs the local server's exit status and whether it requested shutdown,
+had to force a stop after the timeout, or found the server already gone. An
+unexpected exit after readiness makes chat fail even when the server returned
+zero and the operator then typed `/exit`. The recorders still drain normally.
+An external SIGINT sent to the entire launcher process group can cause the
+`script` wrapper to return zero while terminating its child. In that case, check
+the client's saved server status even if the launcher reported success.
 
 **SIGKILL or OOM killing the recorder, an OS crash, and power loss can lose all
 unsaved RAM diagnostics and new error windows.** There is no crash-monitor helper,
@@ -133,9 +143,10 @@ rows, not a running RAM buffer or model history.
 recent-context rows on disk before saving, whole-batch expiry, latest-20 errors,
 shutdown save with original IDs, atomic rollback/retry, backup restoration, live
 views, ID reservation collisions, oversized-event rejection, EOF/SIGTERM saving,
-and the documented loss on recorder SIGKILL. Existing launcher checks exercise
-normal exit, Ctrl+C, failed child processes, recorder draining, and conversation
-persistence. Tests use isolated databases and synthetic profiles only.
+SIGTERM during the transaction and the documented loss on recorder SIGKILL.
+Launcher checks exercise normal exit, Ctrl+C, server exits before and after
+readiness, recorder failures and conversation persistence. Tests use isolated
+databases and synthetic profiles only.
 
 This is not a five-year reliability claim or a live-model performance benchmark.
 The no-payload-writes and shutdown tests must remain in place when storage evolves.

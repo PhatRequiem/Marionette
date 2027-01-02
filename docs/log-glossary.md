@@ -80,6 +80,7 @@ These are the current searchable labels, not a list of every possible raw log li
 | `model_usage` | Runtime-reported token counts. |
 | `reply_completed` | Reply completion and finish reason recorded. |
 | `tool_identity` | Tool name and protocol ID recorded. |
+| `tool_summary` / `tool_result_summary` | Tool action and recorded outcome. A returned call can still report failure. |
 | `tool_call_start` / `tool_call_end` | Individual tool-call boundary. |
 | `tool_call_failed` | Tool call raised an error. |
 | `tool_call_interrupted` | Tool call was interrupted. |
@@ -114,6 +115,8 @@ An `end` label marks a boundary, not guaranteed success. Read its outcome.
 | `reply_allowance_tokens` | Generation budget inside the context capacity. |
 | `removed_exchanges` | Complete exchanges removed during input-time context fitting. |
 | `finish_reason` | Recorded reason generation stopped. |
+| `tool_failures` | [Retained attempts, reasons and confirmed changes](log-queries.md#tool-failures-and-retries) for a tool with at least one failed result. |
+| `revision_read_back` | A current read of the same skill matched the later saved revision. The content still needs evaluation. |
 | Provenance | Source references explaining where a reported fact came from. |
 | `null` / unavailable | No usable value was obtained; does not mean false or zero. |
 | Incomplete | Required boundaries or evidence are missing. |

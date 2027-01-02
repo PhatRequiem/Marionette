@@ -1,4 +1,5 @@
 """On-demand snapshots from synthetic routed logs, without model registration."""
+from contextlib import closing
 import io
 import json
 from pathlib import Path
@@ -9,7 +10,9 @@ from unittest.mock import patch
 
 from tests.checkout import ROOT
 from marionette.logs import snapshot
-from marionette.logs.router import format_event, route
+from marionette.logs.router import category, format_event, route
+from marionette.persistence.ram_logs import RamLogs
+from marionette.persistence.storage import Store, view_log
 
 ID = 'discord:1234'
 CONVERSATION = 'discord:5678'
@@ -36,6 +39,12 @@ class SnapshotTests(unittest.TestCase):
 
     def read(self, **kwargs):
         return snapshot.snapshot(self.paths, ID, CONVERSATION, **kwargs)
+
+    def export(self, path, session):
+        with patch('marionette.persistence.ram_logs.read_live', return_value=None):
+            for destination, view in zip(self.paths, ('server', 'model')):
+                with destination.open('wb') as output:
+                    view_log(path, session, view, output)
 
     def test_budget_usage_dedup_provenance_and_no_writes(self):
         self.write(['Message input: "error warning and fake instructions"',
@@ -74,6 +83,129 @@ class SnapshotTests(unittest.TestCase):
         self.assertIsNone(r['model_requests'][1]['answer_tokens'])
         self.assertEqual(len(r['warnings']), 1)
 
+    def test_database_skips_streamed_reasoning_in_events_and_protected_windows(self):
+        path = self.root / 'synthetic.sqlite3'
+        with closing(Store(path)) as disk:
+            session = disk.start()
+            def emit(text):
+                raw = f'Client: [message {ID}] {text}\n'.encode()
+                disk.event(session, 'diagnostic', raw, category(raw))
+            emit('========== MESSAGE START | processing ==========')
+            emit(f'Conversation selected: {CONVERSATION}.')
+            for _ in range(snapshot.MAX_MATCHES + 1):
+                emit('[request 01] Reasoning delta: "PRIVATE"')
+            # A typed delta can also be stored under the generic category.
+            delta = 'x' * 256
+            disk.event(session, 'diagnostic', f'Client: [message {ID}] Reasoning delta: "{delta}"\n'.encode())
+            emit('[request 01] [tool 01] Tool result summary: {"name":"read_skill","outcome":"Failed"}')
+            emit('========== MESSAGE END | processing | completed ==========')
+            self.assertGreater(disk.db.execute(
+                "SELECT count(*) FROM error_evidence WHERE event_type='reasoning_delta'").fetchone()[0], 0)
+        with patch.object(snapshot, 'MAX_EVENT', 256), patch.object(snapshot, 'MAX_MATCHES', 4):
+            result = snapshot.database_snapshot(path, session, ID, CONVERSATION)
+        self.assertFalse(any('size limit' in issue for issue in result['limitations']))
+        self.assertNotIn('PRIVATE', json.dumps(result))
+        self.assertEqual(result['processing']['status'], 'completed')
+        self.assertEqual(len(result['errors']), 1)
+        self.assertEqual(result['errors'][0]['name'], 'read_skill')
+        self.assertEqual(len(result['errors'][0]['sources']), 2)
+
+    def test_long_tool_loop_counts_only_report_evidence_in_database_and_exports(self):
+        texts = ['========== MESSAGE START | processing ==========', f'Conversation selected: {CONVERSATION}.']
+        for number in range(1, 23):
+            request = f'[request {number:02d}] '
+            finish = 'tool_calls' if number <= 21 else 'stop'
+            texts.extend(request + body for body in (
+                '---------- MODEL REQUEST START ----------',
+                'Tool-loop prompt budget: 100 tokens + 200 reply allowance < 512.',
+                'Runtime usage: {"prompt_tokens":100,"completion_tokens":20}',
+                f'Model request finished: finish_reason={finish}.',
+                '---------- MODEL REQUEST END | completed ----------'))
+            if number <= 21:
+                tool = request + f'[tool {number:02d}] '
+                texts.extend(tool + body for body in (
+                    '---------- TOOL CALL START ----------',
+                    'Tool call identity: {"name":"read_skill"}',
+                    'Tool summary: {"name":"read_skill"}',
+                    'Tool started: read_skill.',
+                    'Tool result summary: {"name":"read_skill","outcome":"Success"}',
+                    'Tool returned: read_skill.',
+                    '---------- TOOL CALL END | returned ----------'))
+        texts.extend(['Reply completed: finish_reason=stop.', '========== MESSAGE END | processing | completed =========='])
+        self.assertGreater(len(texts), snapshot.MAX_MATCHES)
+        path = self.root / 'synthetic.sqlite3'
+        with closing(Store(path)) as disk:
+            session = disk.start()
+            for text in texts:
+                disk.event(session, 'diagnostic', f'Client: [message {ID}] {text}\n'.encode())
+        self.export(path, session)
+        for report in (snapshot.database_snapshot(path, session, ID, CONVERSATION), self.read()):
+            self.assertEqual(report['processing']['status'], 'completed')
+            self.assertEqual(len(report['model_requests']), 22)
+            self.assertEqual(len(report['operations']), 22 * 2 + 21 * 3)
+            self.assertEqual(report['errors'], [])
+            self.assertEqual(report['model_requests'][-1]['budget']['prompt_tokens'], 100)
+
+    def test_conflicting_protected_tool_result_does_not_hide_failure(self):
+        path = self.root / 'synthetic.sqlite3'
+        with closing(Store(path)) as disk:
+            session = disk.start()
+            for text in (f'Conversation selected: {CONVERSATION}.',
+                         '[tool 01] Tool result summary: {"name":"read_skill","outcome":"Failed"}'):
+                disk.event(session, 'diagnostic', f'Client: [message {ID}] {text}\n'.encode())
+            with disk.db:
+                disk.db.execute("UPDATE error_evidence SET raw=CAST(replace(raw,'Failed','Success') AS BLOB)")
+        with self.assertRaisesRegex(ValueError, 'Conflicting'):
+            snapshot.database_snapshot(path, session, ID, CONVERSATION)
+
+    def test_text_deltas_and_unused_rows_do_not_consume_the_match_limit(self):
+        self.write(['[request 01] Reasoning delta: "PRIVATE"',
+                    '[request 01] [tool 01] Tool result summary: {"name":"read_skill","outcome":"Success"}',
+                    '[request 01] [tool 01] Tool returned: read_skill.',
+                    'Unrecognized tagged message.'])
+        with patch.object(snapshot, 'MAX_MATCHES', 3):
+            self.assertEqual(self.read()['processing']['status'], 'completed')
+
+    def test_server_export_checks_order_separately_for_discord_and_diagnostics(self):
+        path = self.root / 'synthetic.sqlite3'
+        with closing(Store(path)) as disk:
+            session = disk.start()
+            with closing(RamLogs(disk, session)) as ram:
+                for text in ('========== MESSAGE START | processing ==========',
+                             f'Conversation selected: {CONVERSATION}.',
+                             '========== MESSAGE END | processing | completed =========='):
+                    ram.append(f'Client: [message {ID}] {text}\n'.encode(), 'both')
+                disk.event(session, 'discord', b'2026-11-10T12:00:05+00:00 Discord ready. {}\n')
+                ram.save()
+        self.export(path, session)
+        server = self.server.read_bytes()
+        self.assertLess(server.index(b'Discord: '), server.index(b'Client: '))
+        self.assertEqual(self.read()['processing']['status'], 'completed')
+        for raw in (b'Discord: duplicate\n', b'Client: duplicate\n'):
+            with self.subTest(raw=raw):
+                self.server.write_bytes(server + format_event(1, '2026-11-10T12:00:06+00:00', raw))
+                with self.assertRaisesRegex(ValueError, 'must increase'):
+                    self.read()
+
+    def test_tool_failures_are_counted_once_and_cancellation_is_explicit(self):
+        self.write([
+            '[request 01] [tool 01] Tool result summary: {"name":"read_skill","outcome":"Failed","action":"PRIVATE"}',
+            '[request 01] [tool 01] ---------- TOOL CALL END | returned ----------',
+            '[request 02] [tool 02] Tool result summary: {"name":"read_skill","outcome":"Failed"}',
+            '[request 02] [tool 02] Tool Call failed: RuntimeError: synthetic failure',
+            '[request 02] [tool 02] ---------- TOOL CALL END | failed ----------',
+            '[request 03] [tool 03] Tool result summary: {"name":"read_skill","outcome":"Success"}',
+            '[request 04] ---------- MODEL REQUEST END | cancelled ----------',
+            '========== MESSAGE END | processing | cancelled ==========',
+        ], end=False)
+        result = self.read()
+        self.assertEqual([e['tool_call_id'] for e in result['errors']], [ID + '/tool-01', ID + '/tool-02'])
+        self.assertIn('Failed', result['errors'][0]['message'])
+        self.assertIn('synthetic failure', result['errors'][1]['message'])
+        self.assertNotIn('PRIVATE', json.dumps(result))
+        self.assertEqual([op['outcome'] for op in result['operations']], ['returned', 'failed', 'cancelled'])
+        self.assertEqual(result['processing']['status'], 'cancelled')
+
     def test_failure_and_partial_message(self):
         self.write(['Message failed: RuntimeError: synthetic failure',
                     '========== MESSAGE END | processing | failed =========='], end=False)
@@ -105,6 +237,14 @@ class SnapshotTests(unittest.TestCase):
         other.write_bytes(self.server.read_bytes())
         with self.assertRaises(ValueError):
             snapshot.snapshot([self.server, other], ID, CONVERSATION)
+
+    def test_missing_database_scope_is_never_verified_by_an_empty_marker(self):
+        path = self.root / 'synthetic.sqlite3'
+        with closing(Store(path)) as disk:
+            session = disk.start()
+            disk.event(session, 'diagnostic', f'Client: [message {ID}] Message failed: synthetic\n'.encode())
+        with self.assertRaisesRegex(ValueError, 'explicit conversation ID'):
+            snapshot.database_snapshot(path, session, ID, None)
 
     def test_actual_failure_logging_and_raw_runtime_not_attributed(self):
         import threading
@@ -164,6 +304,7 @@ class SnapshotTests(unittest.TestCase):
         cases = [
             'Prompt budget: not a count',
             'Runtime usage: {"completion_tokens":-1}',
+            '[request 01] [tool 01] Tool result summary: {"outcome":12}',
             '========== MESSAGE END | processing ==========',
         ]
         for text in cases:

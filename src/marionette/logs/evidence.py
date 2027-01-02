@@ -10,6 +10,7 @@ import time
 from marionette import paths
 from marionette.logs.diagnostics import message_id as validate_id
 from marionette.persistence.database import open_read
+from marionette.persistence.log_metadata import DISCORD, PREFIXES
 from marionette.persistence.migrations import schema_version
 
 MAX_EVENTS = 256
@@ -18,34 +19,100 @@ MAX_DATASHEET = 128 * 1024
 MAX_STATUS = 16 * 1024
 
 
-def records(db: sqlite3.Connection, session: str, identifier: str) -> list[dict]:
-    """Bound each source before decoding, including protected copies."""
+_TYPES = {
+    'processing': {'processing_start', 'processing_end', 'prompt_budget', 'model_usage',
+                   'tool_identity', 'tool_summary', 'tool_result_summary', 'reply_completed'},
+    'delivery': {'discord_delivery_end', 'discord_chunk_sent', 'discord_local_response',
+                 'discord_delivered', 'discord_turn_failed', 'discord_turn_started'},
+    'errors': {'message_failed', 'model_request_failed', 'tool_call_failed', 'cache_preparation_failed',
+               'message_interrupted', 'model_request_interrupted', 'tool_call_interrupted',
+               'tool_result_summary', 'discord_turn_failed', 'discord_chunk_failed',
+               'bridge_failed', 'client_error'},
+}
+
+
+def _unindexed_type(stream: str, prefix: bytes) -> str | None:
+    """Recognize legacy and unindexed envelopes without parsing transcript contents."""
+    text = prefix.decode('utf-8', errors='replace')
+    if stream == 'discord':
+        if text.lstrip().startswith('{'):
+            return None
+        title = text.partition(' ')[2].partition(' {')[0]
+        if title.startswith('Discord turn failed;'):
+            return 'discord_turn_failed'
+        if title == 'Discord turn started.':
+            return 'discord_turn_started'
+        return DISCORD.get(title)
+    match = re.match(r'Client: \[message [^\]]+\] (?:\[request \d+\] )?(?:\[tool \d+\] )?(.*)', text)
+    if not match:
+        return None
+    body = match[1]
+    if body.startswith('========== MESSAGE START | processing'):
+        return 'processing_start'
+    if body.startswith('========== MESSAGE END | processing'):
+        return 'processing_end'
+    if body.startswith('Discord local request failed:'):
+        return 'bridge_failed'
+    if body.startswith('Client error:'):
+        return 'client_error'
+    return next((kind for label, kind in PREFIXES.items() if body.startswith(label)), None)
+
+
+def records(db: sqlite3.Connection, session: str, identifier: str, *, lookup: str | None = None) -> list[dict]:
+    """Select relevant IDs first, then inspect both copies of each selected event."""
+    if lookup is not None and (not isinstance(lookup, str) or lookup not in _TYPES):
+        raise ValueError('Invalid message lookup.')
     version = schema_version(db)
-    scope = 'WHERE session_id=? AND message_id=?'
-    if version >= 5:
-        # Ignore presentation chunks before applying the evidence budget.
-        scope += " AND (event_type IS NULL OR event_type <> 'reasoning_delta')"
-    sql = ("SELECT id, recorded_at, stream, length(raw) AS bytes, 0 AS truncated, raw, "
-           f"'events' AS origin FROM events {scope}")
-    args = [session, identifier]
+    sources = [('events', 'id', '0')]
     if version >= 2:
-        sql += (" UNION ALL SELECT event_id, recorded_at, stream, length(raw), truncated, raw, "
-                f"'error_evidence' FROM error_evidence {scope}")
-        args += [session, identifier]
-    # Never materialize an oversized BLOB in Python.
-    sql = ("SELECT id, recorded_at, stream, bytes, truncated, "
-           "CASE WHEN bytes<=? THEN raw ELSE NULL END AS raw, origin "
-           f"FROM ({sql}) ORDER BY id LIMIT ?")
-    rows = []
+        sources.append(('error_evidence', 'event_id', 'truncated'))
+    scope = 'WHERE session_id=? AND message_id=?'
+    kind = 'event_type' if version >= 5 else 'NULL'
+    ids = set()
+    for table, key, _ in sources:
+        sql = (f'SELECT {key}, stream, {kind}, CASE WHEN {kind} IS NULL THEN substr(raw,1,256) END '
+               f'FROM {table} {scope}')
+        if lookup == 'delivery':
+            sql += " AND stream='discord'"
+        elif lookup == 'processing':
+            sql += " AND stream='diagnostic'"
+        if lookup:
+            sql += f" AND ({kind} IS NULL OR {kind} IN ({','.join('?' for _ in _TYPES[lookup])}))"
+        for event, stream, event_type, prefix in db.execute(sql, (session, identifier, *_TYPES.get(lookup, ()))):
+            if event_type is None:
+                event_type = _unindexed_type(stream, prefix)
+            if event_type == 'reasoning_delta' or (lookup and event_type not in _TYPES[lookup]):
+                continue
+            ids.add(event)
+            if len(ids) > MAX_EVENTS:
+                raise ValueError('Message evidence exceeds query limits.')
+    if not ids:
+        return []
+    rows = {}
     size = 0
-    for row in db.execute(sql, [MAX_BYTES, *args, MAX_EVENTS + 1]):
-        size += row['bytes']
-        if size > MAX_BYTES or len(rows) == MAX_EVENTS:
-            raise ValueError('Message evidence exceeds query limits.')
-        item = dict(row)
-        item['raw'] = row['raw'].decode('utf-8', errors='replace')
-        rows.append(item)
-    return rows
+    for table, key, truncated in sources:
+        sql = (f'SELECT {key} AS id, recorded_at, stream, length(raw) AS bytes, {truncated} AS truncated, '
+               f"CASE WHEN length(raw)<=? THEN raw END AS raw, '{table}' AS origin "
+               f"FROM {table} {scope} AND {key} IN ({','.join('?' for _ in ids)})")
+        for row in db.execute(sql, (MAX_BYTES, session, identifier, *ids)):
+            if row['raw'] is None:
+                raise ValueError('Message evidence exceeds query limits.')
+            if old := rows.get(row['id']):
+                _check_copy(old, row)
+                continue  # Original rows are read first.
+            size += row['bytes']
+            if size > MAX_BYTES:
+                raise ValueError('Message evidence exceeds query limits.')
+            rows[row['id']] = dict(row)
+    for item in rows.values():
+        item['raw'] = item['raw'].decode('utf-8', errors='replace')
+    return [rows[key] for key in sorted(rows)]
+
+
+def _check_copy(old, row) -> None:
+    if not old['truncated'] and not row['truncated']:
+        if any(old[key] != row[key] for key in ('raw', 'recorded_at', 'stream')):
+            raise ValueError('Conflicting copies of an event.')
 
 
 def merge(rows: list[dict]) -> list[dict]:
@@ -55,9 +122,8 @@ def merge(rows: list[dict]) -> list[dict]:
         old = events.get(row['id'])
         if old is None or (old['truncated'] and not row['truncated']):
             events[row['id']] = row
-        elif not old['truncated'] and not row['truncated']:
-            if any(old[key] != row[key] for key in ('raw', 'recorded_at', 'stream')):
-                raise ValueError('Conflicting copies of an event.')
+        else:
+            _check_copy(old, row)
     if len(events) > MAX_EVENTS or sum(len(row['raw'].encode()) for row in events.values()) > MAX_BYTES:
         raise ValueError('Merged evidence exceeds query limits.')
     return [events[key] for key in sorted(events)]
@@ -92,18 +158,21 @@ def message_evidence(form: dict, *, database: str | Path, session: str, conversa
             identifier = _previous_message(db, session, conversation, before_message_id)
         else:
             identifier = form['message_id']
-        scopes = db.execute('SELECT DISTINCT conversation_id FROM messages WHERE session_id=? AND message_id=?',
+        scopes = db.execute("SELECT conversation_id, sum(role='user' AND kind='input') FROM messages "
+                            "WHERE session_id=? AND message_id=? GROUP BY conversation_id",
                             (session, identifier)).fetchall()
         if not identifier or not scopes:
             return None
         if {row[0] for row in scopes} != {conversation}:
             raise ValueError('Message is outside the bound conversation scope.')
-        saved = records(db, session, identifier)
+        if scopes[0][1] > 1:
+            raise ValueError('Repeated message input is ambiguous.')
+        saved = records(db, session, identifier, lookup=form['lookup'])
 
     limitations = []
-    if live:
+    if live and form['lookup'] != 'delivery':
         from marionette.persistence.ram_logs import read_live
-        found = read_live(database, session, 'message', 0, message_id=identifier)
+        found = read_live(database, session, 'message', 0, message_id=identifier, lookup=form['lookup'])
         if found:
             payload = json.loads(found[1])
             if payload.get('generation') != generation:

@@ -37,10 +37,12 @@ message ID, and the conversation ID shown in that message's log section:
 ```
 
 Replace the example IDs and filenames with actual values. Either main diagnostic
-file can be supplied alone; both provide cross-checking and source references.
-For a Discord message, use `discord:INCOMING_MESSAGE_ID` and
-`discord:SENDER_ACCOUNT_ID`. Add `--discord-log PATH` for its connection log;
-repeat this option only for distinct relevant connection files.
+file can be supplied alone. Supplying both enables cross-checking and source
+references. Server exports can mix Discord events with diagnostics whose IDs
+were reserved earlier in RAM. The reader checks increasing IDs separately for
+each stream. For delivery details, use `discord:INCOMING_MESSAGE_ID` and
+`discord:SENDER_ACCOUNT_ID` and add `--discord-log PATH` for the Discord connection
+log. Repeat this option only for distinct relevant connection files.
 
 The command prints JSON to standard output. `null` explicitly means unavailable.
 A missing message, missing/mismatched conversation, conflicting event copies,
@@ -79,6 +81,12 @@ in the supplied files, not that all possible faults have been ruled out.
 
 Schema version 2 adds operation records and request/tool references. Earlier message-ID logs remain readable; missing child IDs are not guessed. The reader remains disconnected from the model.
 
+A tool can return normally and still report a failed operation. An explicit
+`Failed` result summary adds an error even when the call boundary says
+`returned`. When the same request and tool number also have a logged exception,
+the report shows the exception once and keeps both evidence references.
+Explicitly cancelled requests and tool calls retain their `cancelled` outcome.
+
 The same main diagnostic event appears in both server/model logs. Matching copies
 are merged, never counted twice; conflicting copies are rejected. Multiple model
 calls in a tool loop stay separate: prompt counts are **not summed** into context
@@ -105,11 +113,20 @@ a missing processing boundary yields `incomplete`. A live multi-file read is not
 atomic, and a complete-looking final record can still be part of an ongoing
 write. Retry after the turn finishes when exact completion matters.
 
+The reader merges duplicate events by ID before counting the diagnostic events
+used in the report. This applies to paired exports and to saved events that
+also appear in protected windows. Streamed reasoning, tool progress messages
+and successful result summaries do not consume that allowance. The report
+keeps request and tool boundaries, tool identities, explicit failures and
+recorded token counts, including reasoning tokens when available.
+
 Limits are 512 MiB scanned per file, 4 MiB per event/row, 256 matching diagnostic
 events, 256 matching Discord records, eight distinct Discord files, and 128 KiB
-for serialized report content. Exceeding a limit fails explicitly instead of
-silently reporting a partial successful snapshot. Error text is capped at 1,500
-characters with a truncation flag; preparation detail text is capped at 1,500.
+for serialized report content. Oversized text rows and events stop extraction.
+Database mode skips truncated or oversized evidence and records a limitation.
+Exceeding the file scan, match, file count or report size limit stops extraction.
+Error text is capped at 1,500 characters with a truncation flag.
+Preparation detail text is capped at 1,500.
 These bounds and the sequential scan are a simple initial implementation; there
 is no persistent index.
 
@@ -127,9 +144,11 @@ python -m unittest discover -s tests/core -p test_log_snapshot.py -v
 ```
 
 Synthetic checks cover real application failure logging routed through the log
-formatter, wrapped/escaped values, duplicate copies, distinct tool calls, source
-references, conversation rejection, incomplete messages, Discord failure and
-sender matching, read-on-demand freshness, limits, and the standalone command.
+formatter, wrapped/escaped values, duplicate copies, returned and raised tool
+failures, cancellation, source references, conversation rejection, incomplete
+messages, streamed reasoning and conflicting copies in protected windows, a
+21-call tool loop, mixed Discord and diagnostic exports, Discord failure and
+sender matching, freshness, limits and the command.
 Tests confirm that snapshots do not write files or include conversation prose.
 
 The [November 10, 2026 snapshot check](experiments/diagnostics-2026-11.md#text-snapshots) used the earlier text logs. Its three messages contained no live failures or Discord deliveries.

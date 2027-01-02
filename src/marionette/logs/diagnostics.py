@@ -12,6 +12,10 @@ _REQUEST = ContextVar('log_request_id', default=None)
 _TOOL = ContextVar('log_tool_id', default=None)
 
 
+class OperationCancelled(RuntimeError):
+    """An explicit cancellation stopped a running request or pending dispatch."""
+
+
 def message_id(value=None):
     """Opaque log correlation only; never model metadata or a saved snapshot."""
     if value is None:
@@ -56,6 +60,9 @@ def operation_scope(kind, number, *, request=None):
     try:
         log(f'---------- {kind} START ----------')
         yield
+    except OperationCancelled:
+        outcome = 'cancelled'
+        raise
     except BaseException as error:
         outcome = 'interrupted' if isinstance(error, (KeyboardInterrupt, SystemExit, GeneratorExit)) else 'failed'
         log(f'{kind.title()} {outcome}: {type(error).__name__}: {error}')

@@ -3,13 +3,14 @@ from collections import deque
 from collections.abc import Iterator, Sequence
 from functools import partial
 import json
+from threading import Event
 
 from qwen_agent import Agent
 from qwen_agent.llm.schema import Message
 from qwen_agent.tools import BaseTool
 
 from marionette.logs import diagnostics
-from marionette.model.tool_results import as_object, result_json, tool_action, tool_outcome, write_feedback
+from marionette.model.tool_results import ToolEvidence, as_object, result_json, tool_action, write_feedback
 from marionette.model.turn_progress import TurnProgress
 from marionette.tools.registry import WRITE_TOOLS
 
@@ -19,11 +20,14 @@ RESULT_LIMIT = 1024
 class Coordinator(Agent):
     """Run one turn, retaining complete tool batches in a private working history."""
 
-    def __init__(self, model, tools: Sequence[BaseTool], closing, *, objective: str = ''):
+    def __init__(self, model, tools: Sequence[BaseTool], closing: Event, *,
+                 cancelled: Event | None = None, objective: str = ''):
         self.closing = closing
+        self.cancelled = cancelled
         self.progress = TurnProgress(objective)
         self.request_number = 0
         self.tool_number = 0
+        self.tool_evidence = ToolEvidence()
         self.log_result_received = False
         self.browser_used = False
         self.protocol_tool_id = None
@@ -36,13 +40,20 @@ class Coordinator(Agent):
             raise ValueError('Tool names must be unique.')
         super().__init__(function_list=list(tools), llm=model, system_message='')
 
+    def check_running(self) -> None:
+        if self.cancelled is not None and self.cancelled.is_set():
+            raise diagnostics.OperationCancelled('Generation cancelled.')
+        if self.closing.is_set():
+            raise RuntimeError('Session is closing.')
+
     def _run(self, messages: list[Message], lang='en', **kwargs) -> Iterator[list[Message]]:
         """Keep Qwen streaming and dispatch. Only the active model response is yielded."""
         self.working = messages  # Agent.run already copied the input.
         self.history_pairs = max(0, (len(messages) - 2) // 2)
         self.rounds = deque()
         functions = [tool.function for tool in self.function_map.values()]
-        while not self.closing.is_set():
+        while True:
+            self.check_running()
             current = []
             for current in self._call_llm(messages, functions, extra_generate_cfg={'lang': lang}):
                 if current:
@@ -53,7 +64,6 @@ class Coordinator(Agent):
             if not batch:
                 return
             self._append_round(current, batch)
-        raise RuntimeError('Session is closing.')
 
     def _execute_batch(self, current: list[Message]) -> list[Message]:
         batch = []
@@ -124,8 +134,7 @@ class Coordinator(Agent):
         raise ValueError('Objective and latest tool exchange exceed context budget; history is unchanged.')
 
     def _dispatch(self, name: str, arguments: str, **kwargs) -> str:
-        if self.closing.is_set():
-            raise RuntimeError('Session is closing.')
+        self.check_running()
         if name not in self.function_map:
             raise RuntimeError(f'Tool is not enabled: {name}')
         diagnostics.log(f'Tool started: {name}.')
@@ -154,11 +163,13 @@ class Coordinator(Agent):
             diagnostics.log('Tool summary: ' + json.dumps(summary, ensure_ascii=True))
             try:
                 result = self._dispatch(tool_name, tool_args, **kwargs)
+            except diagnostics.OperationCancelled:
+                raise
             except Exception:
                 diagnostics.log('Tool result summary: ' + json.dumps({**summary, 'outcome': 'Failed'}, ensure_ascii=True))
                 raise
-            diagnostics.log('Tool result summary: ' + json.dumps(
-                {**summary, 'outcome': tool_outcome(tool_name, result)}, ensure_ascii=True))
+            facts = self.tool_evidence.facts(tool_name, tool_args, result, self.tool_number)
+            diagnostics.log('Tool result summary: ' + json.dumps({**summary, **facts}, ensure_ascii=True))
             self.progress.observe(tool_name, result, tool_args)
             # The framework can return an error as text. "Returned" describes
             # execution flow, not whether a tool's domain operation succeeded.

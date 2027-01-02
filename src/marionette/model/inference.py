@@ -4,6 +4,7 @@ import json
 import secrets
 import threading
 
+import httpx
 from openai import OpenAI
 from qwen_agent.llm.oai import TextChatAtOAI
 
@@ -40,11 +41,11 @@ class API:
         if response is not None:
             try:
                 response.close()
-            except (OSError, RuntimeError):
+            except (OSError, RuntimeError, httpx.HTTPError):
                 pass  # Cancellation flag still stops the next stream/tool boundary.
 
     def is_set(self) -> bool:
-        # Coordinator checks this before executing each tool.
+        # The browser stops work for either signal.
         return self.closing.is_set() or self.cancelled.is_set()
 
     def open(self, path: str, body: dict | None = None):
@@ -118,7 +119,8 @@ class API:
                 'extra_body': template_options(),
             },
         })
-        coordinator = Coordinator(model, self.turn_tools, self, objective=messages[-1]['content'])
+        coordinator = Coordinator(model, self.turn_tools, self.closing, cancelled=self.cancelled,
+                                  objective=messages[-1]['content'])
         with OpenAI(base_url=endpoint, api_key='EMPTY', max_retries=0,
                     http_client=transport.http_client()) as client:
             stream = ReplyStream(self, client, coordinator, reserve)

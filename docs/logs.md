@@ -10,6 +10,8 @@ The **server** view contains recognized connection, HTTP streaming, request queu
 
 The **Reasoning** window shows the message ID, timestamp, sender and streamed reasoning for each turn. Tool and result lines share the model request number, tool call number and protocol ID. They show the tool name, recognized action and outcome without copying argument or result payloads. Success is turquoise, failure red and other outcomes orange. Main chat shows messages and answers. The server and model views omit streaming fragments but retain the completed reasoning diagnostic. Saved replay uses surviving fragments and summaries, so older sessions without fragments cannot replay the stream.
 
+The underlying tool results also support [on-demand failure summaries](log-queries.md#tool-failures-and-retries) for the current conversation and session. These use fixed reason labels and turn-local links between a change and its verification. The existing retention limits apply.
+
 Connections and requests presents structured event names in readable words and labels HTTP request IDs. These display labels leave original event bytes unchanged.
 
 Server and model views show `[event NUMBER]` and a UTC ISO receipt timestamp with microseconds. Event numbers are now database-wide, rather than restarting each launch. Gaps can represent events belonging to another view/stream/session, expired batches, or unused reserved IDs. Diagnostic IDs are reserved in blocks, so they do not establish numeric receipt order across streams. Shared events have the same number and timestamp in both views. Runtime elapsed timestamps remain in original bytes; receipt order does not prove execution order across threads.
@@ -67,7 +69,9 @@ These lines still receive the usual event numbers and receipt timestamps. Client
 records inside processing, including tool events, usage, and failures, carry the
 same ID. A processing end marker says `completed`, `cancelled`, `failed`, or `interrupted`.
 An accepted cancellation that stops the reply records `cancelled` on the original
-turn. No model finish reason is inferred. Failed and cancelled turns do not
+turn. An explicit cancellation during a stream or before tool dispatch ends
+the affected operation as `cancelled` without creating a failure window.
+Errors already recorded remain visible. No model finish reason is inferred. Failed and cancelled turns do not
 enter active conversation history. `/clear` also gets boundaries. Local `/help`,
 `/exit`, and blank input do not create model-processing sections.
 

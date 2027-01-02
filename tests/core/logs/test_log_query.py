@@ -12,6 +12,8 @@ from marionette.chat.conversation import Conversation
 from marionette.interfaces.connection import LocalConnection
 from marionette.logs.query import handle, validate, records
 from marionette.logs.snapshot import database_snapshot
+from marionette.logs.tool import QueryLogs
+from marionette.model.tool_results import ToolEvidence
 from marionette.persistence.ram_logs import RamLogs, LiveView
 from marionette.persistence.storage import Store
 
@@ -59,6 +61,143 @@ class QueryTests(unittest.TestCase):
         self.assertEqual(self.query('errors')['data']['failures'][0]['component'],'tool')
         self.event('[request 01] [tool 01] Tool Call failed: synthetic failure')
         self.assertEqual(self.store.db.execute("SELECT count(*) FROM failures WHERE component='tool'").fetchone()[0],1)
+
+    def test_failed_retries_require_matching_current_read_back(self):
+        tracker = ToolEvidence()
+        def call(number, name, result, *, target='private-skill', **args):
+            fields = dict(name=target, **args)
+            facts = tracker.facts(name, json.dumps(fields), json.dumps(result), number)
+            summary = dict(name=name, **facts)
+            if name == 'manage_skill':
+                summary['action'] = 'patch'
+            self.assertNotIn('private', json.dumps(summary))
+            self.event(f'[request {number:02d}] [tool {number:02d}] Tool result summary: ' + json.dumps(summary))
+
+        def report():
+            tool = QueryLogs(**self.args)
+            answer = tool.call(json.dumps(dict(lookup='errors', target='message_id', message_id=self.identifier)))
+            self.assertNotIn('private', answer)
+            return json.loads(answer)['data']['tool_failures'][0]
+
+        conflict = dict(success=False, error='Missing or stale revision. Read the current skill first.')
+        call(1, 'manage_skill', conflict)
+        call(2, 'manage_skill', conflict, revision=1)
+        call(3, 'manage_skill', dict(success=False, error='private exception'), revision=1)
+        call(4, 'manage_skill', dict(success=True, changed=True, name='other', revision=3), target='other')
+        call(5, 'read_skill', dict(success=True, name='other', revision=3), target='other')
+        self.assertEqual(report()['attempts'], 3)
+        self.assertFalse(report()['later_success'])
+        saved = dict(success=True, name='private-skill', revision=3, changed=True)
+        call(6, 'manage_skill', saved, revision=2)
+        call(7, 'read_skill', saved, revision=3)  # Archived read.
+        call(8, 'read_skill', dict(saved, revision=4))
+        self.assertEqual(report()['recovery'], 'unconfirmed')
+        call(9, 'read_skill', saved)
+        summary = report()
+        self.assertEqual(summary['tool'], 'manage_skill')
+        self.assertEqual(summary['action'], 'patch')
+        self.assertEqual(summary['attempts'], 4)
+        self.assertEqual(summary['reasons'], {'revision_missing': 1, 'revision_mismatch': 1, 'unknown': 1})
+        self.assertEqual(summary['failed_attempts'], 3)
+        self.assertEqual(summary['confirmed_changes'], 1)
+        self.assertTrue(summary['later_success'])
+        self.assertEqual(summary['recovery'], 'revision_read_back')
+        self.assertIn('omitted', self.query('errors')['field_meanings']['revision_missing'])
+        self.assertIn('revision_read_back', self.query('errors')['field_meanings'])
+        self.assertEqual(self.query('processing')['data']['tools'][1]['reason'], 'revision_mismatch')
+        call(10, 'manage_skill', conflict)
+        call(11, 'manage_skill', dict(saved, changed=False))
+        self.assertEqual(report()['recovery'], 'unconfirmed')
+        self.assertNotIn('revision_read_back', self.query('errors')['field_meanings'])
+        self.assertFalse(report()['later_success'])
+        self.assertEqual(report()['confirmed_changes'], 1)
+
+    def test_legacy_and_unrecognized_facts_cannot_establish_recovery(self):
+        self.event('[request 01] [tool 01] Tool result summary: '
+                   '{"name":"manage_skill","outcome":"Failed","reason":"SECRET","action":"SECRET"}')
+        self.event('[request 02] [tool 02] Tool result summary: {"name":"manage_skill","outcome":"Success"}')
+        report = self.query('errors')['data']['tool_failures'][0]
+        self.assertEqual(report['reasons'], {'unknown': 1})
+        self.assertIsNone(report['action'])
+        self.assertFalse(report['later_success'])
+        self.assertNotIn('SECRET', json.dumps(report))
+
+    def test_cross_action_skill_repair_and_unrelated_pad_success(self):
+        def result(number, name, **extra):
+            raw = json.dumps(dict(name=name, **extra))
+            self.event(f'[request {number:02}] [tool {number:02}] Tool result summary: {raw}')
+        result(1, 'read_skill', outcome='Success', skill_number=1, current_read=True)
+        result(2, 'manage_skill', action='patch', skill_number=1, outcome='Failed', reason='patch_match_count')
+        result(3, 'manage_skill', action='edit', skill_number=1, outcome='Success', changed=True)
+        result(4, 'read_skill', outcome='Success', skill_number=1, current_read=True, read_back_tool=3)
+        result(5, 'update_scratchpad', action='focus', pad_scope='contact', outcome='Failed')
+        result(6, 'update_scratchpad', action='focus', pad_scope='personal', outcome='Success', changed=True)
+        data = self.query('errors')
+        skill, pad = data['data']['tool_failures']
+        self.assertEqual(skill['attempts_by_action'], {'patch': 1, 'edit': 1})
+        self.assertEqual(skill['recovery'], 'revision_read_back')
+        self.assertEqual(skill['confirmed_changes'], 1)
+        self.assertEqual([skill[key] for key in ('prior_read_event_id', 'first_failure_event_id',
+                                                  'last_change_event_id', 'read_back_event_id')],
+                         [e['event_id'] for e in data['evidence'][:4]])
+        self.assertEqual((pad['attempts'], pad['confirmed_changes'], pad['later_success']), (1, 0, False))
+        result(7, 'manage_skill', action='edit', skill_number=1, outcome='Success', changed=True)
+        self.assertEqual(self.query('errors')['data']['tool_failures'][0]['recovery'], 'unconfirmed')
+
+    def test_protected_duplicates_do_not_use_up_the_event_limit(self):
+        for number in range(245):
+            self.event(f'[request {number:02d}] Runtime usage: {{"prompt_tokens":1}}')
+        self.event('Message failed: test')
+        self.assertEqual(len(records(self.store.db, self.session, self.identifier, lookup='processing')), 245)
+        self.assertGreater(self.store.db.execute('SELECT count(*) FROM error_evidence').fetchone()[0], 11)
+        with self.assertRaisesRegex(ValueError, 'Invalid message lookup'):
+            records(self.store.db, self.session, self.identifier, lookup='setup')
+
+    def test_copies_count_once_and_conflicting_raw_evidence_is_rejected(self):
+        self.event('Message failed: ' + 'x' * 600_000)
+        report = self.query('errors')
+        self.assertEqual(len(report['data']['failures']), 1)
+        with self.store.db:
+            self.store.db.execute("UPDATE error_evidence SET raw=?, event_type='reasoning'", (b'conflict',))
+        with self.assertRaisesRegex(ValueError, 'Conflicting copies'):
+            self.query('errors')
+
+    def test_truncated_failure_and_legacy_headers(self):
+        self.event('Message failed: ' + 'x' * 1_100_000)
+        with self.assertRaisesRegex(ValueError, 'exceeds query limits'):
+            self.query('errors')
+        with self.store.db:
+            self.store.db.execute('DELETE FROM events')
+        result = self.query('errors')
+        self.assertIn('Truncated protected evidence excluded.', result['limitations'])
+        self.assertEqual(result['status'], 'no_matches')
+        self.event('Discord local request failed: test')
+        self.event('========== MESSAGE START | processing ==========')
+        self.event('========== MESSAGE END | processing | completed ==========')
+        with self.store.db:
+            self.store.db.execute('UPDATE events SET event_type=NULL')
+        self.assertEqual(self.query('processing')['data']['outcome'], 'completed')
+        self.assertEqual(self.query('errors')['data']['failures'][0]['component'], 'bridge')
+        with patch('marionette.logs.evidence.schema_version', return_value=1):
+            legacy = records(self.store.db, self.session, self.identifier, lookup='processing')
+            self.assertEqual(len(legacy), 2)
+
+    def test_limits_apply_to_relevant_rows_and_preserve_discord_scope(self):
+        for number in range(257):
+            self.event(f'[request {number:02d}] Runtime usage: {{}}')
+        self.event('Reasoning: ' + 'x' * 1_100_000)
+        with self.assertRaisesRegex(ValueError, 'exceeds query limits'):
+            self.query('processing')
+        fields = dict(log_message_id=self.identifier, sender_id='42', phase='local_response')
+        self.store.event(self.session, 'discord',
+                         ('2026-12-31T00:00:00Z Discord turn failed; test ' + json.dumps(fields)).encode())
+        self.assertEqual(self.query('errors')['data']['failures'][0]['component'], 'bridge')
+        fields['sender_id'] = '43'
+        self.store.event(self.session, 'discord',
+                         ('2026-12-31T00:00:01Z Discord turn failed; test ' + json.dumps(fields)).encode())
+        for lookup in ('delivery', 'errors'):
+            with self.assertRaisesRegex(ValueError, 'sender'):
+                self.query(lookup)
 
     def test_processing_scoped_and_no_conversation_prose(self):
         self.event('========== MESSAGE START | processing ==========')
@@ -156,6 +295,22 @@ class QueryTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, 'outside the bound conversation'):
                 self.query('processing', live=True)
             read.assert_not_called()
+
+    def test_repeated_input_cannot_merge_turn_local_skill_numbers(self):
+        self.store.message(self.session, self.identifier, self.conversation, None, 'discord', '42',
+                           'user', 'input', 'Second attempt', 'received')
+        with self.assertRaisesRegex(ValueError, 'Repeated message input'):
+            self.query('errors')
+
+    def test_processing_cites_the_result_event_and_rejects_malformed_usage(self):
+        self.event('[request 01] [tool 01] Tool call identity: {"name":"manage_skill"}')
+        self.event('[request 01] [tool 01] Tool result summary: {"name":"manage_skill","outcome":"Success"}')
+        tool = self.query('processing')['data']['tools'][0]
+        self.assertEqual(tool['event_id'], tool['evidence'][1]['event_id'])
+        self.assertNotEqual(tool['event_id'], tool['evidence'][0]['event_id'])
+        self.event('[request 01] Runtime usage: ' + '[' * 2000 + ']' * 2000)
+        with self.assertRaisesRegex(ValueError, 'Malformed token usage'):
+            self.query('processing')
 
     def test_reset_between_saved_and_live_reads_invalidates_both(self):
         self.event('========== MESSAGE START | processing ==========')

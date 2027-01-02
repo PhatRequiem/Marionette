@@ -56,18 +56,28 @@ MARIONETTE_LOG_SESSION="$(python "$ROOT/src/marionette/storage.py" "$MARIONETTE_
 # Existing recorder keeps routine diagnostics in RAM and saves the retained buffer at EOF.
 exec 3> >(trap '' INT; python "$ROOT/src/marionette/storage.py" "$MARIONETTE_LOG_DB" capture "$MARIONETTE_LOG_SESSION" diagnostic)
 ROUTER_PID=$!
+terminal_status=0
 finish() {
-    local status=$?
-    printf '\nSession ended: %s\nExit status: %s\n' "$(date --iso-8601=seconds)" "$status" >&3
+    local status=$? diagnostic_failed=0
+    # A recorder that already exited can close the pipe before the final record.
+    trap '' PIPE
+    printf '\nSession ended: %s\nExit status: %s\n' "$(date --iso-8601=seconds)" "$status" >&3 || diagnostic_failed=1
     exec 3>&-
-    if ! wait "$ROUTER_PID"; then
-        echo 'Diagnostic log writer failed; saved logs may be incomplete.' >&2
+    wait "$ROUTER_PID" || diagnostic_failed=1
+    if (( diagnostic_failed )); then
+        echo 'Diagnostic log writer failed. Saved logs may be incomplete.' >&2
+    fi
+    if (( terminal_status )); then
+        echo 'Terminal log writer failed. Saved logs may be incomplete.' >&2
+    fi
+    if (( diagnostic_failed || terminal_status )); then
         status=1
+    else
+        python "$ROOT/src/marionette/storage.py" "$MARIONETTE_LOG_DB" end "$MARIONETTE_LOG_SESSION" || status=1
     fi
     if (( status != 0 )); then
         printf 'Chat exited with status %s. Details: %s\n' "$status" "$MARIONETTE_LOG_DB" >&2
     fi
-    python "$ROOT/src/marionette/storage.py" "$MARIONETTE_LOG_DB" end "$MARIONETTE_LOG_SESSION" || status=1
     rm -f "$DATA/session/log-session.json"
     trap - EXIT
     if [[ -t 1 && "${TERM:-}" != dumb ]]; then printf '\033[0m'; fi
@@ -130,4 +140,8 @@ printf -v RECORD_COMMAND '%q ' "$AGENT_PYTHON" -u "$ROOT/src/marionette/session.
 RECORD_COMMAND+=' 2>&3 3>&-'
 SHELL=/bin/bash script --quiet --flush --return --echo always \
     --command "$RECORD_COMMAND" /dev/null 2>&3 | \
-    (trap '' INT; exec python "$ROOT/src/marionette/storage.py" "$MARIONETTE_LOG_DB" capture "$MARIONETTE_LOG_SESSION" terminal)
+    (trap '' INT; exec python "$ROOT/src/marionette/storage.py" "$MARIONETTE_LOG_DB" capture "$MARIONETTE_LOG_SESSION" terminal) || {
+        # Preserve both pipeline results before running another command.
+        status=$? terminal_status=${PIPESTATUS[1]}
+        exit "$status"
+    }

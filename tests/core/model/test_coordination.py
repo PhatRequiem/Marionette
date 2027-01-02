@@ -13,6 +13,7 @@ from openai import OpenAI
 import tests.checkout
 from marionette.chat.conversation import Conversation
 from marionette.model.inference import API
+from marionette.persistence.storage import Store
 from marionette.tools.registry import REGISTRY, ToolSpec
 from tests.fixtures.model import EchoTool, response
 
@@ -115,6 +116,41 @@ class CoordinationTests(unittest.TestCase):
         self.assertEqual(tool.calls, [])
         self.assertEqual(len(sent), 1)
         self.assertIn(b'TOOL CALL END | failed', b''.join(self.log_records))
+
+    def test_explicit_cancel_during_stream_or_dispatch_is_not_a_protected_failure(self):
+        tool = self.register_echo()
+        for marker, boundary in [(b'Reasoning delta:', 'model_request_end'), (b'Tool summary:', 'tool_call_end')]:
+            with self.subTest(boundary=boundary):
+                api = API('http://localhost')
+                api.count = lambda messages: 20
+                store = Store(None)
+                self.addCleanup(store.close)
+                session = store.start()
+                conversation = Conversation(api, 8192, store=store, session_id=session)
+
+                def capture(raw):
+                    store.event(session, 'diagnostic', raw)
+                    if marker in raw:
+                        api.cancel_reply()
+
+                def handle(request):
+                    return response({'reasoning_content': 'Check.', 'tool_calls': [
+                        {'index': 0, 'id': 'call_1', 'type': 'function',
+                         'function': {'name': tool.name, 'arguments': '{"value":"test"}'}}]}, 'tool_calls')
+
+                sdk = OpenAI(base_url='http://localhost/v1', api_key='EMPTY',
+                             http_client=httpx.Client(transport=httpx.MockTransport(handle)))
+                with (patch('marionette.model.inference.OpenAI', return_value=sdk),
+                      patch('marionette.logs.diagnostics.write', side_effect=capture)):
+                    _, finish = conversation.turn('test', message_id='discord:1234')
+                self.assertEqual(finish, 'cancelled')
+                self.assertEqual(tool.calls, [])
+                self.assertEqual(conversation.history, [])
+                self.assertIsNone(api.active_response)
+                for kind in (boundary, 'processing_end'):
+                    event = store.db.execute('SELECT raw FROM events WHERE event_type=?', (kind,)).fetchone()
+                    self.assertIn(b' | cancelled', event[0])
+                self.assertEqual(store.db.execute('SELECT count(*) FROM failures').fetchone()[0], 0)
 
     def test_incomplete_tool_stream_never_executes(self):
         tool, sent = self.run_turn(finish=None)
